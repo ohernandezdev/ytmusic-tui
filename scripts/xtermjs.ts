@@ -1,0 +1,177 @@
+/**
+ * A live xterm.js terminal (the engine of Orca's and VS Code's terminals) with addon-image (sixel)
+ * in Playwright's chrome-headless-shell, running a command in a real PTY: for screenshots the way
+ * those terminals draw ytm, and for input (keys, mouse motion) sent as the terminal would send it.
+ *
+ *   const t = await XtermJs.start({ cmd: ["node", "dist/main.js"], cols: 160, rows: 48, env })
+ *   await t.idle(8000); await t.shot("a.png"); t.send("\x1b[<35;10;5M"); await t.close()
+ *
+ * The browser is always closed (0 processes left), the PTY's child killed.
+ */
+import { type ChildProcess, spawn } from "node:child_process"
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { createRequire } from "node:module"
+import { homedir, tmpdir } from "node:os"
+import { join } from "node:path"
+import type { Browser, Page } from "playwright-core"
+
+const RELAY = `
+import os, pty, sys, select, struct, fcntl, termios, signal
+cols, rows, cw, ch = (int(v) for v in sys.argv[1:5])
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(sys.argv[5], sys.argv[5:])
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, cols * cw, rows * ch))
+os.kill(pid, signal.SIGWINCH)
+stdin = sys.stdin.fileno()
+try:
+    while True:
+        r, _, _ = select.select([fd, stdin], [], [])
+        if fd in r:
+            try:
+                data = os.read(fd, 65536)
+            except OSError:
+                break
+            if not data:
+                break
+            os.write(1, data)
+        if stdin in r:
+            data = os.read(stdin, 65536)
+            if not data:
+                break
+            os.write(fd, data)
+finally:
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+`
+
+export interface XtermJsOptions {
+  cmd: string[]
+  cols: number
+  rows: number
+  env: Record<string, string | undefined>
+  fontSize?: number
+}
+
+export class XtermJs {
+  private browser!: Browser
+  private page!: Page
+  private relay!: ChildProcess
+  private dir = mkdtempSync(join(tmpdir(), "ytm-xtermjs-"))
+  private queue: Buffer[] = []
+  private writing = false
+  private lastOutput = Date.now()
+  /** Cell size in px, as xterm.js measured it. */
+  cell = { w: 0, h: 0 }
+
+  static async start(o: XtermJsOptions): Promise<XtermJs> {
+    const t = new XtermJs()
+    try {
+      await t.open(o)
+    } catch (error) {
+      await t.close()
+      throw error
+    }
+    return t
+  }
+
+  private async open(o: XtermJsOptions): Promise<void> {
+    const require = createRequire(import.meta.url)
+    const { chromium } = await import("playwright-core")
+    const root = join(homedir(), ".cache", "ms-playwright")
+    const shells = readdirSync(root).filter((d) => d.startsWith("chromium_headless_shell")).sort()
+    const shell = join(root, shells[shells.length - 1]!, "chrome-headless-shell-linux64", "chrome-headless-shell")
+    const xtermJs = readFileSync(require.resolve("@xterm/xterm/lib/xterm.js"), "utf8")
+    const xtermCss = readFileSync(require.resolve("@xterm/xterm/css/xterm.css"), "utf8")
+    const imageJs = readFileSync(require.resolve("@xterm/addon-image/lib/addon-image.js"), "utf8")
+    this.browser = await chromium.launch({ executablePath: shell, args: ["--font-render-hinting=none"] })
+    this.page = await this.browser.newPage({ deviceScaleFactor: 1, viewport: { width: 2600, height: 1600 } })
+    await this.page.exposeFunction("ptyWrite", (data: string) => this.relay?.stdin?.write(Buffer.from(data, "binary")))
+    await this.page.setContent(`<!doctype html><html><head><style>${xtermCss} body{margin:0;background:#000} #t{display:inline-block}</style></head><body><div id="t"></div><script>${xtermJs}</script><script>${imageJs}</script></body></html>`)
+    this.cell = await this.page.evaluate(
+      ({ cols, rows, fontSize }) => {
+        const w = window as any
+        const term = new w.Terminal({ cols, rows, fontFamily: "'DejaVu Sans Mono', monospace", fontSize, lineHeight: 1, customGlyphs: true, allowProposedApi: true, windowOptions: { getCellSizePixels: true, getWinSizePixels: true }, theme: { background: "#000000", cursor: "#000000" } })
+        term.loadAddon(new w.ImageAddon.ImageAddon({ sixelSupport: true, iipSupport: true }))
+        term.open(document.getElementById("t"))
+        term.onData((d: string) => w.ptyWrite(d))
+        term.onBinary((d: string) => w.ptyWrite(d))
+        w.term = term
+        const dims = term._core._renderService.dimensions.css.cell
+        return { w: dims.width, h: dims.height }
+      },
+      { cols: o.cols, rows: o.rows, fontSize: o.fontSize ?? 14 },
+    )
+    const relay = join(this.dir, "relay.py")
+    writeFileSync(relay, RELAY)
+    this.relay = spawn("python3", [relay, String(o.cols), String(o.rows), String(Math.round(this.cell.w)), String(Math.round(this.cell.h)), ...o.cmd], { env: o.env as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "ignore"] })
+    this.relay.stdout!.on("data", (b: Buffer) => {
+      this.lastOutput = Date.now()
+      this.queue.push(b)
+      void this.pump()
+    })
+  }
+
+  private async pump(): Promise<void> {
+    if (this.writing) return
+    this.writing = true
+    try {
+      while (this.queue.length) {
+        const chunk = Buffer.concat(this.queue.splice(0))
+        const data = chunk.toString("base64")
+        await this.page.evaluate((d) => new Promise<void>((r) => (window as any).term.write(Uint8Array.from(atob(d), (c) => c.charCodeAt(0)), () => r())), data)
+      }
+    } catch {
+      // The page closed.
+    } finally {
+      this.writing = false
+    }
+  }
+
+  /** Waits `ms`, then until the output has been quiet for `quiet` ms (at most `ms` more). */
+  async idle(ms: number, quiet = 300): Promise<void> {
+    await new Promise((r) => setTimeout(r, ms))
+    const until = Date.now() + ms
+    while (Date.now() < until && (Date.now() - this.lastOutput < quiet || this.queue.length || this.writing)) await new Promise((r) => setTimeout(r, 50))
+  }
+
+  /** Bytes to the program, as typed (keys, mouse reports). */
+  send(data: string): void {
+    this.relay.stdin!.write(data)
+  }
+
+  /** SGR mouse motion (no button) over cell x, y (0-based): what a hover sends. */
+  hover(x: number, y: number): void {
+    this.send(`\x1b[<35;${x + 1};${y + 1}M`)
+  }
+
+  async shot(out: string): Promise<void> {
+    await this.pump()
+    await new Promise((r) => setTimeout(r, 150))
+    await (await this.page.$("#t .xterm-screen"))!.screenshot({ path: out })
+  }
+
+  /** The terminal's text, row by row. */
+  async screen(): Promise<string[]> {
+    return this.page.evaluate(() => {
+      const term = (window as any).term
+      const b = term.buffer.active
+      const lines: string[] = []
+      for (let y = 0; y < term.rows; y++) lines.push(b.getLine(b.viewportY + y)?.translateToString(true) ?? "")
+      return lines
+    })
+  }
+
+  async close(): Promise<void> {
+    try {
+      this.relay?.stdin?.end()
+      this.relay?.kill("SIGTERM")
+    } catch {
+      // Gone.
+    }
+    await this.browser?.close().catch(() => undefined)
+    rmSync(this.dir, { recursive: true, force: true })
+  }
+}

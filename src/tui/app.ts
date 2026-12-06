@@ -2099,13 +2099,25 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   let sixelOut = ""
   const sixelCache = new Map<string, string>()
   function queueSixel(): void {
-    const now = new Map<string, { x: number; y: number; w: number; h: number }>()
+    const now = new Map<string, { x: number; y: number; w: number; h: number; image: (typeof canvas.placed)[number]["image"] }>()
+    for (const im of canvas.placed) now.set(`${im.image.id}|${im.x},${im.y},${im.w}x${im.h}`, im)
+    // First erase the images that are gone (tui won't rewrite cells it thinks unchanged)…
     let out = ""
-    for (const im of canvas.placed) {
-      const key = `${im.image.id}|${im.x},${im.y},${im.w}x${im.h}`
-      now.set(key, im)
-      // New, moved, or text drawn over it (which erases sixel pixels): send it.
-      if (sixelPlaced.has(key) && !canvas.changed(im)) continue
+    const erased: { x: number; y: number; w: number; h: number }[] = []
+    for (const [key, r] of sixelPlaced) {
+      if (now.has(key)) continue
+      erased.push(r)
+      for (let y = r.y; y < r.y + r.h; y++) {
+        const bg = canvas.bg[y * canvas.cols + r.x] ?? 0
+        out += `\x1b[${y + 1};${r.x + 1}H\x1b[48;2;${(bg >> 16) & 255};${(bg >> 8) & 255};${bg & 255}m\x1b[${r.w}X`
+      }
+    }
+    // …then send every image that is new, moved, had text drawn over it (which erases sixel
+    // pixels) or sits where an erase just ran: a hover swaps an icon for another in the same
+    // cells, and erasing after sending would wipe the new one.
+    const overlaps = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+    for (const [key, im] of now) {
+      if (sixelPlaced.has(key) && !canvas.changed(im) && !erased.some((r) => overlaps(r, im))) continue
       const pw = Math.round(im.w * cellPx.w)
       const ph = Math.round(im.h * cellPx.h)
       const ck = `${im.image.id}|${pw}x${ph}`
@@ -2118,15 +2130,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       }
       out += `\x1b[${im.y + 1};${im.x + 1}H${seq}`
     }
-    // An image that's gone and whose cells didn't change: erase its pixels (tui won't rewrite them).
-    for (const [key, r] of sixelPlaced) {
-      if (now.has(key)) continue
-      for (let y = r.y; y < r.y + r.h; y++) {
-        const bg = canvas.bg[y * canvas.cols + r.x] ?? 0
-        out += `\x1b[${y + 1};${r.x + 1}H\x1b[48;2;${(bg >> 16) & 255};${(bg >> 8) & 255};${bg & 255}m\x1b[${r.w}X`
-      }
-    }
-    sixelPlaced = now
+    sixelPlaced = new Map([...now].map(([k, im]) => [k, { x: im.x, y: im.y, w: im.w, h: im.h }]))
     // Saved and restored around it: the cursor and the colors tui left.
     if (out) sixelOut += `\x1b7${out}\x1b8`
   }

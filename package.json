@@ -53,7 +53,8 @@
     "build:native": "scriptc build src/tui-native.ts -o ytm",
     "prepack": "npm run build",
     "audit:public": "node scripts/audit-public.ts",
-    "shots:ghostty": "node scripts/shots-ghostty.ts"
+    "shots:ghostty": "node scripts/shots-ghostty.ts",
+    "check:xtermjs": "node scripts/hover-xtermjs.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -63,6 +64,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@xterm/addon-image": "^0.9.0",
     "@xterm/xterm": "^6.0.0",
     "playwright-core": "^1.65.2",
     "scriptc": "^0.5.0",
