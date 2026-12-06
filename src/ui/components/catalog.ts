@@ -18,7 +18,7 @@ import { slider, vslider, waveform } from "./slider.ts"
 import { statusBar } from "./status.ts"
 import { compactTabs, tallTabs, underlineTabs } from "./tabs.ts"
 import { label } from "./text.ts"
-import { miniSpectrum, noSignal, scope, ScopeMotion, spectrum, terrain, TerrainMotion, waves } from "./viz.ts"
+import { miniSpectrum, mirrorBars, noSignal, radial, scope, ScopeMotion, spectrogram, SpectrogramMotion, spectrum, SunMotion, synthSun, terrain, TerrainMotion, WavesMotion, wavesRibbons } from "./viz.ts"
 
 export interface Entry {
   /** Stable id (tests, gallery). */
@@ -61,6 +61,12 @@ const terrainSample = new TerrainMotion()
 terrainSample.step(vbands, 0.5, 0.1)
 const scopeSample = new ScopeMotion()
 scopeSample.step(vwave, 0.05)
+const wavesSample = new WavesMotion()
+for (let k = 0; k < 10; k++) wavesSample.step(vbands, 0.6, 0.05)
+const spectrogramSample = new SpectrogramMotion()
+for (let k = 0; k < 20; k++) spectrogramSample.step(vbands.map((b, i) => b * (0.6 + 0.4 * Math.sin(k * 0.7 + i * 0.3))), 0.07, 40)
+const sunSample = new SunMotion()
+for (let k = 0; k < 10; k++) sunSample.step(vbands, 0.5, 0.6, 0.05)
 
 const glyphs = (ctx: Ctx) => ({ play: icon(ctx, "play"), heart: [icon(ctx, "heart"), icon(ctx, "heartFull")] as [string, string], agent: icon(ctx, "agent") })
 
@@ -196,7 +202,11 @@ export const CATALOG: Entry[] = [
   },
   { id: "viz.terrain", section: "§10", w: 40, h: 10, draw: (ctx, x, y) => terrain(ctx, { x, y, w: 40, h: 10 }, { motion: terrainSample }) },
   { id: "viz.spectrum", section: "§10", w: 40, h: 8, draw: (ctx, x, y) => spectrum(ctx, { x, y, w: 40, h: 8 }, { bands: vbands, peaks: vpeaks }) },
-  { id: "viz.waves", section: "§10", w: 40, h: 6, draw: (ctx, x, y) => waves(ctx, { x, y, w: 40, h: 6 }, { samples: vwave }) },
+  { id: "viz.waves", section: "§10", w: 40, h: 6, draw: (ctx, x, y) => wavesRibbons(ctx, { x, y, w: 40, h: 6 }, { motion: wavesSample }) },
+  { id: "viz.mirror", section: "§10", w: 40, h: 8, draw: (ctx, x, y) => mirrorBars(ctx, { x, y, w: 40, h: 8 }, { bands: vbands }) },
+  { id: "viz.radial", section: "§10", w: 40, h: 12, draw: (ctx, x, y) => radial(ctx, { x, y, w: 40, h: 12 }, { bands: vbands, beat: 0.6, energy: 0.5 }) },
+  { id: "viz.spectrogram", section: "§10", w: 40, h: 8, draw: (ctx, x, y) => spectrogram(ctx, { x, y, w: 40, h: 8 }, { motion: spectrogramSample }) },
+  { id: "viz.sun", section: "§10", w: 40, h: 12, draw: (ctx, x, y) => synthSun(ctx, { x, y, w: 40, h: 12 }, { motion: sunSample }) },
   { id: "viz.scope", section: "§10", w: 40, h: 6, draw: (ctx, x, y) => scope(ctx, { x, y, w: 40, h: 6 }, { motion: scopeSample, beat: 0.5 }) },
   { id: "viz.mini", section: "§8.1", w: 20, h: 1, draw: (ctx, x, y) => miniSpectrum(ctx, x, y, 20, { bands: vbands.slice(0, 16) }) },
   { id: "viz.noSignal", section: "C1", w: 30, h: 3, draw: (ctx, x, y) => noSignal(ctx, { x, y, w: 30, h: 3 }, t("viz.noSignal")) },

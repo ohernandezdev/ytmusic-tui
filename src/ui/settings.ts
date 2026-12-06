@@ -60,7 +60,7 @@ export function loadUi(): UiSettings {
     lang,
     icons: ui.icons === "nerd" ? "nerd" : "unicode",
     images: IMAGE_SETTINGS.includes(ui.images as ImageSetting) ? (ui.images as ImageSetting) : "auto",
-    viz: typeof ui.viz === "number" && ui.viz >= 0 && ui.viz <= 3 ? Math.floor(ui.viz) : 0,
+    viz: typeof ui.viz === "number" && ui.viz >= 0 && ui.viz < VIZ_NAMES.length ? Math.floor(ui.viz) : 0,
     frames: FRAME_SETTINGS.includes(ui.frames as FrameSetting) ? (ui.frames as FrameSetting) : "auto",
     panels: typeof ui.panels === "object" && ui.panels ? (ui.panels as UiSettings["panels"]) : {},
   }
@@ -87,7 +87,7 @@ export function saveUi(patch: Partial<UiSettings>): void {
 }
 
 export const SETTING_KEYS = ["lang", "bg", "accent", "icons", "images", "viz", "frames"] as const
-export const VIZ_NAMES = ["terrain", "spectrum", "waves", "scope"] as const
+export const VIZ_NAMES = ["terrain", "spectrum", "waves", "scope", "mirror", "radial", "spectrogram", "sun"] as const
 
 /** `ytm config set <key> <value>`: validates and saves one setting; an error message or null. */
 export function setSetting(key: string, value: string): string | null {

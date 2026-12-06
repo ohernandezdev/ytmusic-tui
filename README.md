@@ -144,7 +144,7 @@ One table drives the keys, the hint bar, the `?` overlay and the context menus
 | `S` · `Ctrl+R` | Shuffle on/off · repeat on/off |
 | `D` | DJ mode on/off (agents may queue / only read) |
 | `M` | Moods (Explore); a sidebar mood plays a fitting song at once and refines what comes next |
-| `V` | Next visualizer: Terrain, Spectrum, Waves, Oscilloscope |
+| `V` | Next visualizer: Terrain, Spectrum, Waves, Oscilloscope, Mirror, Radial, Spectrogram, Sun |
 | `Alt+V` `Alt+E` `Alt+B` `Alt+H` `Alt+G` · `W` | Panels · the Windows menu (and the Theme menu in it) |
 | `F` | Fullscreen visualizer |
 | `R` | Retry, when something's broken (the player stopped, mpv missing, no network, YouTube's bot check) |

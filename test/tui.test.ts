@@ -288,6 +288,33 @@ test("queue positions: the playing row is ▶ in the TUI, `ytm queue` and MCP, a
   }
 })
 
+test("visualizers: V cycles all eight, ytm viz picks one by name, the tabs keep the active one in view", async () => {
+  const { VIZ_NAMES } = await import("../src/ui/settings.ts")
+  assert.equal(VIZ_NAMES.length, 8)
+  await ytm.run("viz", { mode: "terrain" })
+  // Not typing into the search (a first run opens it focused).
+  await ytm.run("view", { name: "queue" })
+  ytm.state.search.focused = false
+  ytm.state.focus = "player"
+  const seen: number[] = []
+  for (let k = 0; k < VIZ_NAMES.length; k++) {
+    app.press("V")
+    await tick()
+    seen.push(ytm.state.viz)
+  }
+  assert.deepEqual(seen, [1, 2, 3, 4, 5, 6, 7, 0], "V walks every visualizer and wraps")
+  for (const [i, name] of VIZ_NAMES.entries()) {
+    await ytm.run("viz", { mode: name })
+    assert.equal(ytm.state.viz, i, name)
+  }
+  // Sun is last: the visualizer frame's tabs scroll to show it (‹ for the hidden ones before it).
+  await tick()
+  const text = screen()
+  assert.match(text, /Sun/)
+  assert.match(text, /‹/)
+  await ytm.run("viz", { mode: "terrain" })
+})
+
 test("quit menu: q and Ctrl+C open it centered in every layout down to Mini; Micro and Nano hint q q / Q Q", async () => {
   ytm.state.focus = "player"
   for (const [w, h] of [[160, 48], [128, 40], [96, 30], [56, 28], [40, 14], [36, 7]] as const) {

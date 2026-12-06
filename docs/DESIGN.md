@@ -445,6 +445,14 @@ When accent = Album:
 ## 10. Visualizers
 
 Tabs and the `v` key cycle through them. All are driven by real audio analysis (2048 FFT, 60 fps while visible and playing).
+
+**v1.4 (owner, 2026-12-06: "Waves can improve a lot, add more visualizers").** Eight, in this order: Visualizador (Terrain), Espectro, Ondas, Osciloscopio, Espejo (Mirror), Radial, Espectrograma (Spectrogram), Sol (Sun). `V` cycles all eight; `ytm viz <terrain|spectrum|waves|scope|mirror|radial|spectrogram|sun>` and MCP pick one; Settings › Visualizador sets the default. When the tabs don't fit the frame, they scroll to keep the active one in view, with `‹` / `›` for the hidden ones. Every one: real bands, beat and energy; the accent ramp only (bg → accent-dim → accent → mix(accent, white, 0.5)), so it works in every theme; edge to edge; still while paused; draw cost p95 ≤ 1.3 ms at 250×80.
+- **Ondas, redone:** three ribbons in braille (bass at the back, 3 dots thick; mid 2; treble 1), each a sum of two sines whose amplitude follows its band (90 ms smoothing) and whose phase runs with it; a fading glow of dim dots under each; the bass ribbon swells and brightens on the beat.
+- **Espejo:** the reference's Now Playing waveform, symmetric up and down from the middle row in half-row steps, brighter at the tips, a gap column between bars, `·` where quiet.
+- **Radial:** spokes around a circle (bass at the top, mirrored to both sides, treble at the bottom), longer and brighter with their band; a centre ring that grows with the energy and the beat.
+- **Espectrograma:** a waterfall, frequency across, the newest at the top, two time steps a cell (upper half blocks, fg newer, bg older), the whole height in about 3 s.
+- **Sol:** a striped half sun on the horizon in the top of the accent ramp, its lower stripes widening with the bass; under it a braille perspective grid running toward you with the tempo.
+- Not built: VU and the stereo scope (the decoder hands ytm one mixed channel, so a stereo meter would be invented data).
 - On pause, bars, peaks, Terrain and Ondas release over 400 ms (levels × exp(−dt/120 ms); peaks keep falling with their gravity), then stop *(C9)*.
 - On track start, levels and peaks reset to 0: no peaks carried over from the previous song *(C10)*.
 - With no audio data 3 s into a track: `Sin señal` / `No signal`, centered in the visualizer area in `text-3` *(C1)*.

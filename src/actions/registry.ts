@@ -4,7 +4,7 @@
  * sent to every open TUI through the daemon (`ui.do`).
  */
 import { clock } from "../i18n/index.ts"
-import { SETTING_KEYS, setSetting } from "../ui/settings.ts"
+import { SETTING_KEYS, setSetting, VIZ_NAMES } from "../ui/settings.ts"
 import type { Track } from "../ytmusic.ts"
 import type { ActionCtx, ActionDef, ArgSpec } from "./types.ts"
 
@@ -16,7 +16,7 @@ const REASON: ArgSpec = { name: "reason", type: "string", optional: true, flags:
 const VIDEO: ArgSpec = { name: "videoId", type: "string", optional: true, flags: { "--id": "" }, description: "A song's videoId; the selected or playing song when absent." }
 const PANELS = ["visualizer", "queue", "sidebar", "hints", "eq"] as const
 const VIEWS = ["home", "search", "library", "playlists", "liked", "queue", "explore", "now"] as const
-const VIZ = ["terrain", "spectrum", "waves", "scope"] as const
+const VIZ = VIZ_NAMES
 
 /** A UI-only action: the TUI runs it, or the daemon relays it to every open TUI. */
 async function ui(ctx: ActionCtx, id: string, args: Record<string, unknown>): Promise<unknown> {
@@ -736,7 +736,7 @@ export const ACTIONS: ActionDef[] = [
     cls: "settings",
     label: "action.viz",
     group: "view",
-    args: [{ name: "mode", type: "enum", values: VIZ, optional: true, positional: true, description: "terrain, spectrum, waves or scope; the next one when absent." }, USER_ASKED],
+    args: [{ name: "mode", type: "enum", values: VIZ, optional: true, positional: true, description: "terrain, spectrum, waves, scope, mirror, radial, spectrogram or sun; the next one when absent." }, USER_ASKED],
     keys: [{ key: "V" }],
     mouse: "click a visualizer tab",
     cli: ["viz"],

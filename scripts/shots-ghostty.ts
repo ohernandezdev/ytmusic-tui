@@ -69,6 +69,9 @@ SHOTS.push(
   { name: "gallery-160x60", cols: 160, rows: 60, cmd: [process.execPath, main, "dev", "components"] },
   // Level 2: the same screen through sixel (xterm as a VT340).
   { name: "xterm-sixel-160x48", cols: 160, rows: 48, terminal: "xterm" },
+  // Every visualizer, full screen (F) at 160×48, on a playing track.
+  ...["terrain", "spectrum", "waves", "scope", "mirror", "radial", "spectrogram", "sun"].map((v) => ({ name: `viz-${v}-160x48`, cols: 160, rows: 48, before: [["viz", v], ["fullscreen"]] })),
+  ...["waves", "mirror", "sun"].map((v) => ({ name: `viz-${v}-panel-160x48`, cols: 160, rows: 48, before: [["viz", v]] })),
   // Terminal profiles and color depths (odd/tasks/terminal-profiles.md).
   { name: "xterm-16-160x48", cols: 160, rows: 48, terminal: "xterm", termName: "xterm", extra: { COLORTERM: "" } },
   { name: "xterm-256-160x48", cols: 160, rows: 48, terminal: "xterm", termName: "xterm-256color", extra: { COLORTERM: "" } },

@@ -17,7 +17,7 @@ import { PRESETS } from "../eq.ts"
 import { getLang, hasString, isLang, longDate, setLang, shortTime, type StringId, t } from "../i18n/index.ts"
 import { RpcError } from "../rpc.ts"
 import { Canvas, type Hit } from "../ui/canvas.ts"
-import { type Ctx, type IconName, type IconSet, ScopeMotion, TerrainMotion, toastTtl } from "../ui/components/index.ts"
+import { type Ctx, SpectrogramMotion, SunMotion, WavesMotion, type IconName, type IconSet, ScopeMotion, TerrainMotion, toastTtl } from "../ui/components/index.ts"
 import { CellCache, type CellEngine, type CellImage, renderCells, squareCrop } from "../ui/image.ts"
 import { colorOf, IMAGE_SETTINGS, loadUi, saveUi, type UiSettings, VIZ_NAMES } from "../ui/settings.ts"
 import { imageEngine } from "../ui/engine.ts"
@@ -46,7 +46,7 @@ let marksWritten = ""
 const INFO_MS = 4000
 const RELEASE_MS = 400
 const VIEWS: View[] = ["home", "search", "library", "playlists", "liked"]
-const VIZ_MODES = ["terrain", "spectrum", "waves", "scope"]
+const VIZ_MODES: readonly string[] = VIZ_NAMES
 const VERSION = (() => {
   try {
     return `v${JSON.parse(readFileSync(join(import.meta.dirname, "..", "..", "package.json"), "utf8")).version}`
@@ -161,6 +161,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   const keymap = new KeyMap()
   const terrainMotion = new TerrainMotion()
   const scopeMotion = new ScopeMotion()
+  const wavesMotion = new WavesMotion()
+  const spectrogramMotion = new SpectrogramMotion()
+  const sunMotion = new SunMotion()
   let pointer: { x: number; y: number } | null = null
   let layout: LayoutName = "desktop"
   let W = 0
@@ -760,7 +763,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         break
       case "viz": {
         const mode = typeof args.mode === "string" ? VIZ_MODES.indexOf(args.mode) : -1
-        s.viz = mode >= 0 ? mode : (s.viz + 1) % 4
+        s.viz = mode >= 0 ? mode : (s.viz + 1) % VIZ_NAMES.length
         saveUi({ viz: s.viz })
         break
       }
@@ -1698,7 +1701,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       }
       case 4:
         return [
-          ...VIZ_NAMES.map((m, i): Entry => ({ kind: "choice", label: t(["viz.terrain", "viz.spectrum", "viz.waves", "viz.scope"][i] as StringId), on: s.viz === i, run: set("viz", m) })),
+          ...VIZ_NAMES.map((m, i): Entry => ({ kind: "choice", label: t(`viz.${m}` as StringId), on: s.viz === i, run: set("viz", m) })),
           { kind: "toggle", label: t("settings.vizShow"), on: panelOn(layout, "visualizer", s.panels[layout]), disabled: !panelAllowed("visualizer"), run: () => void local("panel", { name: "visualizer" }) },
         ]
       case 5:
@@ -1978,6 +1981,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     shown.mini.fill(0)
     terrainMotion.reset()
     scopeMotion.reset()
+    wavesMotion.reset()
+    spectrogramMotion.reset()
+    sunMotion.reset()
     trackStartedAt = performance.now()
     // C15: in fullscreen, the new track's row for 4 s.
     s.infoAt = trackStartedAt
@@ -2210,6 +2216,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     if (playing && vizShown) {
       if (s.viz === 0) terrainMotion.step(shown.bands, src?.energy ?? 0, dt)
       if (s.viz === 3) scopeMotion.step(shown.wave, dt)
+      if (s.viz === 2) wavesMotion.step(shown.bands, src?.beat ?? 0, dt)
+      if (s.viz === 6) spectrogramMotion.step(shown.bands, dt, Math.max(16, H * 2))
+      if (s.viz === 7) sunMotion.step(shown.bands, src?.energy ?? 0, src?.beat ?? 0, dt)
     } else if (releasing && terrainOn) terrainMotion.release(decay)
     const fault = currentFault()
     const vm: VM = {
@@ -2235,6 +2244,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       } satisfies VisData),
       terrain: terrainMotion,
       scope: scopeMotion,
+      waves: wavesMotion,
+      spectrogram: spectrogramMotion,
+      sun: sunMotion,
       rows: rowsOf,
       current: () => ({ id: currentId(), rows: rowsOf(currentId()) }),
       queuedAt: (id) => {

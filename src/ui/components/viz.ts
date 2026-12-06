@@ -300,3 +300,260 @@ export function noSignal(ctx: Ctx, r: Rect, text: string): void {
   if (r.h < 1) return
   ctx.cv.put(r.x, r.y + Math.floor(r.h / 2), padTo(text, r.w, "center"), ctx.tk.text3, ctx.tk.panel)
 }
+
+// ── v1.4 visualizers (owner: "Waves can improve a lot, add more visualizers") ──────────────────
+// Every one: driven by the real bands / beat / energy, the accent ramp only, edge to edge, and
+// still while nothing plays (their motions step only on playing frames).
+
+/** The mean of bands [a, b) as fractions of the band count. */
+function bandMean(bands: ArrayLike<number>, a: number, b: number): number {
+  const n = bands.length
+  const i0 = Math.floor(a * n)
+  const i1 = Math.max(i0 + 1, Math.floor(b * n))
+  let s = 0
+  for (let i = i0; i < i1; i++) s += bands[i] ?? 0
+  return s / (i1 - i0)
+}
+
+/** Ondas' motion: three ribbons (bass, mid, treble), each phase running with its band's energy. */
+export class WavesMotion {
+  phase = [0, 1.7, 3.1]
+  amp = [0, 0, 0]
+  pulse = 0
+  step(bands: ArrayLike<number>, beat: number, dt: number): void {
+    const energy = [bandMean(bands, 0, 0.12), bandMean(bands, 0.12, 0.5), bandMean(bands, 0.5, 1)]
+    for (let k = 0; k < 3; k++) {
+      // Smoothed (90 ms) so the ribbons breathe instead of jittering.
+      this.amp[k]! += (Math.min(1, energy[k]! * 1.6) - this.amp[k]!) * (1 - Math.exp(-dt / 0.09))
+      this.phase[k]! += dt * (0.9 + k * 0.55) * (0.6 + 1.8 * this.amp[k]!)
+    }
+    this.pulse = Math.max(this.pulse * Math.exp(-dt / 0.18), beat)
+  }
+  reset(): void {
+    this.phase = [0, 1.7, 3.1]
+    this.amp = [0, 0, 0]
+    this.pulse = 0
+  }
+}
+
+/**
+ * Ondas, redone: three layered ribbons in braille (bass at the back and widest, mid, treble on
+ * top), each a sum of two sines whose amplitude follows its band and whose phase runs with it;
+ * a soft glow (dim dots) under each curve, and the bass ribbon brightening on the beat.
+ */
+export function wavesRibbons(ctx: Ctx, r: Rect, p: { motion: WavesMotion }): void {
+  blank(ctx, r)
+  if (r.w < 2 || r.h < 2) return
+  const dots = new Dots(r.w, r.h)
+  const W = r.w * 2
+  const H = r.h * 4
+  const m = p.motion
+  const layers = [
+    { k: 2, center: 0.36, span: 0.22, f1: 3.1, f2: 5.3, level: 0.62, thick: 1 },
+    { k: 1, center: 0.5, span: 0.3, f1: 1.9, f2: 3.7, level: 0.8, thick: 2 },
+    { k: 0, center: 0.64, span: 0.36, f1: 1.1, f2: 2.3, level: 0.9 + 0.1 * m.pulse, thick: 3 },
+  ]
+  for (const L of layers) {
+    const amp = (0.12 + 0.88 * m.amp[L.k]!) * L.span * H * (L.k === 0 ? 1 + 0.35 * m.pulse : 1)
+    const ph = m.phase[L.k]!
+    let prev = -1
+    for (let x = 0; x < W; x++) {
+      const u = x / (W - 1)
+      const y = L.center * H + amp * (0.65 * Math.sin(Math.PI * 2 * L.f1 * u + ph) + 0.35 * Math.sin(Math.PI * 2 * L.f2 * u - ph * 1.3))
+      const yy = Math.max(0, Math.min(H - 1, y))
+      // The glow: dots under the ribbon thinning out with depth (every other column, fading).
+      for (let g = L.thick + 1; g <= L.thick + 6; g++) if ((x + g) % 2 === 0 && yy + g < H) dots.set(x, yy + g, L.level * (0.5 - g * 0.05))
+      // The ribbon itself, `thick` dots tall.
+      for (let t = 0; t < L.thick; t++) if (prev >= 0) dots.line(x - 1, prev + t, x, yy + t, L.level)
+      prev = yy
+    }
+  }
+  dots.draw(ctx, r, (l) => ramp(ctx.tk, 0.25 + 0.75 * l))
+}
+
+/**
+ * Espejo (mirror bars): the reference's Now Playing waveform, symmetric up and down from a dotted
+ * centre line, half-row steps, brighter toward the tips; one bar per two columns with a gap.
+ */
+export function mirrorBars(ctx: Ctx, r: Rect, p: { bands: ArrayLike<number> }): void {
+  blank(ctx, r)
+  const n = p.bands.length
+  if (!n || r.w < 2 || r.h < 2) return
+  const half = r.h / 2
+  const mid = r.y + Math.floor(r.h / 2)
+  let peak = 0
+  for (let i = 0; i < n; i++) peak = Math.max(peak, p.bands[i] ?? 0)
+  const scale = 1 / Math.max(0.2, peak)
+  for (let i = 0; i < r.w; i += 2) {
+    const f = (i / Math.max(1, r.w - 1)) * (n - 1)
+    const a = Math.floor(f)
+    const v = ((p.bands[a] ?? 0) * (1 - (f - a)) + (p.bands[Math.min(n - 1, a + 1)] ?? 0) * (f - a)) * scale
+    const halves = Math.round(Math.min(1, v) ** 1.3 * half * 2)
+    if (!halves) {
+      ctx.cv.cell(r.x + i, mid, 0xb7, ctx.tk.accentDim, ctx.tk.panel)
+      continue
+    }
+    // Up from the middle row, down from it: whole cells, then the half cell at the tip.
+    for (let k = 0; k < halves; k++) {
+      const row = Math.floor(k / 2)
+      const t = (k + 1) / (half * 2)
+      const color = ramp(ctx.tk, 0.45 + 0.55 * t)
+      const tip = k === halves - 1 && k % 2 === 0
+      if (mid - row >= r.y) ctx.cv.cell(r.x + i, mid - row, tip ? 0x2584 : 0x2588, color, ctx.tk.panel)
+      if (mid + 1 + row < r.y + r.h) ctx.cv.cell(r.x + i, mid + 1 + row, tip ? 0x2580 : 0x2588, color, ctx.tk.panel)
+    }
+  }
+}
+
+/**
+ * Radial: the spectrum around a circle (braille), bass at the top mirrored to both sides, a centre
+ * disc that pulses with the beat; spokes brighter at their tips.
+ */
+export function radial(ctx: Ctx, r: Rect, p: { bands: ArrayLike<number>; beat: number; energy: number }): void {
+  blank(ctx, r)
+  const n = p.bands.length
+  if (!n || r.w < 4 || r.h < 3) return
+  const dots = new Dots(r.w, r.h)
+  const W = r.w * 2
+  const H = r.h * 4
+  const cx = W / 2
+  const cy = H / 2
+  // Braille dots are about square: one radius in dots for both axes.
+  const R = Math.min(W, H) / 2 - 1
+  const r0 = R * (0.28 + 0.06 * p.beat)
+  const spokes = Math.max(24, Math.min(160, Math.round(2 * Math.PI * r0)))
+  let peak = 0
+  for (let i = 0; i < n; i++) peak = Math.max(peak, p.bands[i] ?? 0)
+  const scale = 1 / Math.max(0.2, peak)
+  for (let s = 0; s < spokes; s++) {
+    const a = (s / spokes) * Math.PI * 2
+    // Mirrored: the bass at the top (a = 0), the treble at the bottom, on both sides.
+    const u = Math.abs(((s / spokes) * 2 + 1) % 2 - 1)
+    const v = Math.min(1, (p.bands[Math.floor(u * (n - 1))] ?? 0) * scale)
+    const len = r0 + (R - r0) * v
+    const sx = Math.sin(a)
+    const sy = -Math.cos(a)
+    dots.line(cx + sx * r0, cy + sy * r0, cx + sx * len, cy + sy * len, 0.45 + 0.55 * v)
+  }
+  // The centre disc: a ring whose radius follows the energy and the beat.
+  const rc = r0 * (0.45 + 0.4 * Math.min(1, p.energy * 1.5 + p.beat * 0.5))
+  for (let k = 0; k < 64; k++) {
+    const a = (k / 64) * Math.PI * 2
+    dots.line(cx + Math.cos(a) * rc, cy + Math.sin(a) * rc, cx + Math.cos(a + Math.PI / 32) * rc, cy + Math.sin(a + Math.PI / 32) * rc, 0.6 + 0.4 * p.beat)
+  }
+  dots.draw(ctx, r, (l) => ramp(ctx.tk, 0.25 + 0.75 * l))
+}
+
+/** Espectrograma's history: a row of bands every 60 ms, newest last. */
+export class SpectrogramMotion {
+  rows: Float32Array[] = []
+  private acc = 0
+  step(bands: ArrayLike<number>, dt: number, keep: number): void {
+    this.acc += dt
+    // The whole height in about 3 s, whatever its size.
+    if (this.acc < Math.max(0.016, 3 / keep) && this.rows.length) return
+    this.acc = 0
+    // A fresh waterfall starts full: the first spectrum fading into the past, not an empty field.
+    if (!this.rows.length) for (let k = keep - 1; k > 0; k--) this.rows.push(Float32Array.from(bands as ArrayLike<number>, (b) => b * (1 - k / keep) ** 2))
+    this.rows.push(Float32Array.from(bands as ArrayLike<number>))
+    while (this.rows.length > keep) this.rows.shift()
+  }
+  reset(): void {
+    this.rows = []
+    this.acc = 0
+  }
+}
+
+/**
+ * Espectrograma: a waterfall, frequency across, time falling from the top (newest at the top),
+ * two time steps a cell (upper half block: the newer in its color, the older behind it).
+ */
+export function spectrogram(ctx: Ctx, r: Rect, p: { motion: SpectrogramMotion }): void {
+  blank(ctx, r)
+  const hist = p.motion.rows
+  if (!hist.length || r.w < 1 || r.h < 1) return
+  let peak = 0.2
+  for (const row of hist) for (let i = 0; i < row.length; i++) peak = Math.max(peak, row[i]!)
+  const level = (row: Float32Array | undefined, x: number) => {
+    if (!row) return 0
+    const n = row.length
+    const f = (x / Math.max(1, r.w - 1)) * (n - 1)
+    const a = Math.floor(f)
+    return ((row[a] ?? 0) * (1 - (f - a)) + (row[Math.min(n - 1, a + 1)] ?? 0) * (f - a)) / peak
+  }
+  for (let j = 0; j < r.h; j++) {
+    const newer = hist[hist.length - 1 - j * 2]
+    const older = hist[hist.length - 2 - j * 2]
+    for (let x = 0; x < r.w; x++) {
+      // A steeper curve: the loud parts stand out of a dark field.
+      const a = Math.min(1, level(newer, x)) ** 1.8
+      const b = Math.min(1, level(older, x)) ** 1.8
+      ctx.cv.cell(r.x + x, r.y + j, 0x2580, ramp(ctx.tk, a), ramp(ctx.tk, b))
+    }
+  }
+}
+
+/** The synthwave sun's motion: the floor grid scrolls with the tempo; the stripes breathe with the bass. */
+export class SunMotion {
+  offset = 0
+  bass = 0
+  step(bands: ArrayLike<number>, energy: number, beat: number, dt: number): void {
+    this.offset = (this.offset + dt * (0.5 + 2 * energy)) % 1
+    this.bass += (Math.max(bandMean(bands, 0, 0.12), beat * 0.8) - this.bass) * (1 - Math.exp(-dt / 0.08))
+  }
+  reset(): void {
+    this.offset = 0
+    this.bass = 0
+  }
+}
+
+/**
+ * Sol (synthwave sun): a striped half sun on the horizon, in the accent ramp from its bright top
+ * to the accent at the horizon, its lower stripes widening with the bass; under it a perspective
+ * grid in braille that runs toward you with the tempo.
+ */
+export function synthSun(ctx: Ctx, r: Rect, p: { motion: SunMotion }): void {
+  blank(ctx, r)
+  if (r.w < 6 || r.h < 4) return
+  const tk = ctx.tk
+  const horizon = r.y + Math.round(r.h * 0.58)
+  const cx = r.x + r.w / 2
+  // The sun: rows of half cells (two per row), a circle in cell units (cells are 1:2).
+  const rad = Math.min(r.w / 4, (horizon - r.y) * 1.05)
+  const bass = p.motion.bass
+  for (let row = r.y; row < horizon; row++) {
+    for (let hh = 0; hh < 2; hh++) {
+      const yy = (horizon - (row + hh * 0.5 + 0.25)) * 2
+      if (yy > rad * 2) continue
+      const t = yy / (rad * 2)
+      // Stripes in the lower half: gaps that widen toward the horizon and with the bass.
+      const band = Math.floor(t * 9)
+      const gap = t < 0.55 && band % 2 === 0 && (t * 9 - band) < 0.35 + 0.45 * bass * (1 - t)
+      if (gap) continue
+      const halfW = Math.sqrt(Math.max(0, (rad * 2) ** 2 - yy * yy)) / 2
+      const color = ramp(tk, 0.72 + 0.28 * t)
+      for (let x = Math.ceil(cx - halfW); x < cx + halfW; x++) {
+        if (x < r.x || x >= r.x + r.w) continue
+        const top = hh === 0
+        const ch = ctx.cv.ch[row * ctx.cv.cols + x]
+        // Two halves a cell: upper (hh 0) ▀, lower (hh 1) ▄; both: a full block.
+        const both = ch === 0x2580 && !top
+        ctx.cv.cell(x, row, both ? 0x2588 : top ? 0x2580 : 0x2584, color, tk.panel)
+      }
+    }
+  }
+  // The floor: perspective lines in braille under the horizon.
+  const floor = { x: r.x, y: horizon, w: r.w, h: r.y + r.h - horizon }
+  if (floor.h < 1) return
+  const dots = new Dots(floor.w, floor.h)
+  const W = floor.w * 2
+  const H = floor.h * 4
+  const lines = Math.max(3, Math.round(H / 4))
+  for (let k = 0; k < lines; k++) {
+    const z = (k + p.motion.offset) / lines
+    const y = (H - 1) * z * z
+    dots.line(0, y, W - 1, y, 0.4 + 0.6 * z)
+  }
+  for (let k = -10; k <= 10; k++) dots.line(W / 2 + k * 1.5, 0, W / 2 + (k / 10) * W * 1.2, H - 1, 0.55)
+  dots.draw(ctx, floor, (l) => ramp(tk, 0.3 + 0.6 * l))
+}

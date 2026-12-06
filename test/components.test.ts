@@ -441,6 +441,33 @@ const CHECKS: Record<string, Check> = {
     // The floor reaches the bottom row, edge to edge.
     assert.ok(/[\u2800-\u28ff]/.test(p.at(0, 9).ch) || /[\u2800-\u28ff]/.test(p.at(39, 9).ch), "the floor fills the rect")
   },
+  "viz.mirror": (p) => {
+    // Symmetric bars about the middle row, in the accent ramp.
+    let up = 0
+    let down = 0
+    for (let x = 0; x < 40; x += 2) {
+      if (/[▄█]/.test(p.at(x, 4).ch)) up++
+      if (/[▀█]/.test(p.at(x, 5).ch)) down++
+    }
+    assert.ok(up > 10 && Math.abs(up - down) <= 1, `${up} up, ${down} down`)
+  },
+  "viz.radial": (p) => {
+    let braille = 0
+    for (let y = 0; y < 12; y++) for (let x = 0; x < 40; x++) if (/[\u2800-\u28ff]/.test(p.at(x, y).ch)) braille++
+    assert.ok(braille > 40, `${braille} braille cells`)
+    // Around a centre: ink left, right, above and below the middle.
+    assert.ok(/[\u2801-\u28ff]/.test(p.row(1) + p.row(10)), "spokes reach up and down")
+  },
+  "viz.spectrogram": (p) => {
+    // Upper half blocks with two colors per cell (two time steps).
+    assert.equal(p.at(10, 2).ch, "▀")
+    assert.ok(!p.all((c) => c.ch !== "▀" || c.fg === c.bg), "time varies within a cell")
+  },
+  "viz.sun": (p) => {
+    // A half sun above the horizon (half/full blocks), braille floor under it.
+    assert.ok(/[▀▄█]/.test(p.row(5)), "the sun")
+    assert.ok(/[\u2801-\u28ff]/.test(p.row(11)), "the floor grid")
+  },
   "viz.spectrum": (p) => {
     // C14: a bar's bottom cell is ramp(0.43), never bg; peaks ▔ at the top of the ramp.
     const bottom = p.at(0, 7)
@@ -449,8 +476,15 @@ const CHECKS: Record<string, Check> = {
     assert.ok(p.find("▔"), "a falling peak")
   },
   "viz.waves": (p) => {
-    const full = p.find("█") ?? p.find("▇")
-    assert.ok(full, "filled under the line")
+    // Three braille ribbons with a dim glow under them, in the accent ramp.
+    let braille = 0
+    const colors = new Set<number>()
+    for (let y = 0; y < 6; y++) for (let x = 0; x < 40; x++) if (/[\u2800-\u28ff]/.test(p.at(x, y).ch)) {
+      braille++
+      colors.add(p.at(x, y).fg)
+    }
+    assert.ok(braille > 60, `${braille} braille cells`)
+    assert.ok(colors.size >= 3, "bright curves and dim glow")
   },
   "viz.scope": (p) => {
     let braille = 0

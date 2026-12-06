@@ -42,6 +42,10 @@ export const en = {
   "viz.terrain": "Visualizer",
   "viz.spectrum": "Spectrum",
   "viz.waves": "Waves",
+  "viz.mirror": "Mirror",
+  "viz.radial": "Radial",
+  "viz.spectrogram": "Spectrogram",
+  "viz.sun": "Sun",
   "viz.scope": "Oscilloscope",
   "viz.noSignal": "No signal",
 

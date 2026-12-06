@@ -54,10 +54,15 @@ import {
   underlineTabs,
   vslider,
   waveform,
-  waves,
+  wavesRibbons,
+  mirrorBars,
+  radial,
+  spectrogram,
+  synthSun,
   width,
 } from "../../ui/components/index.ts"
 import { coverImageRect } from "../../ui/components/cover.ts"
+import { VIZ_NAMES } from "../../ui/settings.ts"
 import type { Track } from "../../ytmusic.ts"
 import { list, type Row, type View } from "../state.ts"
 import type { VM } from "./vm.ts"
@@ -70,7 +75,7 @@ export const NAV: { view: View; icon: Parameters<typeof icon>[1]; label: StringI
   { view: "liked", icon: "liked", label: "nav.liked" },
 ]
 export const SIDEBAR_MOODS = ["focus", "coding", "gaming", "workout", "travel"] as const
-const VIZ_LABELS: StringId[] = ["viz.terrain", "viz.spectrum", "viz.waves", "viz.scope"]
+const VIZ_LABELS = VIZ_NAMES.map((n) => `viz.${n}` as StringId)
 
 const tierOf = (v: VM) => (v.s.remote.tier === "premium" ? "premium" : v.s.remote.tier === "free" ? "free" : "none")
 
@@ -404,10 +409,25 @@ export function vizPanel(v: VM, r: Rect, fullscreenHint = false): void {
     inner.x,
     inner.y,
     inner.w,
-    VIZ_LABELS.map((l, i) => ({ label: t(l), state: v.s.viz === i ? "active" : "normal", on: v.on.act("viz", { mode: ["terrain", "spectrum", "waves", "scope"][i] }) })),
+    // More tabs than fit: a window that keeps the active one in view (‹ › mark what's hidden).
+    vizTabWindow(inner.w, v.s.viz).map((i) => ({ label: i < 0 ? (i === -1 ? "‹" : "›") : t(VIZ_LABELS[i]!), state: (v.s.viz === i ? "active" : "normal") as CState, on: v.on.act("viz", i < 0 ? {} : { mode: VIZ_NAMES[i] }) })),
   )
   const area = { x: inner.x, y: inner.y + 3, w: inner.w, h: Math.max(0, inner.h - 3 - (fullscreenHint ? 1 : 0)) }
   vizArea(v, area)
+}
+
+/** The visualizer tabs that fit `w` (labels + 3-col gaps), the active one in view; -1/-2: ‹ ›. */
+function vizTabWindow(w: number, active: number): number[] {
+  const widths = VIZ_LABELS.map((l) => width(t(l)) + 3)
+  const total = widths.reduce((a, b) => a + b, 0)
+  if (total <= w + 3) return VIZ_LABELS.map((_, i) => i)
+  let start = Math.max(0, Math.min(active, VIZ_LABELS.length - 1))
+  let end = start + 1
+  let used = widths[start]! + 8
+  // Grow to the right, then to the left, while it fits.
+  while (end < VIZ_LABELS.length && used + widths[end]! <= w) used += widths[end++]!
+  while (start > 0 && used + widths[start - 1]! <= w) used += widths[--start]!
+  return [...(start > 0 ? [-1] : []), ...Array.from({ length: end - start }, (_, k) => start + k), ...(end < VIZ_LABELS.length ? [-2] : [])]
 }
 
 export function vizArea(v: VM, area: Rect): void {
@@ -419,9 +439,17 @@ export function vizArea(v: VM, area: Rect): void {
     case 1:
       return spectrum(v.ctx, area, { bands: v.vis.bands, peaks: v.vis.peaks })
     case 2:
-      return waves(v.ctx, area, { samples: v.vis.wave })
-    default:
+      return wavesRibbons(v.ctx, area, { motion: v.waves })
+    case 3:
       return scope(v.ctx, area, { motion: v.scope, beat: v.vis.beat })
+    case 4:
+      return mirrorBars(v.ctx, area, { bands: v.vis.bands })
+    case 5:
+      return radial(v.ctx, area, { bands: v.vis.bands, beat: v.vis.beat, energy: v.vis.energy ?? 0 })
+    case 6:
+      return spectrogram(v.ctx, area, { motion: v.spectrogram })
+    default:
+      return synthSun(v.ctx, area, { motion: v.sun })
   }
 }
 

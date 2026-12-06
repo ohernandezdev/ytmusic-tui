@@ -44,6 +44,10 @@ export const es: Record<StringId, string> = {
   "viz.terrain": "Visualizador",
   "viz.spectrum": "Espectro",
   "viz.waves": "Ondas",
+  "viz.mirror": "Espejo",
+  "viz.radial": "Radial",
+  "viz.spectrogram": "Espectrograma",
+  "viz.sun": "Sol",
   "viz.scope": "Osciloscopio",
   "viz.noSignal": "Sin señal",
 

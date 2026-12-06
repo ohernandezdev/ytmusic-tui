@@ -5,7 +5,7 @@ import type { SettingsItem } from "../../ui/components/overlay.ts"
  */
 import type { Image } from "tui"
 import type { CellImage } from "../../ui/image.ts"
-import type { Ctx, OnHit, Rect, ScopeMotion, TerrainMotion } from "../../ui/components/index.ts"
+import type { Ctx, OnHit, Rect, ScopeMotion, SpectrogramMotion, SunMotion, TerrainMotion, WavesMotion } from "../../ui/components/index.ts"
 import type { Track } from "../../ytmusic.ts"
 import type { LayoutName, Panel } from "../layout.ts"
 import type { FaultId, HomeTab, LibTab, Row, State, TabletTab, View } from "../state.ts"
@@ -84,6 +84,9 @@ export interface VM {
   vis: VisData
   terrain: TerrainMotion
   scope: ScopeMotion
+  waves: WavesMotion
+  spectrogram: SpectrogramMotion
+  sun: SunMotion
   /** The rows of a list (queue, search, library…). */
   rows: (listId: string) => Row[]
   /** The list the content panel shows now, and its rows. */
