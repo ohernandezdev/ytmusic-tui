@@ -17,12 +17,13 @@ import { PRESETS } from "../eq.ts"
 import { getLang, hasString, isLang, longDate, setLang, shortTime, type StringId, t } from "../i18n/index.ts"
 import { RpcError } from "../rpc.ts"
 import { Canvas, type Hit } from "../ui/canvas.ts"
-import { type Ctx, drawsOctants, type IconName, type IconSet, ScopeMotion, TerrainMotion, toastTtl } from "../ui/components/index.ts"
+import { type Ctx, type IconName, type IconSet, ScopeMotion, TerrainMotion, toastTtl } from "../ui/components/index.ts"
 import { CellCache, type CellEngine, type CellImage, renderCells, squareCrop } from "../ui/image.ts"
 import { colorOf, IMAGE_SETTINGS, loadUi, saveUi, type UiSettings, VIZ_NAMES } from "../ui/settings.ts"
 import { imageEngine } from "../ui/engine.ts"
 import { IconImages } from "../ui/icons/raster.ts"
 import { nerdFontInstalled } from "../fonts.ts"
+import { detectTerminal, FRAME_SETTINGS, type FrameSetting, frameStyle, parseXtversion } from "../ui/terminal.ts"
 import { encodeSixel, fitPixels } from "../ui/sixel.ts"
 import { ratios, ACCENT_PRESETS, BG_PRESETS } from "../ui/tokens.ts"
 import type { SettingsItem } from "../ui/components/overlay.ts"
@@ -38,7 +39,6 @@ import { EMPTY_REMOTE, type FaultId, type Focus, type HomeTab, list, type MenuEn
 const DEMO = /^(1|true|yes)$/i.test(process.env.YTM_DEMO ?? "")
 const DOUBLE_MS = 400
 const UNDO_MS = 5000
-const OCTANTS = drawsOctants(process.env)
 const QUIT_MS = 1500
 /** C15: how long the fullscreen info row stays. */
 const INFO_MS = 4000
@@ -72,6 +72,8 @@ export interface Ytm {
   cellPixels: (w: number, h: number) => void
   /** The terminal answered DA1 with sixel (attribute 4). */
   sixelSupported: () => void
+  /** The terminal's XTVERSION reply (CSI > q): its name and version. */
+  terminalVersion: (name: string) => void
   /** The sixel bytes to write after the frame tui just wrote. */
   takeSixel: () => string
 }
@@ -85,6 +87,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   // Nerd glyphs only with a Nerd symbols font installed: else the setting resolves to the plain
   // Unicode set (no tofu), and says so once.
   let nerdOk = ui.icons === "nerd" ? nerdFontInstalled() : false
+  // The terminal's profile (odd/tasks/terminal-profiles.md); XTVERSION refines it when it answers.
+  let terminal = detectTerminal(process.env)
   const iconSet = (): IconSet => (ui.icons === "nerd" && nerdOk ? "nerd" : "unicode")
   const s: State = {
     view: "home",
@@ -817,6 +821,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         if (key === "icons" && (value === "nerd" || value === "unicode")) ui = { ...ui, icons: value }
         else if (key === "images" && (IMAGE_SETTINGS as string[]).includes(value)) ui = { ...ui, images: value as UiSettings["images"] }
         else if (key === "viz" && (VIZ_NAMES as readonly string[]).includes(value)) s.viz = VIZ_NAMES.indexOf(value as (typeof VIZ_NAMES)[number])
+        else if (key === "frames" && (FRAME_SETTINGS as string[]).includes(value)) ui = { ...ui, frames: value as FrameSetting }
         else if (key === "lang" || key === "bg" || key === "accent") return local(key === "lang" ? "lang" : "theme", key === "lang" ? { lang: value } : { [key]: value })
         break
       }
@@ -1659,6 +1664,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
           ...ACCENT_PRESETS.map((a): Entry => ({ kind: "choice", label: t(`theme.accent.${a.id}` as StringId), swatch: a.hex, on: ui.accent === a.hex, run: () => void run("theme", { accent: a.id }) })),
           { kind: "choice", label: t("theme.accent.album"), swatch: accentNow, on: ui.accent === "album", run: () => void run("theme", { accent: "album" }) },
           { kind: hexing && o?.hex?.startsWith("ac") ? "input" : "action", label: t("settings.custom", { hex: hexing && o?.hex?.startsWith("ac") ? o.hex.slice(2) : typeof ui.accent === "number" ? hexOf(ui.accent) : "" }), run: () => startHex("ac") },
+          // Bordes: the terminal profile's choice, or a forced style (pixel only where it draws).
+          { kind: "caption", label: t("settings.frames") },
+          ...FRAME_SETTINGS.map((f): Entry => ({ kind: "choice", label: t(`settings.frames.${f}` as StringId), on: ui.frames === f, disabled: f === "pixel" && !terminal.octants, run: set("frames", f) })),
           { kind: "caption", label: t("settings.contrast") },
           { kind: "info", label: t("settings.ratios1", { a: pair("text"), b: pair("text2"), c: pair("text3") }) },
           { kind: "info", label: t("settings.ratios2", { a: pair("accentDim"), b: pair("onAccent") }) },
@@ -1711,6 +1719,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
           { kind: "info", label: t("settings.repo") },
           { kind: "info", label: t("settings.license") },
           { kind: "info", label: t("settings.quitInfo") },
+          { kind: "info", label: t("settings.terminal", { name: terminal.name, profile: terminal.id, frames: frameStyle(ui.frames, terminal), tested: t(terminal.tested ? "settings.tested" : "settings.untested") }) },
         ]
       }
     }
@@ -2163,7 +2172,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const tk = fade.at(now)
     // §17: pixel icons in sextants, or half blocks when that's the images setting.
     // §17: icons as images where the terminal shows them (kitty graphics), glyphs elsewhere.
-    const ctx: Ctx = { cv: canvas, tk, icons: iconSet(), now, pointer, octants: OCTANTS, iconImage: images() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined }
+    const ctx: Ctx = { cv: canvas, tk, icons: iconSet(), now, pointer, octants: terminal.octants, frames: frameStyle(ui.frames, terminal), iconImage: images() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined }
     const r = s.remote
     const playing = !!r.track && !r.paused && !r.loading
     // C9: on pause the levels release over 400 ms, then stop.
@@ -2344,6 +2353,12 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       sixelOk = true
       redraw()
     },
+    terminalVersion: (name: string) => {
+      const next = detectTerminal(process.env, name)
+      if (next.id === terminal.id) return
+      terminal = next
+      redraw()
+    },
     takeSixel: () => {
       const out = sixelOut
       sixelOut = ""
@@ -2366,7 +2381,7 @@ const FOCUS_IN = "\x1b[I"
 const FOCUS_OUT = "\x1b[O"
 
 /** stdin for tui, minus the focus reports, which go to `onFocus` (C11: blurred ≤ 20 fps). */
-export function focusInput(stdin: NodeJS.ReadStream, onFocus: (focused: boolean) => void, onCellSize?: (w: number, h: number) => void, onSixel?: () => void): NodeJS.ReadStream {
+export function focusInput(stdin: NodeJS.ReadStream, onFocus: (focused: boolean) => void, onCellSize?: (w: number, h: number) => void, onSixel?: () => void, onVersion?: (name: string) => void): NodeJS.ReadStream {
   const wrapped = new Map<(chunk: Uint8Array) => void, (chunk: Buffer) => void>()
   const proxy = {
     isTTY: stdin.isTTY,
@@ -2383,6 +2398,14 @@ export function focusInput(stdin: NodeJS.ReadStream, onFocus: (focused: boolean)
         if (da) {
           if (da[1]!.split(";").includes("4")) onSixel?.()
           text = text.replace(da[0], "")
+          if (!text) return
+          chunk = Buffer.from(text, "latin1")
+        }
+        // The answer to XTVERSION: DCS > | name ST.
+        const version = parseXtversion(text)
+        if (version) {
+          onVersion?.(version.name)
+          text = text.replace(version.match, "")
           if (!text) return
           chunk = Buffer.from(text, "latin1")
         }
@@ -2465,12 +2488,13 @@ export async function start(): Promise<number> {
   if (!hasCookies() && !DEMO) process.stdout.write(t("exit.signedOut") + "\n")
   let app: ReturnType<typeof runApp> | null = null
   const ytm = createYtm({ onQuit: () => app?.exit(0) })
-  app = runApp({ ...ytm.options, output: throttledOutput(process.stdout, () => ytm.takeSixel()) as never, input: focusInput(process.stdin, (f) => ytm.focusChanged(f), (w, h) => ytm.cellPixels(w, h), () => ytm.sixelSupported()) as never })
+  app = runApp({ ...ytm.options, output: throttledOutput(process.stdout, () => ytm.takeSixel()) as never, input: focusInput(process.stdin, (f) => ytm.focusChanged(f), (w, h) => ytm.cellPixels(w, h), () => ytm.sixelSupported(), (name) => ytm.terminalVersion(name)) as never })
   // Focus reporting on (C11: a window in the background draws at ≤ 20 fps).
   // …and ask for the cell's size in pixels (images are decoded to fit it).
   // …the cell's size in pixels, and the device attributes (sixel); sixel leaves the cursor right of
   // an image instead of scrolling (8452).
-  if (process.stdout.isTTY) process.stdout.write("\x1b[?1004h\x1b[16t\x1b[c\x1b[?8452h")
+  // …and the terminal's name and version (XTVERSION), which refines its profile.
+  if (process.stdout.isTTY) process.stdout.write("\x1b[?1004h\x1b[16t\x1b[>q\x1b[c\x1b[?8452h")
   const end = () => {
     ytm.dispose()
     app?.exit(0)

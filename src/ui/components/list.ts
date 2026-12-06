@@ -5,7 +5,7 @@
  */
 import type { Image } from "tui"
 import type { CellImage } from "../image.ts"
-import { BOLD, box, type Ctx, ellipsize, hit, hline, hov, type IconName, type OnHit, padTo, type State, width } from "./core.ts"
+import { BOLD, box, type Ctx, edges, ellipsize, hit, hline, hov, type IconName, type OnHit, padTo, type State, width } from "./core.ts"
 import { cover } from "./cover.ts"
 import { pixelIcon } from "./pixel.ts"
 
@@ -142,9 +142,9 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
   if (p.playing && p.tall) {
     // E15: the rounded accent outline over the rule rows above and below, active-fill inside.
     box(ctx, { x, y: y - 1, w, h: 3 }, tk.accent, tk.panel)
-    const vt = ctx.frames === "light" ? 0x2502 : 0x2503
-    cv.cell(x, y, vt, tk.accent, fill)
-    cv.cell(x + w - 1, y, vt, tk.accent, fill)
+    const e = edges(ctx)
+    cv.cell(x, y, e.left, tk.accent, fill)
+    cv.cell(x + w - 1, y, e.right, tk.accent, fill)
   }
   hit(ctx, { x, y, w, h: rows }, disabled ? undefined : p.on, false, p.onMenu)
 }

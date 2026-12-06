@@ -82,7 +82,7 @@ const USAGE = `Usage:
   ytm mood <mood> [--reason "..."] [--now] [--agent] | moods | taste [--refresh] | history | dj on|off
   ytm like | shuffle | repeat | radio | queue next|mv|undo|jump | artist | album | eq | keys
   ytm theme <accent> [--bg <bg>] | lang es|en | panel <name> [on|off] | view <name> | viz | retry | quit
-  ytm config set <lang|bg|accent|icons|images|viz> <value> | settings | fonts install | dev components [--print]
+  ytm config set <lang|bg|accent|icons|images|viz|frames> <value> | settings | fonts install | dev components [--print]
   ytm daemon [--detach] | mcp | agent install|uninstall
   Add --json for raw results. YTM_DEMO=1 shows a made-up library (no sign-in).
 `

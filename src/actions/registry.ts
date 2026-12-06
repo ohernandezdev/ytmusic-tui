@@ -605,8 +605,8 @@ export const ACTIONS: ActionDef[] = [
     label: "action.configSet",
     group: "view",
     args: [
-      { name: "key", type: "enum", values: SETTING_KEYS, positional: true, description: "The setting: lang, bg, accent, icons, images or viz." },
-      { name: "value", type: "string", positional: true, description: "lang es|en; bg a preset or #RRGGBB; accent a preset, album or #RRGGBB; icons unicode|nerd; images auto|kitty|sextant|half|octant|off; viz terrain|spectrum|waves|scope." },
+      { name: "key", type: "enum", values: SETTING_KEYS, positional: true, description: "The setting: lang, bg, accent, icons, images, viz or frames." },
+      { name: "value", type: "string", positional: true, description: "lang es|en; bg a preset or #RRGGBB; accent a preset, album or #RRGGBB; icons unicode|nerd; images auto|kitty|sextant|half|octant|off; viz terrain|spectrum|waves|scope; frames auto|light|heavy|pixel." },
       USER_ASKED,
     ],
     keys: [],

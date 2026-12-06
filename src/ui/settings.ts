@@ -3,6 +3,7 @@
  * (a hex or "album"), language, icon set, image engine, visualizer, and per-size-class panels (§8.8).
  * `ytm config set <key> <value>` writes them; the TUI reads them at start and on change.
  */
+import { FRAME_SETTINGS, type FrameSetting } from "./terminal.ts"
 import { readFileSync, writeFileSync } from "node:fs"
 import { isLang, type Lang, setLang } from "../i18n/index.ts"
 import { ensureConfigDir, statePath, stateWritable } from "../config.ts"
@@ -21,11 +22,13 @@ export interface UiSettings {
   images: ImageSetting
   /** 0 Terrain, 1 Spectrum, 2 Waves, 3 Scope. */
   viz: number
+  /** Bordes: the terminal profile's choice (auto), or light, heavy, pixel. */
+  frames: FrameSetting
   /** Panel visibility per size class (§8.8): class → panel → shown. */
   panels: Record<string, Record<string, boolean>>
 }
 
-export const UI_DEFAULTS: UiSettings = { bg: MIDNIGHT, accent: NEON, lang: "es", icons: "unicode", images: "auto", viz: 0, panels: {} }
+export const UI_DEFAULTS: UiSettings = { bg: MIDNIGHT, accent: NEON, lang: "es", icons: "unicode", images: "auto", viz: 0, frames: "auto", panels: {} }
 
 function readUi(): Record<string, unknown> {
   try {
@@ -58,6 +61,7 @@ export function loadUi(): UiSettings {
     icons: ui.icons === "nerd" ? "nerd" : "unicode",
     images: IMAGE_SETTINGS.includes(ui.images as ImageSetting) ? (ui.images as ImageSetting) : "auto",
     viz: typeof ui.viz === "number" && ui.viz >= 0 && ui.viz <= 3 ? Math.floor(ui.viz) : 0,
+    frames: FRAME_SETTINGS.includes(ui.frames as FrameSetting) ? (ui.frames as FrameSetting) : "auto",
     panels: typeof ui.panels === "object" && ui.panels ? (ui.panels as UiSettings["panels"]) : {},
   }
   setLang(s.lang)
@@ -82,7 +86,7 @@ export function saveUi(patch: Partial<UiSettings>): void {
   }
 }
 
-export const SETTING_KEYS = ["lang", "bg", "accent", "icons", "images", "viz"] as const
+export const SETTING_KEYS = ["lang", "bg", "accent", "icons", "images", "viz", "frames"] as const
 export const VIZ_NAMES = ["terrain", "spectrum", "waves", "scope"] as const
 
 /** `ytm config set <key> <value>`: validates and saves one setting; an error message or null. */
@@ -111,6 +115,10 @@ export function setSetting(key: string, value: string): string | null {
     case "images":
       if (!IMAGE_SETTINGS.includes(value as ImageSetting)) return `images must be ${IMAGE_SETTINGS.join(", ")}`
       saveUi({ images: value as ImageSetting })
+      return null
+    case "frames":
+      if (!FRAME_SETTINGS.includes(value as FrameSetting)) return `frames must be ${FRAME_SETTINGS.join(", ")}`
+      saveUi({ frames: value as FrameSetting })
       return null
     case "viz": {
       const i = VIZ_NAMES.indexOf(value as (typeof VIZ_NAMES)[number])

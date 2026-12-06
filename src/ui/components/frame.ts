@@ -3,7 +3,7 @@
  * as `╭─ ▐▌ Reproduciendo ahora ─…─╮`; only the focused frame's title is `accent` (C6). The inside
  * is filled with `panel`. Also the §5 separator.
  */
-import { BOLD, box, type Ctx, ellipsize, hit, hline, type OnHit, type Rect, type State, width } from "./core.ts"
+import { BOLD, box, type Ctx, edges, ellipsize, hit, hline, type OnHit, type Rect, type State, width } from "./core.ts"
 
 export interface FrameProps {
   title?: string
@@ -25,10 +25,10 @@ export function frame(ctx: Ctx, r: Rect, p: FrameProps = {}): Rect {
   box(ctx, r, line, tk.bg)
   if (r.h >= 2) {
     // The border's own cells sit on bg; the corners look rounded against it.
-    const vt = ctx.frames === "light" ? 0x2502 : 0x2503
+    const e = edges(ctx)
     for (let y = r.y + 1; y < r.y + r.h - 1; y++) {
-      cv.cell(r.x, y, vt, line, tk.panel)
-      cv.cell(r.x + r.w - 1, y, vt, line, tk.panel)
+      cv.cell(r.x, y, e.left, line, tk.panel)
+      cv.cell(r.x + r.w - 1, y, e.right, line, tk.panel)
     }
   }
   if (p.title && r.w >= 8) {
