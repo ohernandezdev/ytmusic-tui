@@ -69,5 +69,8 @@ whole history are safe to make public.
 
 ## Next step
 
-The owner's `npm login` → `npm publish --access public`. At go-public: the private kit's
-`run-filter.sh` + `verify-filter.sh` on a fresh mirror; hand over `after.git`.
+On hold by the coordinator: publishing waits for the redesign's blind QA rounds and a final
+dogfood pass (a separate task). Then: the owner's `npm login` → `npm publish --access public`
+(0.3.0, `npm pack` contents rechecked); at go-public, the private kit's `run-filter.sh` +
+`verify-filter.sh` on a fresh mirror, and the filtered `after.git` to the coordinator, who
+deletes and recreates the repo.
