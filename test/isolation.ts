@@ -81,7 +81,7 @@ export async function startUserDaemon(): Promise<UserDaemon> {
   }
   const cli = (...args: string[]) => spawnSync(process.execPath, [YTM, ...args], { env, encoding: "utf8", timeout: 60_000 })
   cli("daemon", "--detach")
-  cli("play", "daft punk get lucky")
+  cli("play", "get lucky daft punk pharrell williams nile rodgers")
   const json = (args: string[]) => {
     const r = cli(...args, "--json")
     try {

@@ -16,7 +16,7 @@ after(async () => {
 })
 
 test("ytm play → status shows it playing", async () => {
-  const r = ytm(["play", "daft punk get lucky"])
+  const r = ytm(["play", "get lucky daft punk pharrell williams nile rodgers"])
   assert.equal(r.code, 0, r.stderr)
   assert.match(r.stdout, /Get Lucky/)
   await waitFor(async () => ((await client.call("debug.mpv", { property: "time-pos" }).catch(() => 0)) as number) > 1, 15_000, "mpv time-pos > 1 s")

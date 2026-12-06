@@ -63,7 +63,7 @@ test("CLI arguments: positional, rest, flags, on/off", () => {
     const r = resolveCli(line.split(" "))!
     return { id: r.action.id, ...parseArgs(r.action, r.rest) }
   }
-  assert.deepEqual(p("play daft punk get lucky --next").args, { query: "daft punk get lucky", when: "next" })
+  assert.deepEqual(p("play get lucky daft punk pharrell williams nile rodgers --next").args, { query: "get lucky daft punk pharrell williams nile rodgers", when: "next" })
   assert.deepEqual(p("queue mv 3 1").args, { from: 3, to: 1 })
   assert.equal(p("queue mv 3 1").id, "queue.move")
   assert.equal(p("queue").id, "queue.list")

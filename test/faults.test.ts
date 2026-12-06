@@ -134,7 +134,7 @@ test("A16: playing on Mobile (no visualizer, no waveform) asks no analysis and d
   const c = await Client.connect()
   try {
     await waitFor(() => ytm.state.connected, 20_000, "connected")
-    await c.call("play", { query: "daft punk get lucky", when: "now" })
+    await c.call("play", { query: "get lucky daft punk pharrell williams nile rodgers", when: "now" })
     await waitFor(() => ytm.state.remote.playing, 20_000, "playing")
     // The player view (the first run's search field would blink its caret).
     ytm.state.search.focused = false

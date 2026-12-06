@@ -71,7 +71,7 @@ test("§15.8 first run opens on Search, focused; A1: typing never fires hotkeys"
 })
 
 test("A32 search shows Artists, Songs and Albums; Enter plays the song (mpv time-pos > 1 s)", async () => {
-  app.type("daft punk get lucky")
+  app.type("get lucky daft punk pharrell williams nile rodgers")
   app.press("enter")
   await waitFor(() => ytm.state.search.songs.length > 0 && screen().includes("Get Lucky"), 15_000, "results")
   assert.match(screen(), /Songs/)
@@ -237,6 +237,8 @@ test("input model: typing lofi, queen, radio, love on every view only types into
     ["liked", () => ytm.run("view", { name: "liked" })],
     ["explore", () => ytm.run("view", { name: "explore" })],
   ]
+  // A song still loading (the HLS audio takes a few seconds to start) would flip `playing` mid-test.
+  await waitFor(async () => !(await client.call("status")).loading, 30_000, "the song settled")
   const before = await snapshot()
   const quits = quit
   for (const [name, open] of views) {
@@ -285,9 +287,10 @@ test("queue positions: the playing row is ▶ 1 in the TUI (the reference's), �
     const text = list.format!(q, {})
     assert.match(text.split("\n")[0]!, new RegExp(`▶\\. .*${playing.title.slice(0, 12).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`))
     assert.match(text.split("\n")[1]!, /^\s+1\. /)
-    // n: the next song plays; the frame follows it.
+    // n: the next song plays; the frame follows it (once the current one has loaded: HLS audio).
+    await waitFor(async () => !(await client.call("status")).loading, 30_000, "the song loaded")
     app.press("n")
-    await waitFor(async () => (await client.call("queue.list")).current === q.current + 1, 15_000, "the next song")
+    await waitFor(async () => (await client.call("queue.list")).current === q.current + 1, 30_000, "the next song")
     await waitFor(() => ytm.state.remote.index === q.current + 1, 5000, "the TUI follows")
   }
 })

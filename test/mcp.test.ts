@@ -11,7 +11,7 @@ const env = isolate("mcp")
 after(() => env.cleanup())
 
 test("ytm mcp: one tool per action; ytm_now_playing, ytm_set_mood, ytm_queue_add, ytm_queue_undo", async () => {
-  assert.equal(ytm(["play", "daft punk get lucky"]).code, 0)
+  assert.equal(ytm(["play", "get lucky daft punk pharrell williams nile rodgers"]).code, 0)
   const daemon = await Client.connect()
   await waitFor(async () => (await daemon.call("status")).playing, 15_000, "playing")
   // Past the manual lock of that play.

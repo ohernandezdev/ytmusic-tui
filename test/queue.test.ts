@@ -26,7 +26,7 @@ after(async () => {
 })
 
 test("A2: after play, queue.list is the new queue within 1 s", async () => {
-  const r = await c.call("play", { query: "daft punk get lucky", when: "now" })
+  const r = await c.call("play", { query: "get lucky daft punk pharrell williams nile rodgers", when: "now" })
   const started = Date.now()
   const l = await q()
   assert.equal(l.tracks[0]!.id, r.track.id)
