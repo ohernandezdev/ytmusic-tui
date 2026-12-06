@@ -22,6 +22,7 @@ import { CellCache, type CellEngine, type CellImage, renderCells, squareCrop } f
 import { colorOf, IMAGE_SETTINGS, loadUi, saveUi, type UiSettings, VIZ_NAMES } from "../ui/settings.ts"
 import { imageEngine } from "../ui/engine.ts"
 import { IconImages } from "../ui/icons/raster.ts"
+import { nerdFontInstalled } from "../fonts.ts"
 import { encodeSixel, fitPixels } from "../ui/sixel.ts"
 import { ratios, ACCENT_PRESETS, BG_PRESETS } from "../ui/tokens.ts"
 import type { SettingsItem } from "../ui/components/overlay.ts"
@@ -81,6 +82,10 @@ export interface YtmOptions {
 
 export function createYtm(options: YtmOptions = {}): Ytm {
   let ui: UiSettings = loadUi()
+  // Nerd glyphs only with a Nerd symbols font installed: else the setting resolves to the plain
+  // Unicode set (no tofu), and says so once.
+  let nerdOk = ui.icons === "nerd" ? nerdFontInstalled() : false
+  const iconSet = (): IconSet => (ui.icons === "nerd" && nerdOk ? "nerd" : "unicode")
   const s: State = {
     view: "home",
     homeTab: "queue",
@@ -300,6 +305,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   const moodLabel = (m: string) => (hasString(`mood.${m}`) ? t(`mood.${m}` as StringId) : m)
 
   const boot = setImmediate(() => {
+    if (ui.icons === "nerd" && !nerdOk) toast(t("toast.nerdMissing"), "info", 6000)
     client()
       .then(async () => {
         const [status, queue] = await Promise.all([call<Remote>("status"), call<{ tracks: Track[]; current: number }>("queue.list")])
@@ -1662,8 +1668,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         return (["es", "en"] as const).map((l) => ({ kind: "choice", label: t(`lang.${l}`), on: getLang() === l, run: () => void run("lang", { lang: l }) }))
       case 2:
         return [
-          { kind: "choice", label: t("settings.unicode"), on: ui.icons !== "nerd", run: set("icons", "unicode") },
-          { kind: "choice", label: t("settings.nerd"), on: ui.icons === "nerd", run: set("icons", "nerd") },
+          { kind: "choice", label: t("settings.unicode"), on: iconSet() !== "nerd", run: set("icons", "unicode") },
+          // Nerd only once the font is there: choosing it installs it first.
+          { kind: "choice", label: t("settings.nerd"), on: iconSet() === "nerd", run: () => (nerdOk || (nerdOk = nerdFontInstalled()) ? set("icons", "nerd")() : installFont()) },
           { kind: "action", label: installing ? t("settings.installing") : t("settings.installNerd"), disabled: installing, run: installFont },
         ]
       case 3: {
@@ -1722,7 +1729,10 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     toast(t("settings.installing"))
     import("../fonts.ts")
       .then(({ installNerdSymbols }) => installNerdSymbols())
-      .then(() => run("config.set", { key: "icons", value: "nerd" }))
+      .then(() => {
+        nerdOk = true
+        return run("config.set", { key: "icons", value: "nerd" })
+      })
       .then(() => toast(t("settings.installed")))
       .catch((error) => toast(t("settings.installFailed", { reason: errorText(error) }), "error"))
       .finally(() => {
@@ -2153,7 +2163,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const tk = fade.at(now)
     // §17: pixel icons in sextants, or half blocks when that's the images setting.
     // §17: icons as images where the terminal shows them (kitty graphics), glyphs elsewhere.
-    const ctx: Ctx = { cv: canvas, tk, icons: ui.icons as IconSet, now, pointer, octants: OCTANTS, iconImage: images() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined }
+    const ctx: Ctx = { cv: canvas, tk, icons: iconSet(), now, pointer, octants: OCTANTS, iconImage: images() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined }
     const r = s.remote
     const playing = !!r.track && !r.paused && !r.loading
     // C9: on pause the levels release over 400 ms, then stop.

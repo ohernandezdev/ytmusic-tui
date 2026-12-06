@@ -271,7 +271,7 @@ Each component lists its states: Normal, Hover (mouse over), Focus (keyboard), A
 
 ## 7. Iconography
 
-Nerd Font icons (Material Design `nf-md-*`) are used when available. Otherwise use the Unicode fallback, all single-width. ytm detects nothing from the font: the setting is `icons: nerd | unicode`, default `unicode`. `ytm doctor` offers `ytm fonts install`, which installs Symbols Nerd Font Mono to `~/.local/share/fonts` (no sudo), then switches the setting to `nerd`.
+Nerd Font icons (Material Design `nf-md-*`) are used when available. Otherwise use the Unicode fallback, all single-width. The setting is `icons: nerd | unicode`, default `unicode`; `nerd` takes effect only while fontconfig lists a Nerd symbols font (checked at start). Without one it resolves to `unicode` (never tofu) and a one-time toast says `Nerd Font no instalada: iconos básicos · ytm fonts install`. Choosing Nerd in Settings installs the font first and switches only once it is confirmed. `ytm doctor` offers `ytm fonts install`, which installs Symbols Nerd Font Mono to `~/.local/share/fonts` (no sudo), then switches the setting to `nerd`.
 
 | Meaning | Nerd Font | Unicode fallback |
 |---|---|---|

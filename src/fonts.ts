@@ -21,6 +21,8 @@ export const NERD_FAMILY = "Symbols Nerd Font"
 
 /** Whether fontconfig has a Nerd symbols font (installed by ytm or by the user). */
 export function nerdFontInstalled(env: NodeJS.ProcessEnv = process.env): boolean {
+  // Tests pin the answer (the machine's fonts must not decide them).
+  if (env.YTM_NERD_FONT === "0" || env.YTM_NERD_FONT === "1") return env.YTM_NERD_FONT === "1"
   try {
     return execFileSync("fc-list", [":", "family"], { env, encoding: "utf8", timeout: 5000 }).includes(NERD_FAMILY)
   } catch {

@@ -331,6 +331,7 @@ export const es: Record<StringId, string> = {
   "settings.unicode": "Unicode",
   "settings.nerd": "Nerd Font",
   "settings.installNerd": "Instalar Nerd Font (símbolos)",
+  "toast.nerdMissing": "Nerd Font no instalada: iconos básicos · ytm fonts install",
   "settings.installing": "Instalando los símbolos de Nerd Font…",
   "settings.installed": "✓ Símbolos de Nerd Font instalados · iconos en Nerd Font",
   "settings.installFailed": "No se pudo instalar la Nerd Font: {reason} · prueba ytm fonts install",

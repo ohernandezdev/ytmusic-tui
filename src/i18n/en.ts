@@ -330,6 +330,7 @@ export const en = {
   "settings.nerd": "Nerd Font",
   "settings.installNerd": "Install Nerd Font (symbols)",
   "settings.installing": "Installing the Nerd Font symbols…",
+  "toast.nerdMissing": "Nerd Font not installed: using basic icons · ytm fonts install",
   "settings.installed": "✓ Nerd Font symbols installed · icons set to Nerd Font",
   "settings.installFailed": "Couldn't install the Nerd Font: {reason} · try ytm fonts install",
   "settings.img.auto": "Auto",
