@@ -277,7 +277,7 @@ export const ACTIONS: ActionDef[] = [
     cli: ["queue", "add"],
     description: "Add to the queue: after your picks, before autoplay.",
     run: (ctx, a) => ctx.call("queue.add", queueTarget(ctx, a)),
-    format: (r) => (r.queued > 1 ? `Queued ${r.queued} songs · #${r.position}–#${r.position + r.queued - 1}` : `Queued #${r.position}: ${line(r.track)}`),
+    format: (r) => (r.queued > 1 ? `queued ${r.queued} songs: #${r.position}–#${r.last}` : `queued #${r.position}: ${r.track?.title ?? ""}${r.track?.artists ? ` — ${r.track.artists}` : ""}`),
   },
   {
     id: "queue.next",

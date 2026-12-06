@@ -31,9 +31,10 @@ test("ytm queue add → `queued #N: Title — Artist`; the RPC returns the posit
   const r = ytm(["queue", "add", "tycho awake"])
   assert.equal(r.code, 0, r.stderr)
   const q = await client.call("queue.list")
-  const at = q.tracks.length - 1
+  // A3: your pick goes after your picks (here: right after the playing song), not after autoplay.
+  const at = q.tracks.findIndex((t: { by?: string }, i: number) => i > q.current && t.by === "user")
+  assert.equal(at, q.current + 1)
   const added = q.tracks[at]
-  assert.equal(added.by, "user")
   assert.equal(r.stdout.trim(), `queued #${at - q.current}: ${added.title} — ${added.artists}`)
   const rpc = await client.call("queue.add", { videoId: added.id })
   assert.equal(rpc.position, rpc.index - q.current)
@@ -43,7 +44,7 @@ test("ytm queue add → `queued #N: Title — Artist`; the RPC returns the posit
   const after = await client.call("queue.list")
   assert.equal(after.tracks[after.current + 1].id, added.id)
   await client.call("queue.remove", { index: after.current + 1 })
-  await client.call("queue.remove", { index: at })
+  await client.call("queue.remove", { index: after.current + 1 })
 })
 
 test("analysis: bands are non-zero and ≥ 2 beats in 3 s", async () => {
