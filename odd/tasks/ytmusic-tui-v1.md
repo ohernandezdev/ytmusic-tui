@@ -167,7 +167,7 @@ Built and pushed to main. `npm test`: 16/16 pass (real YouTube Music, mpv, daemo
 
 ## Next step
 
-Reskin Home/Search/Library/Queue when the 2000s media-player skin spec lands (layout code is in `src/app.ts` view functions).
+Done 2026-12-06: the Classic 2026 reskin (`odd/tasks/skin-classic-2026.md`; report section "Reskin" in `odd/reports/ytmusic-tui-v1.md`). Open: purging the 21 MB `tui-native.ll` from history needs the owner's OK for a force-push.
 
 ## UI v1 — priority (supersedes "Layout" and "Colors"; album art moves into scope)
 
