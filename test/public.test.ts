@@ -8,7 +8,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { after, test } from "node:test"
-import { ROOT, sleep, waitFor, YTM } from "./helpers.ts"
+import { killDaemon, ROOT, sleep, waitFor, YTM } from "./helpers.ts"
 
 const dirs: string[] = []
 function temp(name: string): string {
@@ -43,7 +43,8 @@ function json<T = any>(args: string[], env: NodeJS.ProcessEnv): T {
 const started: NodeJS.ProcessEnv[] = []
 after(async () => {
   for (const env of started) run(["stop"], env, 10_000)
-  await sleep(300)
+  await sleep(500)
+  for (const env of started) killDaemon(env.YTM_RUNTIME_DIR!)
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
 })
 

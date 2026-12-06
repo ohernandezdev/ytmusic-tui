@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
@@ -23,17 +23,42 @@ export function isolate(name: string): { cleanup: () => Promise<void> } {
       // Stops the test's daemon if it still runs, without starting one.
       const { Client } = await import("../src/client.ts")
       try {
-        const client = await Client.connect(false)
-        await client.call("stop").catch(() => undefined)
-        client.close()
-        await sleep(500)
+        // A hung daemon still accepts the connection but never answers: 3 s, then killDaemon.
+        const timeout = new Promise<void>((resolve) => setTimeout(resolve, 3000).unref())
+        const client = await Promise.race([Client.connect(false), timeout.then(() => null)])
+        if (client) {
+          await Promise.race([client.call("stop").catch(() => undefined), timeout])
+          client.close()
+          await sleep(500)
+        }
       } catch {
         // Not running.
       }
+      killDaemon(runtime)
       rmSync(runtime, { recursive: true, force: true })
       rmSync(state, { recursive: true, force: true })
     },
   }
+}
+
+/**
+ * Last resort after `stop`: SIGKILLs the daemon of a runtime dir (from its pidfile) and its mpv
+ * (`--input-ipc-server=…/ytm-<pid>[-n].sock`), which a SIGKILLed daemon can't take down itself.
+ */
+export function killDaemon(runtime: string): void {
+  let pid = 0
+  try {
+    pid = Number(readFileSync(join(runtime, "ytm.pid"), "utf8").trim())
+  } catch {
+    return
+  }
+  if (!pid) return
+  try {
+    process.kill(pid, "SIGKILL")
+  } catch {
+    // Already gone.
+  }
+  spawnSync("pkill", ["-KILL", "-f", "--", `input-ipc-server=[^ ]*/ytm-${pid}(-[0-9]+)?\\.sock`])
 }
 
 export function sleep(ms: number): Promise<void> {
