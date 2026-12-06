@@ -1724,7 +1724,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       .then(({ installNerdSymbols }) => installNerdSymbols())
       .then(() => run("config.set", { key: "icons", value: "nerd" }))
       .then(() => toast(t("settings.installed")))
-      .catch(() => toast(t("settings.installFailed"), "error"))
+      .catch((error) => toast(t("settings.installFailed", { reason: errorText(error) }), "error"))
       .finally(() => {
         installing = false
         redraw()

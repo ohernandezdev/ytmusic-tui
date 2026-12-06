@@ -333,7 +333,7 @@ export const es: Record<StringId, string> = {
   "settings.installNerd": "Instalar Nerd Font (símbolos)",
   "settings.installing": "Instalando los símbolos de Nerd Font…",
   "settings.installed": "✓ Símbolos de Nerd Font instalados · iconos en Nerd Font",
-  "settings.installFailed": "No se pudo instalar la Nerd Font · prueba ytm fonts install",
+  "settings.installFailed": "No se pudo instalar la Nerd Font: {reason} · prueba ytm fonts install",
   "settings.img.auto": "Automático",
   "settings.img.kitty": "Gráficos kitty",
   "settings.img.sextant": "Sextantes",
