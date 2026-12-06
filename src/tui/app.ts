@@ -247,6 +247,21 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         s.queue = data.tracks as Track[]
         s.remote.index = data.current
         break
+      case "mood-refining":
+        s.moodRefining = String(data.mood)
+        break
+      case "mood-refined":
+        if (s.moodRefining === data.mood) {
+          s.moodRefining = null
+          toast(t("mood.started", { mood: moodLabel(String(data.mood)), n: Number(data.added) }))
+        }
+        s.moodPending = null
+        break
+      case "mood-failed":
+        s.moodRefining = null
+        s.moodPending = null
+        toast(t("mood.failed", { mood: moodLabel(String(data.mood)) }), "error")
+        break
       case "mood-changed":
         s.remote.mood = data.mood
         s.remote.moodReason = data.reason
@@ -1456,19 +1471,27 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     prefetchTimer = setTimeout(() => void call("prefetch", { ids: [tr.id] }).catch(() => undefined), 150)
   }
 
+  /**
+   * §18 instant moods: the item is active at once and a fitting song starts within ~1.5 s; a
+   * spinner beside the mood while the daemon refines the upcoming songs, then `✓ Focus · 12`.
+   */
   function pickMood(m: string): void {
-    // C5: "building…" at once, then the count.
-    s.moodBuilding = m
-    toast(t("mood.building", { mood: moodLabel(m) }), "agent", 15000)
-    void call("mood.set", { mood: m, reason: "", when: s.remote.track ? "next" : "now" })
+    s.moodPending = m
+    s.moodRefining = m
+    redraw()
+    void call<{ added: number; refining: boolean }>("mood.set", { mood: m, reason: "", when: "now" })
       .then((r) => {
-        s.moodBuilding = null
         s.undoAt = performance.now()
-        toast(t("mood.ready", { mood: moodLabel(m), n: r.added }))
+        // Warm: done already (the mood-refined event may have said so first).
+        if (!r.refining && s.moodRefining === m) {
+          s.moodRefining = null
+          toast(t("mood.started", { mood: moodLabel(m), n: r.added }))
+        }
       })
-      .catch((e) => {
-        s.moodBuilding = null
-        fail(e)
+      .catch(() => {
+        s.moodPending = null
+        s.moodRefining = null
+        toast(t("mood.failed", { mood: moodLabel(m) }), "error")
       })
   }
 

@@ -1,0 +1,90 @@
+/**
+ * §18 instant moods, end to end (demo mode, volume 0; songs stream from a local HTTP server so
+ * YouTube's bot checks can't decide the timing; the moods themselves are resolved on YouTube Music):
+ * a click on a sidebar mood plays within 1.5 s with a warm cache and 3 s cold; the upcoming queue is
+ * refined later without touching the playing song; the mood stays active.
+ */
+import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import { createReadStream, mkdtempSync, rmSync, statSync } from "node:fs"
+import { createServer } from "node:http"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { after, test } from "node:test"
+import { createTestApp } from "tui"
+import { isolate, waitFor } from "./helpers.ts"
+
+const audio = mkdtempSync(join(tmpdir(), "ytm-moods-audio-"))
+const song = join(audio, "song.webm")
+execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "anoisesrc=color=pink:amplitude=0.25:duration=300", "-c:a", "libopus", "-b:a", "96k", song])
+const size = statSync(song).size
+const server = createServer((req, res) => {
+  const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? "")
+  const start = m ? Number(m[1]) : 0
+  const end = m && m[2] ? Number(m[2]) : size - 1
+  res.writeHead(m ? 206 : 200, { "Content-Type": "audio/webm", "Content-Length": end - start + 1, "Accept-Ranges": "bytes", ...(m ? { "Content-Range": `bytes ${start}-${end}/${size}` } : {}) })
+  createReadStream(song, { start, end }).pipe(res)
+})
+await new Promise<void>((r) => server.listen(0, "127.0.0.1", r))
+process.env.YTM_TEST_STREAM_URL = `http://127.0.0.1:${(server.address() as { port: number }).port}/song.webm`
+process.env.YTM_DEMO = "1"
+
+const env = isolate("moods")
+const { createYtm } = await import("../src/tui/app.ts")
+const { Client } = await import("../src/client.ts")
+const ytm = createYtm()
+const app = createTestApp({ ...ytm.options, columns: 160, rows: 48 })
+after(async () => {
+  ytm.dispose()
+  await env.cleanup()
+  server.close()
+  rmSync(audio, { recursive: true, force: true })
+})
+
+/** Clicks a sidebar mood by its label; ms until mpv plays (time-pos > 0). */
+async function clickMood(label: string): Promise<number> {
+  const c = await Client.connect(false)
+  ytm.state.search.focused = false
+  ytm.state.view = "home"
+  app.advance(16)
+  const at = app.find(label)
+  assert.ok(at && at.x < 25, `${label} in the sidebar`)
+  const before = (await c.call("status")).track?.id
+  const t0 = performance.now()
+  app.click(at.x, at.y)
+  await waitFor(async () => {
+    const st = await c.call("status")
+    const pos = (await c.call("debug.mpv", { property: "time-pos" }).catch(() => 0)) as number
+    return st.track?.id !== before && typeof pos === "number" && pos > 0
+  }, 10_000, `audio after clicking ${label}`, 20)
+  const ms = performance.now() - t0
+  c.close()
+  return ms
+}
+
+test("§18: a sidebar mood plays at once (warm ≤ 1.5 s, cold ≤ 3 s); the queue is refined later; it stays active", { timeout: 300_000 }, async () => {
+  await waitFor(() => ytm.state.connected && !ytm.state.home.loading, 30_000, "the TUI")
+  const c = await Client.connect(false)
+  // Warm: Focus's queue built ahead (what the daemon does in the background after it starts).
+  const warm = await c.call("mood.warm", { mood: "focus" })
+  assert.ok(warm.cached >= 5, `focus warmed with ${warm.cached}`)
+  const warmMs = await clickMood("Focus")
+  console.log(`warm mood → audio in ${warmMs.toFixed(0)} ms`)
+  assert.ok(warmMs <= 1500, `warm: ${warmMs.toFixed(0)} ms`)
+  assert.equal(ytm.state.remote.mood, "focus", "Focus is the mood")
+  await waitFor(() => /✓/.test(ytm.state.toast?.text ?? ""), 5000, "the ✓ toast")
+
+  // Cold: Workout has no warm queue.
+  const coldMs = await clickMood("Workout")
+  console.log(`cold mood → audio in ${coldMs.toFixed(0)} ms`)
+  assert.ok(coldMs <= 3000, `cold: ${coldMs.toFixed(0)} ms`)
+  assert.equal(ytm.state.moodPending ?? ytm.state.remote.mood, "workout", "active the instant it's clicked")
+  const playing = (await c.call("status")).track.id
+  // Refined in the background: more songs after the playing one, which plays on.
+  await waitFor(() => ytm.state.moodRefining === null, 240_000, "the refined queue")
+  const q = await c.call("queue.list")
+  assert.ok(q.tracks.length - q.current - 1 >= 5, `${q.tracks.length - q.current - 1} songs after the playing one`)
+  assert.equal((await c.call("status")).track.id, playing, "the playing song wasn't interrupted")
+  assert.equal(ytm.state.remote.mood, "workout", "Workout stays the mood")
+  c.close()
+})

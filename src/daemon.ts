@@ -10,7 +10,7 @@ import { clampVolume, configDir, cookiesPath, type EqState, hasCookies, loadStat
 import { afOf, MOOD_PRESETS, PRESETS } from "./eq.ts"
 import { daemonAlive } from "./launch.ts"
 import { FeatureStore } from "./features.ts"
-import { findMood, MOODS, resolveMood } from "./moods.ts"
+import { findMood, type Mood, MOODS, resolveMood } from "./moods.ts"
 import { pidPath, socketPath, stateDir } from "./paths.ts"
 import { classify, decide } from "./policy.ts"
 import { Player } from "./player.ts"
@@ -146,6 +146,8 @@ class Daemon {
     setTimeout(() => {
       if (tasteIsStale(this.taste)) this.refreshTaste().catch(() => undefined)
     }, 20_000).unref()
+    // §18 instant moods: the sidebar's queues, warmed in the background (not in tests unless asked).
+    if (process.env.YTM_TEST_CLOCK !== "1" || process.env.YTM_WARM === "1") setTimeout(() => void this.warmMoods(), 30_000).unref()
   }
 
   /** Listening: mpv starts now (~100 ms), not on the first Enter. */
@@ -340,6 +342,9 @@ class Daemon {
       }
       case "mood.set":
         return this.setMood(params, source, userAsked)
+      case "mood.warm":
+        // Tests and `ytm mood --warm`: one mood's queue into the warm cache now.
+        return { cached: await this.warmMood(String(params.mood ?? "")) }
       case "moods": {
         const fixed = MOODS.map((m) => ({ name: m.name, energy: m.energy, vocals: m.vocals, category: m.category, seeds: m.seeds }))
         const ytmusic = await this.music.moodsAndGenres().catch(() => [])
@@ -807,6 +812,124 @@ class Daemon {
     this.queueChanged()
   }
 
+  // ── Instant moods (§18) ──────────────────────────────────────────────────
+  /** Warm queues per mood (disk, 6 h), and how many of their songs have played since. */
+  private moodCache: Record<string, { at: number; tracks: Track[]; plays: number }> = loadMoodCache()
+  private warming = false
+  private refineSerial = 0
+
+  /** Builds the sidebar moods' queues one by one, spaced, without measuring new audio. */
+  private async warmMoods(force = false): Promise<void> {
+    if (this.warming) return
+    this.warming = true
+    try {
+      for (const name of SIDEBAR_MOODS) {
+        const c = this.moodCache[name]
+        if (!force && c && Date.now() - c.at < MOOD_CACHE_MS && c.plays < 5) continue
+        await this.warmMood(name).catch((error) => log(`warm ${name}: ${error}`))
+        // Spaced: one mood every 20 s, never a burst of requests.
+        await new Promise((r) => setTimeout(r, 20_000).unref())
+      }
+    } finally {
+      this.warming = false
+    }
+  }
+
+  /** One mood's queue, from cached features only (no stream URLs, no audio decodes). */
+  private async warmMood(name: string): Promise<number> {
+    const mood = findMood(name)
+    if (!mood) throw new RpcError(-32602, "unknown mood")
+    const taste = this.taste ?? (await this.refreshTaste().catch(() => null))
+    const known = this.features
+    const cachedOnly = { audio: async (id: string) => known.known(id) ?? null, vocals: async (id: string) => known.known(id)?.vocals ?? null, known: (id: string) => known.known(id), save: () => known.save() } as unknown as FeatureStore
+    const tracks = await resolveMood(mood, { music: this.music, taste, exclude: new Set(), previous: null, features: cachedOnly, log: (line) => log(`warm ${name}: ${line}`) })
+    if (tracks.length) {
+      this.moodCache[name] = { at: Date.now(), tracks, plays: 0 }
+      saveMoodCache(this.moodCache)
+      // Its first song's stream URL too (one request, cached for hours): a click plays at once.
+      this.streams.url(tracks[0]!.id).catch(() => undefined)
+    }
+    return tracks.length
+  }
+
+  /** The best song of his taste whose measured features already fit the mood, or null. */
+  private tastePick(mood: Mood, taste: Taste | null, exclude: Set<string>): Track | null {
+    let best: { t: Track; d: number } | null = null
+    for (const s of [...(taste?.liked ?? []), ...(taste?.recent ?? [])]) {
+      if (exclude.has(s.id)) continue
+      const f = this.features.known(s.id)
+      if (!f || !Number.isFinite(f.energy)) continue
+      if (mood.vocals === "no" && f.vocals === true) continue
+      const d = Math.abs(f.energy - mood.energy)
+      if (d <= 0.15 && (!best || d < best.d)) best = { t: { id: s.id, title: s.title, artists: s.artists, album: "", duration: "duration" in s ? (s as { duration: number }).duration : 0, thumb: "", year: "" }, d }
+    }
+    return best?.t ?? null
+  }
+
+  /**
+   * A user's mood (a click, or `ytm mood` in a terminal): a fitting song plays within ~1.5 s (the
+   * warm queue, else a measured song of his, else a search on the mood's seeds); the upcoming
+   * queue is refined in the background and replaces only what comes next.
+   */
+  private async startMood(mood: Mood, reason: string, exclude: Set<string>): Promise<unknown> {
+    const taste = this.taste
+    const cached = this.moodCache[mood.name]
+    const warm = !!cached && Date.now() - cached.at < MOOD_CACHE_MS
+    let first: Track[] = warm ? cached.tracks.filter((t) => !exclude.has(t.id)) : []
+    if (!first.length) {
+      const pick = this.tastePick(mood, taste, exclude)
+      if (pick) first = [pick]
+    }
+    if (!first.length) first = (await this.music.search(mood.seeds.join(" ")).catch(() => [] as Track[])).filter((t) => !exclude.has(t.id)).slice(0, 1)
+    if (!first.length) throw new RpcError(-32008, "found nothing for that mood", { error: "no-tracks" })
+    const keep = this.current >= 0 ? this.queue.slice(0, this.current + 1) : []
+    const picks = this.userPicks()
+    this.pushUndo({ kind: "mood", tail: this.current >= 0 ? this.queue.slice(this.current + 1) : this.queue.slice(), mood: this.mood, reason: this.moodReason })
+    this.querySerial++
+    this.queue = [...keep, first[0]!, ...picks, ...first.slice(1).filter((t) => !picks.some((p) => p.id === t.id))]
+    if (this.mood && this.mood !== mood.name) this.moodHistory.push(this.mood)
+    this.mood = mood.name
+    this.moodReason = reason
+    this.source = "user"
+    this.finishTrack(false)
+    this.playIndex(keep.length)
+    this.queueChanged()
+    this.emit("mood-changed", { mood: mood.name, reason, source: "user" })
+    const serial = ++this.refineSerial
+    if (warm) {
+      this.emit("mood-refined", { mood: mood.name, added: first.length })
+      // Played from: counted, and rebuilt in the background after 5 songs.
+      cached.plays++
+    } else {
+      this.emit("mood-refining", { mood: mood.name })
+      this.refineMood(mood, exclude, serial).catch(() => undefined)
+    }
+    return { mood: mood.name, reason, when: "now", added: first.length, refining: !warm, current: this.queue[this.current] ?? null }
+  }
+
+  /** The full resolution, then the upcoming songs only (the playing one isn't touched again). */
+  private async refineMood(mood: Mood, exclude: Set<string>, serial: number): Promise<void> {
+    try {
+      const taste = this.taste ?? (await this.refreshTaste().catch(() => null))
+      const playing = this.current >= 0 ? this.queue[this.current] : undefined
+      if (playing) exclude.add(playing.id)
+      const tracks = await resolveMood(mood, { music: this.music, taste, exclude, previous: null, features: this.features, log: (line) => log(`mood ${mood.name}: ${line}`) })
+      if (serial !== this.refineSerial || this.mood !== mood.name) return
+      if (!tracks.length) throw new Error("no tracks")
+      const now = this.current >= 0 ? this.queue[this.current] : undefined
+      const picks = this.userPicks()
+      this.queue = [...this.queue.slice(0, this.current + 1), ...picks, ...tracks.filter((t) => t.id !== now?.id && !picks.some((p) => p.id === t.id))]
+      this.queueChanged()
+      this.moodCache[mood.name] = { at: Date.now(), tracks, plays: 0 }
+      saveMoodCache(this.moodCache)
+      this.emit("mood-refined", { mood: mood.name, added: tracks.length })
+    } catch (error) {
+      if (serial !== this.refineSerial) return
+      log(`mood ${mood.name}: refine failed: ${error}`)
+      this.emit("mood-failed", { mood: mood.name })
+    }
+  }
+
   private async setMood(params: Params, source: Source, userAsked: boolean): Promise<unknown> {
     const mood = findMood(String(params.mood ?? ""))
     if (!mood) throw new RpcError(-32602, `unknown mood; one of: ${MOODS.map((m) => m.name).join(", ")}`)
@@ -817,6 +940,8 @@ class Daemon {
     for (const id of this.taste?.disliked ?? dislikedIds(history)) exclude.add(id)
     const playing = this.current >= 0 ? this.queue[this.current] : undefined
     if (playing) exclude.add(playing.id)
+    // §18: the user's mood starts at once; an agent's stays "after the current song".
+    if (source === "user" && when === "now") return this.startMood(mood, reason, exclude)
     const taste = this.taste ?? (await this.refreshTaste().catch(() => null))
     const tracks = (await resolveMood(mood, { music: this.music, taste, exclude, previous: this.mood, features: this.features, log: (line) => log(`mood ${mood.name}: ${line}`) })).map((t) =>
       source === "agent" ? { ...t, by: "agent" as const } : t,
@@ -866,6 +991,8 @@ class Daemon {
     this.tasteBuilding ??= buildTaste(this.music)
       .then((taste) => {
         this.taste = taste
+        // New taste: the warm mood queues are rebuilt from it.
+        if (process.env.YTM_TEST_CLOCK !== "1" || process.env.YTM_WARM === "1") setTimeout(() => void this.warmMoods(true), 5_000).unref()
         return taste
       })
       .finally(() => {
@@ -879,6 +1006,11 @@ class Daemon {
   private playIndex(index: number): void {
     const track = this.queue[index]
     if (!track) return this.idle()
+    // A warm mood's songs played: after 5, its queue is rebuilt in the background.
+    for (const [name, c] of Object.entries(this.moodCache)) {
+      if (!c.tracks.some((t) => t.id === track.id)) continue
+      if (++c.plays >= 5 && (process.env.YTM_TEST_CLOCK !== "1" || process.env.YTM_WARM === "1")) void this.warmMood(name).catch(() => undefined)
+    }
     this.current = index
     this.playStarted = Date.now()
     this.playSource = this.source
@@ -1074,6 +1206,30 @@ export function shuffled<T>(list: T[]): T[] {
 }
 
 /** Appends a line to the daemon's log, beside its history. */
+/** §18: the sidebar's moods, warmed in the background so a click plays at once. */
+const SIDEBAR_MOODS = ["focus", "coding", "gaming", "workout", "travel"]
+const MOOD_CACHE_MS = 6 * 3600_000
+
+function moodCachePath(): string {
+  return join(stateDir(), "mood-cache.json")
+}
+
+function loadMoodCache(): Record<string, { at: number; tracks: Track[]; plays: number }> {
+  try {
+    return JSON.parse(readFileSync(moodCachePath(), "utf8")) as Record<string, { at: number; tracks: Track[]; plays: number }>
+  } catch {
+    return {}
+  }
+}
+
+function saveMoodCache(cache: Record<string, { at: number; tracks: Track[]; plays: number }>): void {
+  try {
+    writeFileSync(moodCachePath(), JSON.stringify(cache), { mode: 0o600 })
+  } catch {
+    // Kept in memory.
+  }
+}
+
 export function log(message: string): void {
   try {
     appendFileSync(join(stateDir(), "daemon.log"), `${new Date().toISOString()} ${message}\n`, { mode: 0o600 })

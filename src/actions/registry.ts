@@ -503,7 +503,8 @@ export const ACTIONS: ActionDef[] = [
     cli: ["mood"],
     mcp: "ytm_set_mood",
     description: "Set a mood: ytm builds 12 songs from the user's taste after the current one; the user's own picks stay.",
-    run: (ctx, a) => ctx.call("mood.set", { mood: a.mood, reason: a.reason ?? "", when: a.when ?? "next", ...statusArgs(a) }),
+    // §18: the user's mood plays at once (a fitting song in ~1.5 s); an agent's waits for the song.
+    run: (ctx, a) => ctx.call("mood.set", { mood: a.mood, reason: a.reason ?? "", when: a.when ?? (ctx.source === "user" ? "now" : "next"), ...statusArgs(a) }),
     format: (r) => [`Mood ${r.mood}: ${r.added} tracks up next${r.reason ? ` (${r.reason})` : ""}`, ...r.tracks.map((t: Track) => `  ${line(t)}${t.reason ? `   ← ${t.reason}` : ""}`)].join("\n"),
   },
   {

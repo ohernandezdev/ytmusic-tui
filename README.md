@@ -123,7 +123,8 @@ One table drives the keys, the hint bar, the `?` overlay and the context menus
 | any letter | Search for it: a word typed by accident lands in the search field, never fires keys |
 | `Space` | Play / pause (with nothing playing: plays the selected song) |
 | `←` `→` (also `p` `n`) | Previous / next song (`←` after 3 s restarts it); in a list `→` opens the row's album, artist or playlist |
-| `Shift+←` `Shift+→`, `,` `.` | Seek −5 s / +5 s |
+| `Shift+←` `Shift+→` | Seek −5 s / +5 s |
+| `,` | Settings: appearance, language, icons, images, visualizer, DJ, account, about |
 | `+` `-` | Volume ±5 (or drag the volume slider beside the transport) |
 | `↑` `↓`, `Home` `End`, `PgUp` `PgDn` | Move in the focused list (headings are skipped) |
 | `Enter` | Play the song (or the list from that row); open a playlist, album, artist or mood |
@@ -141,7 +142,7 @@ One table drives the keys, the hint bar, the `?` overlay and the context menus
 | `L` | Like / unlike (the selected song, else the playing one) |
 | `S` · `Ctrl+R` | Shuffle on/off · repeat on/off |
 | `D` | DJ mode on/off (agents may queue / only read) |
-| `M` | Moods (Explore) |
+| `M` | Moods (Explore); a sidebar mood plays a fitting song at once and refines what comes next |
 | `V` | Next visualizer: Terrain, Spectrum, Waves, Oscilloscope |
 | `Alt+V` `Alt+E` `Alt+B` `Alt+H` `Alt+G` · `W` | Panels · the Windows menu (and the Theme menu in it) |
 | `F` | Fullscreen visualizer |
