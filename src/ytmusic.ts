@@ -121,8 +121,9 @@ export class YTMusic {
   private cookie: string
   private withPlayer: Promise<Innertube> | null = null
 
-  constructor(cookie: string) {
-    this.signedIn = cookie !== ""
+  /** `signedIn` defaults to having cookies; the demo library says it's signed in without any. */
+  constructor(cookie: string, signedIn = cookie !== "") {
+    this.signedIn = signedIn
     this.cookie = cookie
     this.client = Innertube.create({ cookie: cookie || undefined, retrieve_player: false, generate_session_locally: true })
     this.client.catch(() => undefined)
@@ -195,11 +196,16 @@ export class YTMusic {
     return { url, duration: Number(info.basic_info?.duration ?? 0) || 0 }
   }
 
-  /** The best audio stream's direct URL, deciphered here: ~0.2 s, against yt-dlp's 2–3 s. */
-  async streamUrl(id: string): Promise<string> {
+  /**
+   * The audio stream's direct URL, deciphered here: ~0.2 s, against yt-dlp's 2–3 s. The first of
+   * `prefer` (itags) that's offered wins, else the best audio.
+   */
+  async streamUrl(id: string, prefer: number[] = []): Promise<string> {
     const yt = await this.warmPlayer()
     const info = (await yt.music.getInfo(id)) as Node
-    const format = info.chooseFormat({ type: "audio", quality: "best" })
+    const offered = new Set(audioFormats(info).map((f) => f.itag))
+    const itag = prefer.find((i) => offered.has(i))
+    const format = itag ? info.chooseFormat({ type: "audio", quality: "best", itag }) : info.chooseFormat({ type: "audio", quality: "best" })
     const url = String(await format.decipher(yt.session.player))
     if (!url.startsWith("http")) throw new Error("no stream URL")
     return url
@@ -215,8 +221,21 @@ export class YTMusic {
     return name
   }
 
+  /** The audio-only formats offered for a song to this account: itag and bitrate. */
+  async audioItags(id: string): Promise<{ itag: number; bitrate: number }[]> {
+    const yt = await this.client
+    return audioFormats((await yt.music.getInfo(id)) as Node)
+  }
+
+  /** Whether the account menu offers YouTube Music Premium (it does to Free accounts and signed out). */
+  async premiumOffered(): Promise<boolean> {
+    const yt = await this.client
+    const menu = await yt.actions.execute("/account/account_menu", { client: "YTMUSIC" })
+    return JSON.stringify(menu.data).includes('"browseId":"SPunlimited"')
+  }
+
   /** Likes or un-likes a song on the account. */
-  async rate(id: string, like: boolean): Promise<void> {
+  async rate(id: string, like: boolean, _track?: Track): Promise<void> {
     const yt = await this.client
     if (like) await yt.interact.like(id)
     else await yt.interact.removeRating(id)
@@ -385,6 +404,11 @@ export class YTMusic {
     const count = (str(header.second_subtitle).match(/([\d.,]+)\s*(songs?|canciones?|tracks?)/i) ?? [])[1] ?? ""
     return { name, count, owner, kind, thumb, tracks }
   }
+}
+
+function audioFormats(info: Node): { itag: number; bitrate: number }[] {
+  const list = (info.streaming_data?.adaptive_formats ?? []) as Node[]
+  return list.filter((f) => f.has_audio && !f.has_video).map((f) => ({ itag: Number(f.itag), bitrate: Number(f.bitrate) || 0 }))
 }
 
 /** A name for matching: lowercase, no accents, no punctuation. */

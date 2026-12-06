@@ -1,11 +1,15 @@
 #!/usr/bin/env node
 import { cookieHeader, deleteCookies, exportCookies } from "./auth.ts"
-import { checks } from "./doctor.ts"
+import { cookiesPath, hasCookies } from "./config.ts"
+import { DEMO } from "./demo.ts"
+import { checks, passes } from "./doctor.ts"
+import { detectTier, type Tier, type TierInfo } from "./tier.ts"
 import { YTMusic } from "./ytmusic.ts"
 
 async function login(args: string[]): Promise<number> {
   const at = args.indexOf("--browser")
   const browser = at >= 0 ? (args[at + 1] ?? "chrome") : "chrome"
+  process.stdout.write(`Reading your YouTube cookies from ${browser} (stays on this machine: ${cookiesPath()}, mode 0600)…\n`)
   try {
     await exportCookies(browser)
   } catch (error) {
@@ -15,8 +19,10 @@ async function login(args: string[]): Promise<number> {
   const cookie = cookieHeader()
   if (cookie.includes("SAPISID=") || cookie.includes("__Secure-3PAPISID=")) {
     try {
-      const name = await new YTMusic(cookie).accountName()
-      process.stdout.write(`Signed in as ${name}.\n`)
+      const music = new YTMusic(cookie)
+      const name = await music.accountName()
+      const tier = await detectTier(music, { refresh: true }).catch(() => null)
+      process.stdout.write(`Signed in as ${name}${tier ? ` (${TIER_NAMES[tier.tier]})` : ""}.\n`)
       return 0
     } catch {
       // Not signed in after all.
@@ -26,14 +32,44 @@ async function login(args: string[]): Promise<number> {
   return 1
 }
 
+const TIER_NAMES: Record<Tier, string> = { premium: "Premium", free: "Free", "signed-out": "signed out" }
+
+/** Requirements, sign-in and tier; exits 1 only when a requirement is missing. */
+async function doctor(args: string[]): Promise<number> {
+  const list = checks()
+  let tier: (TierInfo & { error?: string }) | null = null
+  if (DEMO) tier = await detectTier(new YTMusic(""), { demo: true })
+  else if (hasCookies()) {
+    try {
+      tier = await Promise.race([
+        detectTier(new YTMusic(cookieHeader()), { refresh: args.includes("--refresh") }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timed out")), 20_000).unref()),
+      ])
+    } catch (error) {
+      tier = { tier: "signed-out", via: "", checked: "", error: (error as Error).message }
+    }
+  } else tier = { tier: "signed-out", via: "no cookies", checked: new Date().toISOString() }
+  const ok = passes(list)
+  if (args.includes("--json")) {
+    process.stdout.write(JSON.stringify({ ok, checks: list.map(({ line: _, ...c }) => c), tier: tier.error ? null : tier.tier, tierError: tier.error, demo: DEMO }, null, 2) + "\n")
+    return ok ? 0 : 1
+  }
+  for (const check of list) process.stdout.write(check.line + "\n")
+  if (DEMO) process.stdout.write("ok  demo YTM_DEMO=1: a made-up library, played without your account (Free quality)\n")
+  else if (tier.error) process.stdout.write(`--  tier unknown (${tier.error})\n`)
+  else process.stdout.write(`ok  tier ${TIER_NAMES[tier.tier]}${tier.via && tier.via !== "no cookies" ? ` (${tier.via})` : ""}\n`)
+  if (!ok) process.stdout.write("\nInstall what's missing, then run ytm doctor again.\n")
+  return ok ? 0 : 1
+}
+
 const USAGE = `Usage:
   ytm                         open the player
-  ytm login [--browser chrome] | logout | doctor
+  ytm login [--browser chrome|chrome:"Profile 2"|firefox|brave|edge] | logout | doctor [--json]
   ytm now | search "<q>" | play "<q>" [--next|--queue] | queue [add "<q>"|rm <n>|clear]
   ytm pause | resume | toggle | next | prev | seek <s|+s|-s> | vol [<n>|+n|-n] | stop
   ytm mood <mood> [--reason "..."] [--now] [--agent] | moods | taste [--refresh] | history | dj on|off
   ytm daemon [--detach] | mcp | agent install|uninstall
-  Add --json for raw results.
+  Add --json for raw results. YTM_DEMO=1 shows a made-up library (no sign-in).
 `
 
 async function main(): Promise<number> {
@@ -49,11 +85,8 @@ async function main(): Promise<number> {
       deleteCookies()
       process.stdout.write("Signed out.\n")
       return 0
-    case "doctor": {
-      const list = checks()
-      for (const check of list) process.stdout.write(check.line + "\n")
-      return list.every((check) => check.ok) ? 0 : 1
-    }
+    case "doctor":
+      return doctor(rest)
     case "daemon": {
       const { runDaemon } = await import("./daemon.ts")
       const { startDetached } = await import("./launch.ts")

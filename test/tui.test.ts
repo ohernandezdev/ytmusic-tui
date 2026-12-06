@@ -138,6 +138,8 @@ test("t → remaining time (−m:ss); s → the next skin, crossfaded; w toggles
 })
 
 test("EQ: a real mpv superequalizer, from the EQ window's keys", async () => {
+  // The daemon starts from the real state.json, where the EQ may be off.
+  await client.call("eq.set", { on: true, preset: "Flat" })
   app.resize(160, 48)
   while (ytm.state.focus !== "eq") app.press("tab")
   app.press("right")

@@ -4,6 +4,7 @@ import { connect, type Socket } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { findExecutable } from "./doctor.ts"
+import { SIGNED_OUT_FORMAT } from "./stream.ts"
 
 export interface PlayerEvents {
   /** Something the view shows changed: pause, duration, idle, loading. */
@@ -79,7 +80,7 @@ export class Player {
         "--no-terminal",
         `--input-ipc-server=${this.socketPath}`,
         `--volume=${this.volume}`,
-        "--ytdl-format=bestaudio",
+        `--ytdl-format=${this.cookies ? "bestaudio" : SIGNED_OUT_FORMAT}`,
         `--ytdl-raw-options=${raw.join(",")}`,
       ]
       if (ytdlp) args.push(`--script-opts=ytdl_hook-ytdl_path=${ytdlp}`)

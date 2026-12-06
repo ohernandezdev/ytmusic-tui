@@ -4,6 +4,8 @@ import { join } from "node:path"
 import { Analyzer, PcmStore } from "./analysis.ts"
 import { Art } from "./art.ts"
 import { cookieHeader } from "./auth.ts"
+import { DEMO, DemoMusic } from "./demo.ts"
+import { detectTier, PREMIUM_FORMAT, PREMIUM_ITAGS, type Tier } from "./tier.ts"
 import { clampVolume, cookiesPath, type EqState, hasCookies, loadState, saveState } from "./config.ts"
 import { afOf, MOOD_PRESETS, PRESETS } from "./eq.ts"
 import { daemonAlive } from "./launch.ts"
@@ -12,7 +14,7 @@ import { findMood, MOODS, resolveMood } from "./moods.ts"
 import { pidPath, socketPath, stateDir } from "./paths.ts"
 import { Player } from "./player.ts"
 import { readLines, RpcError, send } from "./rpc.ts"
-import { Streams } from "./stream.ts"
+import { SIGNED_OUT_FORMAT, Streams } from "./stream.ts"
 import {
   appendHistory,
   buildTaste,
@@ -54,12 +56,20 @@ export async function runDaemon(): Promise<number> {
 class Daemon {
   private clients = new Set<Socket>()
   private subscribers = new Set<Socket>()
-  private music = new YTMusic(cookieHeader())
-  private streams = new Streams(hasCookies() ? cookiesPath() : null, (id) => this.music.streamUrl(id))
+  // The demo library plays without cookies, even when there are some.
+  private music = DEMO ? new DemoMusic() : new YTMusic(cookieHeader())
+  private cookies = !DEMO && hasCookies() ? cookiesPath() : null
+  private tier: Tier | "unknown" = "unknown"
+  // Signed out, youtubei.js' direct URLs answer 403 to mpv: yt-dlp's HLS audio instead.
+  private streams = new Streams(
+    this.cookies,
+    this.cookies ? (id) => this.music.streamUrl(id, this.tier === "premium" ? PREMIUM_ITAGS : []) : null,
+    () => (!this.cookies ? SIGNED_OUT_FORMAT : this.tier === "premium" ? PREMIUM_FORMAT : "bestaudio"),
+  )
   private pcm = new PcmStore()
   private analyzer = new Analyzer()
   private art = new Art(() => undefined)
-  private features = new FeatureStore(this.music)
+  private features = new FeatureStore(this.music, this.cookies ? null : (id) => this.streams.url(id).then((url) => ({ url, duration: 0 })))
   private player: Player
   private server = createServer((socket) => this.connection(socket))
 
@@ -100,7 +110,7 @@ class Daemon {
     const state = loadState()
     this.volume = state.volume
     this.eq = state.eq
-    this.player = new Player(this.volume, hasCookies() ? cookiesPath() : null, {
+    this.player = new Player(this.volume, this.cookies, {
       onChange: () => this.emit("state-changed", this.statusPayload()),
       onEnd: (reason, message) => {
         if (reason === "error") {
@@ -121,6 +131,9 @@ class Daemon {
   ready(): void {
     this.player.af = afOf(this.eq)
     this.music.warmPlayer().catch((error) => log(`player client: ${error}`))
+    this.checkTier()
+    // Cached for 24 h: this re-reads the cache hourly and checks again when it's stale.
+    setInterval(() => this.checkTier(), 3600_000).unref()
     if (this.player.available) this.player.start().catch((error) => log(`mpv: ${error}`))
   }
 
@@ -340,7 +353,7 @@ class Daemon {
         if (!track) throw new RpcError(-32602, "nothing playing")
         if (!this.music.signedIn) throw new RpcError(-32009, "sign in to like songs: run ytm login", { error: "signed-out" })
         const on = typeof params.on === "boolean" ? params.on : !this.liked.has(track.id)
-        await this.music.rate(track.id, on)
+        await this.music.rate(track.id, on, track)
         if (on) this.liked.add(track.id)
         else this.liked.delete(track.id)
         this.emit("state-changed", this.statusPayload())
@@ -357,7 +370,7 @@ class Daemon {
         return { stopped: true }
       // For the TUI: browsing, prefetch and the visualizer's analysis.
       case "account":
-        return { name: this.music.signedIn ? await this.music.accountName().catch(() => "") : "", signedIn: this.music.signedIn }
+        return { name: this.music.signedIn ? await this.music.accountName().catch(() => "") : "", signedIn: this.music.signedIn, tier: this.tier, demo: DEMO }
       case "home":
         return this.music.home()
       case "library":
@@ -391,6 +404,18 @@ class Daemon {
     this.emit("state-changed", this.statusPayload())
   }
 
+  /** Signed out, Free or Premium: the badge, the status and the stream quality. */
+  private checkTier(refresh = false): void {
+    detectTier(this.music, { demo: DEMO, refresh })
+      .then((info) => {
+        if (info.tier === this.tier) return
+        log(`tier: ${info.tier} (${info.via})`)
+        this.tier = info.tier
+        this.emit("state-changed", this.statusPayload())
+      })
+      .catch((error) => log(`tier: ${error}`))
+  }
+
   /** The liked songs' ids (the first 500), once: for the LIKE button. */
   private loadLiked(): void {
     if (this.likedLoaded || !this.music.signedIn) return
@@ -418,6 +443,7 @@ class Daemon {
       playing: track !== null && !p.paused && !p.loading && !p.idle,
       loading: track !== null && (p.loading || p.idle),
       volume: this.volume,
+      tier: this.tier,
       mood: this.mood,
       moodReason: this.moodReason,
       source: this.source,

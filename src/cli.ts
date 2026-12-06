@@ -48,13 +48,14 @@ export async function runCommand(command: string, args: string[]): Promise<numbe
       case "now": {
         const s = await call("status")
         print(flags, s, () => {
-          if (!s.track) return "Nothing playing" + (s.mood ? ` · mood ${s.mood}` : "") + ` · dj ${s.dj ? "on" : "off"}`
+          const tier = s.tier && s.tier !== "unknown" ? ` · ${s.tier === "premium" ? "Premium" : s.tier === "free" ? "Free" : "signed out"}` : ""
+          if (!s.track) return "Nothing playing" + (s.mood ? ` · mood ${s.mood}` : "") + ` · dj ${s.dj ? "on" : "off"}${tier}`
           const state = s.loading ? "Loading" : s.paused ? "Paused" : "Playing"
           return [
             `${state}: ${line(s.track)}`,
             `${clock(s.position)} / ${clock(s.duration)} · vol ${s.volume}% · queue ${s.upcoming} up next · source ${s.source}` +
               (s.mood ? ` · mood ${s.mood}${s.moodReason ? ` (${s.moodReason})` : ""}` : "") +
-              ` · dj ${s.dj ? "on" : "off"}`,
+              ` · dj ${s.dj ? "on" : "off"}${tier}`,
           ].join("\n")
         })
         return 0

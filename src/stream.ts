@@ -5,6 +5,11 @@ const PREFETCH_PARALLEL = 2
 // The web music client, without the watch page and its configs: about 2.5 s instead of 4.5 s per
 // track (measured). If it fails, yt-dlp's defaults are tried once.
 const FAST = ["--extractor-args", "youtube:player_client=web_music;player_skip=webpage,configs"]
+/**
+ * Without an account, YouTube answers 403 to mpv and ffmpeg on the plain audio URLs (only yt-dlp's
+ * own chunked download gets through), but serves the HLS audio (234: AAC 128 kbps) to anyone.
+ */
+export const SIGNED_OUT_FORMAT = "234/bestaudio[protocol^=m3u8]/bestaudio"
 
 /**
  * Direct audio URLs from yt-dlp (`-f bestaudio -g`), resolved once per video and kept while they're
@@ -18,10 +23,13 @@ export class Streams {
   private cookies: string | null
   private fast: ((id: string) => Promise<string>) | null
 
-  /** `fast` resolves first (youtubei.js); yt-dlp is the fallback. */
-  constructor(cookies: string | null, fast: ((id: string) => Promise<string>) | null = null) {
+  private format: () => string
+
+  /** `fast` resolves first (youtubei.js); yt-dlp is the fallback, with `format` as its `-f`. */
+  constructor(cookies: string | null, fast: ((id: string) => Promise<string>) | null = null, format: () => string = () => "bestaudio") {
     this.cookies = cookies
     this.fast = fast
+    this.format = format
   }
 
   url(id: string): Promise<string> {
@@ -76,6 +84,8 @@ export class Streams {
         // yt-dlp below.
       }
     }
+    // The web music client only helps signed in; signed out, yt-dlp's defaults find the HLS audio.
+    if (!this.cookies) return await this.run(id, [])
     try {
       return await this.run(id, FAST)
     } catch {
@@ -86,7 +96,7 @@ export class Streams {
   private run(id: string, extra: string[]): Promise<string> {
     const ytdlp = this.ytdlp
     if (!ytdlp) return Promise.reject(new Error("yt-dlp not found"))
-    const args = ["-f", "bestaudio", "-g", "--js-runtimes", "node", "--no-warnings", "--no-playlist", ...extra]
+    const args = ["-f", this.format(), "-g", "--js-runtimes", "node", "--no-warnings", "--no-playlist", ...extra]
     if (this.cookies) args.push("--cookies", this.cookies)
     args.push(`https://music.youtube.com/watch?v=${id}`)
     return new Promise((resolve, reject) => {

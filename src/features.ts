@@ -35,8 +35,12 @@ export class FeatureStore {
   private ffmpeg = findExecutable("ffmpeg")
   private dirty = false
 
-  constructor(music: YTMusic) {
+  private resolve: ((id: string) => Promise<{ url: string; duration: number }>) | null
+
+  /** `resolve` replaces youtubei.js' stream URL (signed out, those answer 403 to ffmpeg). */
+  constructor(music: YTMusic, resolve: ((id: string) => Promise<{ url: string; duration: number }>) | null = null) {
     this.music = music
+    this.resolve = resolve
     try {
       this.cache = JSON.parse(readFileSync(cachePath(), "utf8")) as Record<string, Features>
     } catch {
@@ -91,7 +95,7 @@ export class FeatureStore {
 
   private async measure(id: string): Promise<Features | null> {
     if (!this.ffmpeg) return null
-    const { url, duration } = await this.music.stream(id)
+    const { url, duration } = await (this.resolve ? this.resolve(id) : this.music.stream(id))
     const pcm = await new Promise<Int16Array>((resolve, reject) => {
       const child = spawn(this.ffmpeg!, ["-loglevel", "error", "-t", String(SECONDS), "-i", url, "-ac", "1", "-ar", String(RATE), "-f", "s16le", "-"], {
         stdio: ["ignore", "pipe", "ignore"],

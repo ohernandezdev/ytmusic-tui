@@ -8,6 +8,7 @@ import { EQ_LABELS } from "../eq.ts"
 import type { VisFrame } from "../vis.ts"
 import type { Track } from "../ytmusic.ts"
 import { BOLD, type Canvas, fit, spaced } from "./canvas.ts"
+import { t } from "../i18n.ts"
 import { mulC, specAt, type Tokens } from "./skin.ts"
 
 const SP = 0x20
@@ -107,6 +108,8 @@ export interface Ui {
   queue: Track[]
   index: number
   account: string
+  /** The account tier, "unknown" until the daemon knows. */
+  tier: "premium" | "free" | "signed-out" | "unknown"
   lib: LibModel
   pressed: Map<string, number>
   act: Actions
@@ -732,11 +735,14 @@ export function drawML(u: Ui, X: number, Y: number, W: number, H: number): void 
   c.hit(sx, sy, sw, 1, (_x, _y, p) => p === "down" && u.act.search())
   const capsEnd = compact ? sx + sw : sx + sw + 3 + keycaps(u, sx + sw + 3, sy, [["/", "search"], ["Esc", "clear"]])
   const ax = X + W - 4
+  let right = ax
   if (u.account) {
     const name = fit(u.account, Math.max(4, ax - capsEnd - 3))
     c.rput(ax, sy, name, T.ink, T.metal)
     c.cell(ax - widthOf(name) - 1, sy, GL.dot, T.lit, T.metal)
+    right = ax - widthOf(name) - 3
   }
+  tierBadge(u, right, sy, capsEnd + 2)
   const treeW = compact ? 20 : 25
   const top = Y + 5
   const bot = Y + H - 4
@@ -757,6 +763,26 @@ export function drawML(u: Ui, X: number, Y: number, W: number, H: number): void 
   cx = button(u, cx, st, " + QUEUE ", "mlq", { fn: () => u.act.libQueue() })
   if (!compact) button(u, cx, st, " ◎ RADIO ", "mlradio", { fn: () => u.act.libRadio() })
   keycaps(u, X + W - 4, st, caps, true)
+}
+
+/**
+ * The account tier, right-aligned at `x`: Premium in an accent outline, Free in a dim one, or a
+ * dim "Not signed in". Skipped when it doesn't fit after `min`.
+ */
+function tierBadge(u: Ui, x: number, y: number, min: number): void {
+  const { c, T } = u
+  if (u.tier === "unknown") return
+  const label = t(u.tier === "premium" ? "tier.premium" : u.tier === "free" ? "tier.free" : "tier.signedOut")
+  const w = widthOf(label)
+  if (u.tier === "signed-out") {
+    if (x - w + 1 >= min) c.rput(x, y, label, T.ink3, T.metal)
+    return
+  }
+  if (x - w - 1 < min) return
+  const color = u.tier === "premium" ? T.lit : T.ink3
+  c.cell(x - w - 1, y, GL.r8, color, T.metal)
+  c.put(x - w, y, label, color, T.metal, u.tier === "premium" ? BOLD : 0)
+  c.cell(x, y, GL.l8, color, T.metal)
 }
 
 export function drawArt(u: Ui, X: number, Y: number, pixels: Uint8Array | null): void {

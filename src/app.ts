@@ -79,6 +79,8 @@ export interface Remote {
   repeat: boolean
   shuffle: boolean
   liked: boolean
+  /** The account tier, from the daemon. */
+  tier?: "premium" | "free" | "signed-out" | "unknown"
 }
 
 export interface State {
@@ -942,6 +944,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       queue: state.queue,
       index: state.remote.index,
       account: state.account,
+      tier: state.remote.tier ?? "unknown",
       lib,
       pressed,
       act: actions,
