@@ -16,6 +16,8 @@ export function isolate(name: string): { cleanup: () => Promise<void> } {
   const state = mkdtempSync(join(tmpdir(), `ytm-state-${name}-`))
   process.env.YTM_RUNTIME_DIR = runtime
   process.env.XDG_STATE_HOME = state
+  // The UI settings (theme, icons, images) of a fresh install, never the owner's state.json.
+  process.env.YTM_STATE ??= join(state, "state.json")
   process.env.YTM_VOLUME = "0"
   process.env.YTM_TEST_CLOCK = "1"
   // The tests read the English strings (the UI defaults to Spanish).
