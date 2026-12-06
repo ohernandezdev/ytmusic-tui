@@ -154,6 +154,13 @@ One table drives the keys, the hint bar, the `?` overlay and the context menus
 | `q` `q` | Minimize: close the UI; the music keeps playing |
 | `Q` `Q` | Stop the music and quit |
 
+### Media keys
+
+The keyboard's play/pause, stop, next and previous keys control ytm, with the player open or
+closed: on Linux the daemon is an MPRIS player (GNOME and KDE also show it in their media
+controls); on macOS and Windows mpv takes the keys. `ytm mediakeys off` (or Settings › DJ) turns
+it off. Details: [docs/PLATFORMS.md](docs/PLATFORMS.md#6-media-keys).
+
 ### Mouse
 
 | Mouse | Action |

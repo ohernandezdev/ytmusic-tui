@@ -32,6 +32,8 @@ export interface Remote {
   moodReason: string
   source: "user" | "agent"
   dj: boolean
+  /** Keyboard media keys (Settings › DJ). */
+  mediaKeys?: boolean
   mpv: boolean
   kbps: number
   eq: EqState

@@ -123,6 +123,7 @@ One MCP tool per ytm action (the same actions as the TUI's keys and the CLI). Ag
 | `ytm_taste` | `ytm taste` | refresh? | — | anyone | The user's taste (local only): top artists, disliked and recent songs. |
 | `ytm_history` | `ytm history` | limit? | — | anyone | What played lately, newest first. |
 | `ytm_dj` | `ytm dj` | on? | D | userAsked | DJ mode on (agents may queue) or off (agents only read). |
+| `ytm_mediakeys` | `ytm mediakeys` | on? | — | userAsked | The keyboard's media keys (play/pause, stop, next, previous) control ytm: MPRIS on Linux, mpv's own on macOS and Windows. |
 | `ytm_eq` | `ytm eq` | preset?, band?, delta?, on? | — | userAsked | The equalizer (mpv superequalizer): presets, bands, on/off. |
 | `ytm_settings` | `ytm settings` | — | , | userAsked | Open the Settings panel in the TUI (appearance, language, icons, images, visualizer, DJ, account). |
 | `ytm_config_set` | `ytm config set` | key, value | — | userAsked | Change a saved setting; open players apply it at once. |

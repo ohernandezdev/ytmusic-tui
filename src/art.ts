@@ -214,6 +214,11 @@ export class Art {
     return new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.length)
   }
 
+  /** The cover's file in the cache (downloaded at 256 px if it isn't there): MPRIS' artUrl. */
+  file(url: string): Promise<string> {
+    return this.source(url, 256)
+  }
+
   /** The downloaded original, once per URL and size class. */
   private source(url: string, size: number): Promise<string> {
     // Ask for at least 64 px, rounded up to a few sizes, so sizes share downloads.

@@ -26,6 +26,8 @@ export interface State {
   /** The skin: 0 Classic, 1 Amber, 2 Ice, 3 Album. */
   skin: number
   eq: EqState
+  /** Keyboard media keys (src/mediakeys.ts); on unless turned off. */
+  mediaKeys?: boolean
 }
 
 export interface EqState {
@@ -76,7 +78,7 @@ export function loadState(): State {
   const skin = typeof raw.skin === "number" && raw.skin >= 0 && raw.skin <= 3 ? Math.floor(raw.skin) : 0
   const env = process.env.YTM_VOLUME
   if (env !== undefined && env !== "" && Number.isFinite(Number(env))) volume = clampVolume(Number(env))
-  return { volume, mode, skin, eq: eqOf(raw.eq) }
+  return { volume, mode, skin, eq: eqOf(raw.eq), ...(typeof raw.mediaKeys === "boolean" ? { mediaKeys: raw.mediaKeys } : {}) }
 }
 
 /** Merges `patch` into state.json. */

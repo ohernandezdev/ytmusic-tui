@@ -79,7 +79,7 @@ const USAGE = `Usage:
   ytm login [--browser chrome|chrome:"Profile 2"|firefox|safari|brave|edge] | logout | doctor [--json]
   ytm now | search "<q>" | play "<q>" [--next|--queue] | queue [add "<q>"|rm <n>|clear]
   ytm pause | resume | toggle | next | prev | seek <s|+s|-s> | vol [<n>|+n|-n] | stop
-  ytm mood <mood> [--reason "..."] [--now] [--agent] | moods | taste [--refresh] | history | dj on|off
+  ytm mood <mood> [--reason "..."] [--now] [--agent] | moods | taste [--refresh] | history | dj on|off | mediakeys on|off
   ytm like | shuffle | repeat | radio | queue next|mv|undo|jump | artist | album | eq | keys
   ytm theme <accent> [--bg <bg>] | lang es|en | panel <name> [on|off] | view <name> | viz | retry | quit
   ytm config set <lang|bg|accent|icons|images|viz|frames> <value> | settings | fonts install | keys --debug | dev components [--print]

@@ -161,7 +161,7 @@ What macOS needs, for the branch that owns src/fonts.ts and terminal detection:
 | W4 | Cookies | yt-dlp reads Chrome's key through DPAPI; Chrome ≥ 127's app-bound encryption blocks it: Firefox or a cookies.txt. |
 | W5 | Tools | `winget install mpv ffmpeg` (or scoop), `uv tool install yt-dlp --with yt-dlp-ejs`; findExecutable already tries PATHEXT. |
 | W6 | Terminal | Windows Terminal: truecolor, sixel since 1.22; `TERM` is unset (detect WT_SESSION). |
-| W7 | Media keys | SMTC (SystemMediaTransportControls) through a small helper (§6). |
+| W7 | Media keys | SMTC through mpv's own `--media-controls` and the same key bindings (§6). |
 
 Already Windows-neutral: `getuid?.()`, PATHEXT lookup, `isNode`, `windowsHide`, junction symlink,
 `os.tmpdir()`, `path.join` everywhere, and check:macos rejects new Unix-only calls.
@@ -212,9 +212,82 @@ window (keeps the window's own frame). Put them in `docs/screens/macos/` with th
 10. **Tests.** In a checkout: `npm ci && npm test` (the 9 account tests need your login) and
     `npm run check:macos`. Send the summary lines (`ℹ pass`, `ℹ fail`) and any failure. Memory
     budgets (test/memory.test.ts) are calibrated on Linux: send the numbers it prints even if green.
-11. **Media keys** (§6): play/pause, next, previous on the keyboard with the TUI closed.
+11. **Media keys** (§6). Music playing, TUI closed: the keyboard's play/pause, next, previous
+    (F7–F9 on a Mac keyboard; the Keychron's own keys) act on ytm (`ytm now` says so). Control
+    Center › Now Playing shows "Title — Artist" (`now-playing.png`). Play something in Music.app
+    for a second, then come back to ytm and press play: who gets the key? Then
+    `ytm mediakeys off`: the keys do nothing to ytm; `ytm mediakeys on` again.
 
 ## 6. Media keys
 
-Planned in the media-keys task (feat/media-keys): Linux MPRIS2 on the session bus; this section
-gets the macOS and Windows plan there.
+Terminals never see the keyboard's media keys: the OS gives them to the active media player. ytm
+takes them in the daemon, so they work with the TUI closed. Each key acts as the user (the
+20-minute agent lock starts, as if the owner pressed the player's own button). Setting:
+Settings › DJ › Teclas multimedia (Media keys), `ytm mediakeys on|off`, the MCP tool
+`ytm_mediakeys`; saved as `mediaKeys` in state.json, on by default. Test daemons keep it off
+(YTM_TEST_CLOCK=1) unless `YTM_MEDIA_KEYS=1`, so they never take the owner's keys.
+
+| Key | Action |
+|---|---|
+| Play/Pause | toggle (plays the queue from the start when nothing has played) |
+| Play / Pause | resume / pause |
+| Stop | pause at 0:00 (MPRIS shows Stopped until something plays) |
+| Next / Previous | the queue's next / previous (Previous after 3 s: back to 0:00) |
+| Forward / Rewind | ±10 s |
+
+### Linux: MPRIS2 (done)
+
+src/mpris.ts registers `org.mpris.MediaPlayer2.ytm` on the session bus (`.instance<pid>` when
+another ytm holds it) at /org/mpris/MediaPlayer2: root (Identity "ytm", CanQuit, CanRaise false)
+and Player (PlayPause, Play, Pause, Stop, Next, Previous, Seek, SetPosition; PlaybackStatus,
+Metadata with mpris:trackid, xesam:title, xesam:artist, xesam:album, mpris:length, mpris:artUrl
+from the cover cache file, xesam:url; Position, Volume, Shuffle, LoopStatus, Can*; PropertiesChanged
+on every change, Seeked when the position jumps). GNOME and KDE then route the media keys to ytm
+and show it in their media controls. No session bus (SSH, headless): skipped silently.
+
+src/dbus.ts is a minimal D-Bus client written for this (SASL EXTERNAL, the wire format, calls,
+replies, signals): `dbus-next`, the usual pure-JS library, pulls a native optional module
+(`usocket`, node-gyp) and seven packages unmaintained since 2022. Both modules load only in the
+daemon, only on Linux (`import()` behind `process.platform`), never in the TUI or the CLI.
+
+Tested for real (test/mediakeys.test.ts): a daemon on the session bus, driven with `busctl`
+(playerctl isn't installed here; it sends the same calls) through play-pause, next, previous,
+SetPosition, Seek, Stop, Play, Shuffle, LoopStatus, the setting off/on and Quit, asserting the
+daemon's state; `gdbus monitor` sees PropertiesChanged and Seeked; the agent lock after a key.
+
+### macOS: mpv's own media keys (implemented; needs the Mac)
+
+Options:
+
+1. **mpv's built-in support (chosen).** Homebrew's mpv is built with Swift and registers with
+   MPRemoteCommandCenter and MPNowPlayingInfoCenter when `--input-media-keys=yes` (its default).
+   macOS gives the keys to the app that plays audio, and mpv is the process playing it: a helper
+   that plays nothing may never become the Now Playing app. No extra binary, nothing to build.
+2. A Swift helper built on first run: needs Xcode's command line tools (swiftc), signing quirks,
+   and it doesn't play the audio. Kept as the fallback (below).
+3. `nowplaying-cli`: a client of MediaRemote that reads and controls *other* apps' Now Playing; it
+   doesn't register a player. Wrong direction.
+
+How it works (src/mediakeys.ts, src/player.ts): mpv turns a media key into its PLAYPAUSE, PLAY,
+PAUSE, STOP, NEXT, PREV, FORWARD or REWIND key; the daemon binds each over mpv's IPC to
+`script-message ytm-key <action>` and runs the action on the `client-message` event, so a key
+does what the player's button does (the queue, not mpv's one-file playlist). Turned off, the keys
+are bound to `ignore` and mpv starts with `--input-media-keys=no`. mpv's `media-title` is set to
+"Title — Artist" for each track (`force-media-title`), so Now Playing doesn't say "videoplayback".
+
+Verified here: pressing PLAYPAUSE and NEXT inside mpv (IPC `keypress`) toggles and skips the
+daemon (test/mediakeys.test.ts), and media-title is the song. Needs the Mac: that mpv registers
+the remote commands with `--no-video --idle` and no window (PLAUSIBLE: mpv's macOS app hub sets up
+input without a video output), that Now Playing shows "Title — Artist", and which app owns the
+keys when Music or a browser played last. Fallback if mpv doesn't take them without a window: a
+~80-line Swift helper (MPRemoteCommandCenter + MPNowPlayingInfoCenter + a silent AVAudioEngine
+node so macOS treats it as playing), built with `swiftc` on first use, talking to the daemon's
+socket.
+
+### Windows: SMTC (notes only)
+
+mpv ≥ 0.40 drives SystemMediaTransportControls itself (`--media-controls=yes`, the default),
+turning the overlay's buttons and the keys into the same PLAYPAUSE/NEXT/PREV keys: the bindings
+above already handle them, and `force-media-title` names the song in the overlay. `mpv --register`
+makes the overlay say "mpv" with its icon instead of "Unknown app". A native port needs only the
+named-pipe IPC (§4 W2).

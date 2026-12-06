@@ -10,7 +10,9 @@ import { clampVolume, configDir, cookiesPath, type EqState, hasCookies, loadStat
 import { afOf, MOOD_PRESETS, PRESETS } from "./eq.ts"
 import { daemonAlive } from "./launch.ts"
 import { FeatureStore } from "./features.ts"
+import { callOf, KEY_MESSAGE, keyBindings, mediaKeysEnabled } from "./mediakeys.ts"
 import { findMood, type Mood, MOODS, resolveMood } from "./moods.ts"
+import type { MediaHost, MediaState, Mpris } from "./mpris.ts"
 import { pidPath, socketPath, stateDir } from "./paths.ts"
 import { classify, decide } from "./policy.ts"
 import { Player } from "./player.ts"
@@ -111,6 +113,13 @@ class Daemon {
   private idleSince = Date.now()
   private lastVisAt = 0
   private vis: Record<string, unknown> | null = null
+  /** Keyboard media keys: MPRIS on Linux, mpv's own on macOS and Windows (src/mediakeys.ts). */
+  private mediaKeys = true
+  private mpris: Mpris | null = null
+  private mprisStarting: Promise<void> | null = null
+  /** The playing track's cover file, for MPRIS' artUrl. */
+  private coverFor = ""
+  private coverFile: string | null = null
   private taste: Taste | null = loadTaste()
   private tasteBuilding: Promise<Taste> | null = null
   private heartbeat: NodeJS.Timeout
@@ -119,7 +128,9 @@ class Daemon {
     const state = loadState()
     this.volume = state.volume
     this.eq = state.eq
+    this.mediaKeys = mediaKeysEnabled(state.mediaKeys)
     this.player = new Player(this.volume, this.cookies, {
+      onMessage: (args) => this.mediaKey(args),
       onChange: () => this.emit("state-changed", this.statusPayload()),
       onEnd: (reason, message) => {
         if (reason === "error") {
@@ -158,7 +169,96 @@ class Daemon {
     this.checkTier()
     // Cached for 24 h: this re-reads the cache hourly and checks again when it's stale.
     setInterval(() => this.checkTier(), 3600_000).unref()
+    void this.applyMediaKeys()
     if (this.player.available) this.player.start().catch((error) => log(`mpv: ${error}`))
+  }
+
+  // ── Media keys ────────────────────────────────────────────────────────────
+
+  /** Turns the media keys on or off where they come from: mpv's bindings, and MPRIS on Linux. */
+  private async applyMediaKeys(): Promise<void> {
+    await this.player.setKeyBindings(keyBindings(this.mediaKeys), this.mediaKeys)
+    if (process.platform !== "linux") return
+    if (!this.mediaKeys) {
+      this.mpris?.close()
+      this.mpris = null
+      return
+    }
+    if (this.mpris || this.mprisStarting) return
+    this.mprisStarting = (async () => {
+      // Loaded only here: the TUI and the CLI never pay for D-Bus.
+      const { Mpris, MPRIS_NAME } = await import("./mpris.ts")
+      const mpris = await Mpris.start(this.mediaHost(), process.env.YTM_MPRIS_NAME || MPRIS_NAME)
+      if (!mpris) return log("media keys: no D-Bus session bus")
+      if (!this.mediaKeys) return mpris.close()
+      this.mpris = mpris
+      // The session bus went away: forget it (turning the setting off and on reconnects).
+      mpris.onClose = () => {
+        if (this.mpris === mpris) this.mpris = null
+        log("media keys: D-Bus connection lost")
+      }
+      log(`media keys: MPRIS as ${mpris.name}`)
+      this.mpris.changed()
+    })()
+      .catch((error) => log(`media keys: ${error}`))
+      .finally(() => {
+        this.mprisStarting = null
+      })
+    await this.mprisStarting
+  }
+
+  private mediaHost(): MediaHost {
+    return {
+      state: (): MediaState => {
+        const track = this.current >= 0 ? (this.queue[this.current] ?? null) : null
+        return {
+          track: track ? { id: track.id, title: track.title, artists: track.artists, album: track.album, duration: track.duration || this.player.duration || 0 } : null,
+          paused: this.player.paused,
+          position: this.player.position(),
+          volume: this.volume,
+          shuffle: this.shuffle,
+          repeat: this.repeat,
+          artFile: track && this.coverFor === track.id ? this.coverFile : null,
+        }
+      },
+      call: (method, params = {}) => this.handle(method, { ...params, source: "user" }, null as unknown as Socket),
+    }
+  }
+
+  /** The daemon's state changed: MPRIS says so (and fetches the new track's cover once). */
+  private mediaChanged(): void {
+    if (!this.mpris) return
+    const track = this.current >= 0 ? this.queue[this.current] : undefined
+    if (track && track.thumb && this.coverFor !== track.id) {
+      const id = track.id
+      this.coverFor = id
+      this.coverFile = null
+      this.art
+        .file(track.thumb)
+        .then((file) => {
+          if (this.coverFor !== id) return
+          this.coverFile = file
+          this.mpris?.changed()
+        })
+        .catch(() => undefined)
+    }
+    this.mpris.changed()
+  }
+
+  /** mpv's media key bindings (macOS, Windows): the key does what the player's button does. */
+  private mediaKey(args: string[]): void {
+    if (args[0] !== KEY_MESSAGE || !this.mediaKeys) return
+    const host = this.mediaHost()
+    if (args[1] === "stop") {
+      if (this.current < 0) return
+      void host
+        .call("pause")
+        .then(() => host.call("seek", { seconds: 0 }))
+        .catch((error) => log(`media key stop: ${error}`))
+      return
+    }
+    const call = callOf(args[1] ?? "")
+    if (call) void host.call(call[0], call[1]).catch((error) => log(`media key ${args[1]}: ${error}`))
   }
 
   listen(path: string): Promise<void> {
@@ -204,6 +304,7 @@ class Daemon {
 
   private emit(event: string, data: unknown): void {
     for (const socket of this.subscribers) send(socket, { jsonrpc: "2.0", method: "event", params: { event, data } })
+    if (event === "state-changed" || event === "queue-changed") this.mediaChanged()
   }
 
   // ── Methods ───────────────────────────────────────────────────────────────
@@ -463,6 +564,15 @@ class Daemon {
       case "stop":
         setImmediate(() => this.shutdown())
         return { stopped: true }
+      case "mediakeys": {
+        if (typeof params.on === "boolean") {
+          this.mediaKeys = params.on
+          saveState({ mediaKeys: params.on })
+          await this.applyMediaKeys()
+          this.emit("state-changed", this.statusPayload())
+        }
+        return { mediaKeys: this.mediaKeys, via: this.mpris ? this.mpris.name : this.mediaKeys && process.platform !== "linux" ? "mpv" : null }
+      }
       // For the TUI: browsing, prefetch and the visualizer's analysis.
       case "account":
         return { name: this.music.signedIn ? await this.music.accountName().catch(() => "") : "", signedIn: this.music.signedIn, tier: this.tier, demo: DEMO }
@@ -574,6 +684,7 @@ class Daemon {
       eq: this.eq,
       repeat: this.repeat,
       shuffle: this.shuffle,
+      mediaKeys: this.mediaKeys,
       liked: track ? this.liked.has(track.id) : false,
       fault: !p.available ? "mpv" : this.fault,
       signedIn: this.music.signedIn,
@@ -1027,7 +1138,7 @@ class Daemon {
     this.streams.url(track.id).then(
       (url) => {
         if (serial !== this.playSerial) return
-        this.player.load(url).catch((error) => {
+        this.player.load(url, track.artists ? `${track.title} — ${track.artists}` : track.title).catch((error) => {
           log(`load ${track.id}: ${error}`)
           this.emit("error", { id: errorId(error), message: shortError(error) })
         })
@@ -1163,6 +1274,8 @@ class Daemon {
   shutdown(): void {
     this.finishTrack(false)
     clearInterval(this.heartbeat)
+    this.mpris?.close()
+    this.mpris = null
     this.player.quit()
     this.pcm.keep(new Set())
     for (const socket of this.clients) socket.destroy()

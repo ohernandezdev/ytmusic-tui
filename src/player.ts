@@ -11,6 +11,8 @@ export interface PlayerEvents {
   onChange: () => void
   /** The file ended on its own (`eof`) or failed (`error`). */
   onEnd: (reason: "eof" | "error", message: string) => void
+  /** A `script-message` mpv sent (the media keys' bindings, src/mediakeys.ts). */
+  onMessage?: (args: string[]) => void
 }
 
 let instances = 0
@@ -38,6 +40,9 @@ export class Player {
   channels = 0
   /** The audio filter chain (mpv `af`): the EQ and balance. */
   af = ""
+  /** mpv's media key bindings (commands sent on every start), and whether mpv takes the keys. */
+  keyBindings: string[][] = []
+  mediaKeys = true
   // Between pending() and the new file's start-file, time-pos still describes the old file.
   private awaitingStart = false
 
@@ -91,6 +96,8 @@ export class Player {
       ]
       if (ytdlp) args.push(`--script-opts=ytdl_hook-ytdl_path=${ytdlp}`)
       if (this.af) args.push(`--af=${this.af}`)
+      // macOS and Windows: mpv takes the media keys unless told not to (Linux: the session bus does).
+      if (!this.mediaKeys && process.platform !== "linux") args.push("--input-media-keys=no")
       const child = spawn(mpv, args, { stdio: "ignore" })
       this.process = child
       // mpv never outlives this process, even when it crashes.
@@ -122,6 +129,7 @@ export class Player {
           for (const [i, name] of ["time-pos", "duration", "pause", "idle-active", "volume", "audio-bitrate", "audio-params/samplerate", "audio-params/channel-count"].entries()) {
             this.send(["observe_property", i + 1, name]).catch(() => undefined)
           }
+          for (const command of this.keyBindings) this.send(command).catch(() => undefined)
           resolve()
         })
         socket.on("data", (chunk: string) => this.read(chunk))
@@ -196,6 +204,9 @@ export class Player {
       case "start-file":
         this.awaitingStart = false
         return
+      case "client-message":
+        if (Array.isArray(message.args)) this.events.onMessage?.(message.args.map(String))
+        return
       case "end-file": {
         const reason = message.reason
         if (this.awaitingStart) return
@@ -239,8 +250,11 @@ export class Player {
     this.events.onChange()
   }
 
-  /** Plays a URL: a direct stream, or a watch URL for mpv's ytdl hook. */
-  async load(url: string): Promise<void> {
+  /**
+   * Plays a URL: a direct stream, or a watch URL for mpv's ytdl hook. `title` is what mpv calls it
+   * (its media-title): macOS' Now Playing and Windows' media overlay show it, not "videoplayback".
+   */
+  async load(url: string, title = ""): Promise<void> {
     this.loadSerial++
     this.loading = true
     this.timePos = 0
@@ -250,6 +264,7 @@ export class Player {
     this.audioStartedAt = 0
     this.events.onChange()
     await this.start()
+    await this.send(["set_property", "force-media-title", title]).catch(() => undefined)
     await this.send(["loadfile", url, "replace"])
     await this.send(["set_property", "pause", false])
   }
@@ -279,6 +294,15 @@ export class Player {
   async setAf(af: string): Promise<void> {
     this.af = af
     if (this.socket) await this.send(["set_property", "af", af])
+  }
+
+  /** Binds (or swallows) mpv's media keys, now and on every later start of mpv. */
+  async setKeyBindings(commands: string[][], takeKeys: boolean): Promise<void> {
+    this.keyBindings = commands
+    this.mediaKeys = takeKeys
+    if (!this.socket) return
+    for (const command of commands) await this.send(command).catch(() => undefined)
+    if (process.platform !== "linux") await this.send(["set_property", "input-media-keys", takeKeys]).catch(() => undefined)
   }
 
   async setVolume(volume: number): Promise<void> {

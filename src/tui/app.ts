@@ -1705,6 +1705,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         return [
           { kind: "toggle", label: t("settings.djOn"), on: !!s.remote.dj, run: () => void run("dj", { on: !s.remote.dj }) },
           { kind: "action", label: t("settings.djUndo"), run: () => void run("queue.undo", {}) },
+          { kind: "toggle", label: t("settings.mediaKeys"), on: s.remote.mediaKeys !== false, run: () => void run("mediakeys", { on: s.remote.mediaKeys === false }) },
         ]
       case 6:
         return [
