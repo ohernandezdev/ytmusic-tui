@@ -46,16 +46,17 @@ export function railItem(ctx: Ctx, x: number, y: number, p: Omit<NavProps, "labe
   if (p.big) {
     // E19: a 6×3 slot around a 2×1 icon; only the active one boxed (accent over active-fill),
     // hover accent-dim, the rest bare icons in accent (the reference's rail).
-    // E19: a 6×4 slot around a 4×2 icon (the reference's rail icons are about twice the text).
-    const s = hov(ctx, { x, y, w: 6, h: 4 }, p.state)
+    // E19: an 8×4 box around a 4×2 icon (the reference's rail icons are about twice the text),
+    // with the §17 safe cell on each side of the icon.
+    const s = hov(ctx, { x, y, w: 8, h: 4 }, p.state)
     const fill = s === "active" ? tk.activeFill : bg
     if (s === "active" || s === "hover") {
-      box(ctx, { x, y, w: 6, h: 4 }, s === "active" ? tk.accent : tk.accentDim, bg)
-      cv.fill(x + 1, y + 1, 4, 2, 0x20, tk.text, fill)
+      box(ctx, { x, y, w: 8, h: 4 }, s === "active" ? tk.accent : tk.accentDim, bg)
+      cv.fill(x + 1, y + 1, 6, 2, 0x20, tk.text, fill)
     }
     const fg = s === "disabled" ? tk.disabled : tk.accent
-    pixelIcon(ctx, x + 1, y + 1, { name: p.big, size: "lg", fg, bg: fill })
-    hit(ctx, { x, y, w: 6, h: 4 }, s === "disabled" ? undefined : p.on)
+    pixelIcon(ctx, x + 2, y + 1, { name: p.big, size: "lg", fg, bg: fill })
+    hit(ctx, { x, y, w: 8, h: 4 }, s === "disabled" ? undefined : p.on)
     return
   }
   const s = hov(ctx, { x, y, w: 5, h: 3 }, p.state)

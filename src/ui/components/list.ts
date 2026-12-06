@@ -5,7 +5,7 @@
  */
 import type { Image } from "tui"
 import type { CellImage } from "../image.ts"
-import { BOLD, box, type Ctx, ellipsize, hit, hline, hov, type OnHit, padTo, type State, width } from "./core.ts"
+import { BOLD, box, type Ctx, ellipsize, hit, hline, hov, type IconName, type OnHit, padTo, type State, width } from "./core.ts"
 import { cover } from "./cover.ts"
 import { pixelIcon } from "./pixel.ts"
 
@@ -173,6 +173,8 @@ export interface ItemProps {
   text: string
   meta?: string
   icon?: string
+  /** §17: the icon as a 2×1 slot (image or centered glyph) with a blank cell before the text. */
+  iconName?: IconName
   state?: State
   selected?: "focused" | "unfocused" | null
   on?: OnHit
@@ -186,7 +188,11 @@ export function listItem(ctx: Ctx, x: number, y: number, w: number, p: ItemProps
   cv.fill(x, y, w, 1, 0x20, tk.text, fill)
   if (p.selected) cv.put(x, y, "▌", p.selected === "focused" ? tk.accent : tk.accentDim, fill)
   let cx = x + 2
-  if (p.icon) cx = cv.put(cx, y, p.icon + " ", s === "disabled" ? tk.disabled : tk.accent, fill)
+  if (p.iconName) {
+    // §17 safe area: a 2×1 icon slot (an image where shown, the glyph centered in it), then a blank.
+    pixelIcon(ctx, cx, y, { name: p.iconName, size: "sm", fg: s === "disabled" ? tk.disabled : tk.accent, bg: fill })
+    cx += 3
+  } else if (p.icon) cx = cv.put(cx, y, p.icon + " ", s === "disabled" ? tk.disabled : tk.accent, fill)
   const metaW = p.meta ? Math.min(width(p.meta), Math.floor(w / 3)) : 0
   cv.put(cx, y, ellipsize(p.text, x + w - cx - (metaW ? metaW + 2 : 0)), s === "disabled" ? tk.disabled : tk.text, fill, p.selected === "focused" || s === "active" ? BOLD : 0)
   if (p.meta) cv.put(x + w - metaW, y, ellipsize(p.meta, metaW), s === "disabled" ? tk.disabled : tk.text2, fill)

@@ -164,8 +164,8 @@ function laptop(v: VM): void {
   const right = area.x + area.w
   let x = area.x
   if (v.panel("sidebar")) {
-    rail(v, { x, y: top, w: 8, h: area.h })
-    x += 8
+    rail(v, { x, y: top, w: 10, h: area.h })
+    x += 10
   }
   const queueOn = v.panel("queue")
   // The reference: Now Playing about 55 % of what's right of the rail, the queue the rest.

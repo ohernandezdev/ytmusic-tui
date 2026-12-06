@@ -42,6 +42,7 @@ import {
   spectrum,
   statusBar,
   type IconName,
+  ICON_NAMES,
   pixelIcon,
   type State as CState,
   tallTabs,
@@ -503,7 +504,9 @@ export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: b
         onArtist: v.on.artist(tr),
       })
     } else if (row.kind === "mood") {
-      listItem(v.ctx, r.x, y, w, { text: row.title, meta: row.meta, icon: icon(v.ctx, "explore"), selected: sel, on: v.on.row(id, i), state: v.s.remote.mood === row.id ? "active" : "normal" })
+      // The mood's own icon (as in the sidebar), else the generic one.
+      const moodIcon = `mood.${row.id}` as IconName
+      listItem(v.ctx, r.x, y, w, { text: row.title, meta: row.meta, iconName: (ICON_NAMES as string[]).includes(moodIcon) ? moodIcon : "explore", selected: sel, on: v.on.row(id, i), state: v.s.remote.mood === row.id ? "active" : "normal" })
     } else {
       trackRow(v.ctx, r.x, y, w, {
         index,
@@ -728,7 +731,7 @@ export function mobileCard(v: VM, inner: Rect): void {
   cover(v.ctx, { x: cx, y, w: cw, h: ch }, { image: tr && !v.fault && tr.thumb ? v.cover(tr.thumb, ir.w, ir.h) : null, sharp: tr && !v.fault && tr.thumb ? v.sharp(tr.thumb, ir.w, ir.h) : null, state: tr && !v.fault ? "normal" : "disabled" })
   // ‹ › beside the cover, vertically centered on it: previous / next track (E21: the ref's size).
   const my = y + Math.floor((ch - 2) / 2)
-  pixelIcon(v.ctx, cx - 4, my, { name: "chevronLeft", size: "lg", fg: v.ctx.tk.accent, bg: v.ctx.tk.panel, on: v.on.act("prev") })
+  pixelIcon(v.ctx, cx - 5, my, { name: "chevronLeft", size: "lg", fg: v.ctx.tk.accent, bg: v.ctx.tk.panel, on: v.on.act("prev") })
   pixelIcon(v.ctx, cx + cw + 1, my, { name: "chevronRight", size: "lg", fg: v.ctx.tk.accent, bg: v.ctx.tk.panel, on: v.on.act("next") })
   y += ch + 1
   if (v.fault) {

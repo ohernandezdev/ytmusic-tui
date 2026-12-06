@@ -21,6 +21,7 @@ export interface PixelProps {
 export function pixelIcon(ctx: Ctx, x: number, y: number, p: PixelProps): number {
   const [w, h] = ICON_CELLS[p.size]
   ctx.cv.fill(x, y, w, h, 0x20, p.fg, p.bg)
+  if (ctx.cv.inClip({ x, y, w, h })) ctx.cv.iconSlots.push({ x, y, w, h })
   const image = ctx.cv.inClip({ x, y, w, h }) ? (ctx.iconImage?.(p.name, w, h, p.fg, p.bg) ?? null) : null
   if (image) ctx.cv.images.push({ x, y, w, h, image })
   else {

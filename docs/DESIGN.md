@@ -684,6 +684,8 @@ Nothing else animates. Idle (paused, nothing visible animating) redraws 0 frames
 
 ## 17. Large pixel icons (v1.3, 2026-12-06, owner: "the icons are too small, none is big")
 
+**Icon safe area (owner, 2026-12-06: "all icons must always be respected and have a safe area").** Every icon owns a fixed slot: its drawn size plus at least 1 blank cell left and right. Nothing else (text, frames, hover fills' glyphs, other icons, toasts) draws in the slot or its safe cells, and the icon is never clipped, shrunk or overlapped. Labels start after the safe cell; when space is short the label is truncated, never the icon. Images (kitty, sixel) are sized from the terminal's real cell px to fit the slot; glyph fallbacks are centered in the same slot. Every redraw (hover, focus, toast, resize) draws the icon intact. Checked on the canvas by `test/icon-safe-area.test.ts` (every size class, ES/EN, the main views, after hovering every interactive element) and in real terminals by `npm run check:xtermjs`. Explore's mood rows use each mood's own icon, as the sidebar does.
+
 Single-cell glyphs stay for dense places only: list rows, keycaps, Micro/Nano, inline text. Everywhere an icon is the main affordance, draw it as a pixel icon: a bitmap rendered with the cell image engine (§9.2: sextants 2×3 px per cell by default, half blocks as the fallback). It's drawn in the component's icon color on its fill, with no dithering (two colors only).
 
 | Where | Icon size (cells) | Bitmap (px, sextant) | Container |

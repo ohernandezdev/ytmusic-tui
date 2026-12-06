@@ -91,6 +91,11 @@ export class Canvas {
     }
   }
 
+  /**
+   * Every icon's slot this frame (image or glyph): the icon safe-area rule (DESIGN.md §17) is
+   * checked against them: nothing else draws in a slot or the cell on each side of it.
+   */
+  iconSlots: { x: number; y: number; w: number; h: number }[] = []
   /** Sharp images (kitty graphics), placed after the cells in flush. */
   images: { x: number; y: number; w: number; h: number; image: Image }[] = []
 
@@ -121,13 +126,16 @@ export class Canvas {
 
   /** An overlay covers `r`: the images drawn under it so far go (they'd show on top of it). */
   coverImages(r: { x: number; y: number; w: number; h: number }): void {
-    this.images = this.images.filter((im) => im.x + im.w <= r.x || im.x >= r.x + r.w || im.y + im.h <= r.y || im.y >= r.y + r.h)
+    const outside = (im: { x: number; y: number; w: number; h: number }) => im.x + im.w <= r.x || im.x >= r.x + r.w || im.y + im.h <= r.y || im.y >= r.y + r.h
+    this.images = this.images.filter(outside)
+    this.iconSlots = this.iconSlots.filter(outside)
   }
 
   begin(cols: number, rows: number): void {
     this.resize(cols, rows)
     this.clusters.clear()
     this.images = []
+    this.iconSlots = []
     this.hits = []
     this.regions = []
     this.noClip()
