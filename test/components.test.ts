@@ -123,19 +123,20 @@ const CHECKS: Record<string, Check> = {
   },
   // The image-sized variants (glyph forms here; the image itself in a terminal with images).
   "iconButton.big": (p, s) => {
-    // Without images: the tall frame: quarter-block sides, eighth-block edges, 6×3.
-    assert.equal(p.at(0, 1).ch, "🮇")
-    assert.equal(p.at(5, 1).ch, "▎")
-    assert.equal(p.at(2, 0).ch, "▁")
-    assert.equal(p.at(2, 2).ch, "▔")
+    // Without images: the tall frame, 6×3, the fill on every row, the glyph on the middle one.
+    assert.equal(p.at(0, 0).ch, "🮇")
+    assert.equal(p.at(6, 2).ch, "▎")
+    assert.equal(p.at(2, 0).ch, "▔")
+    assert.equal(p.at(2, 2).ch, "▁")
+    assert.ok(p.row(1).includes("＋"), p.row(1))
     color(p.at(0, 1).fg, { normal: tk.control, hover: tk.accent, active: tk.accent, disabled: tk.disabled }[s], "outline")
+    if (s !== "disabled") color(p.at(2, 0).bg, s === "normal" ? tk.raise : s === "hover" ? tk.activeFill : mix(tk.activeFill, tk.accent, 0.16), "the fill reaches the top line")
   },
   "primaryButton.big": (p, s) => {
-    // The tall frame around two filled rows: the 2-row icon exactly in the middle, no gap.
-    assert.equal(p.at(3, 0).ch, "▁")
-    assert.equal(p.at(0, 1).ch, "🮇")
-    assert.equal(p.at(3, 3).ch, "▔")
-    if (s !== "disabled") color(p.at(1, 1).bg, s === "active" ? mix(tk.activeFill, tk.accent, 0.16) : tk.activeFill, "the fill reaches the frame")
+    // Two solid █ bars on a uniform tint, no ▐▌ seams.
+    assert.ok(p.row(1).includes("█  █") && p.row(2).includes("█  █"), p.row(1))
+    assert.ok(!/[▐▌]/.test(p.row(1) + p.row(2)), "no half blocks")
+    if (s !== "disabled") color(p.at(1, 1).bg, s === "active" ? mix(tk.activeFill, tk.accent, 0.16) : tk.activeFill, "uniform fill")
   },
   "bareIcon.big": (p) => assert.ok(p.row(0).trim() || p.row(1).trim(), "drawn"),
   "toggle.big": (p) => assert.ok(p.row(0).trim() || p.row(1).trim(), "drawn"),
@@ -457,8 +458,9 @@ const CHECKS: Record<string, Check> = {
     for (let y = 0; y < 10; y++) for (let x = 0; x < 40; x++) if (/[\u2800-\u28ff]/.test(p.at(x, y).ch)) braille++
     assert.ok(braille > 40, `${braille} braille cells`)
     assert.ok(!p.all((c) => !(/[\u2800-\u28ff]/.test(c.ch) && c.fg === tk.accent)), "accent crests")
-    // The floor reaches the bottom row, edge to edge.
-    assert.ok(/[\u2800-\u28ff]/.test(p.at(0, 9).ch) || /[\u2800-\u28ff]/.test(p.at(39, 9).ch), "the floor fills the rect")
+    // The landscape fills the rect top to bottom (no empty band over a quarter of it).
+    const inked = [...Array(10).keys()].filter((y) => /[\u2801-\u28ff]/.test(p.row(y)))
+    assert.ok(inked.length >= 8, `rows with ink: ${inked.join(",")}`)
   },
   "viz.mirror": (p) => {
     // Symmetric bars about the middle row, in the accent ramp.

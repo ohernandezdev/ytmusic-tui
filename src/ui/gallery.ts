@@ -35,13 +35,14 @@ export function drawGallery(cv: Canvas, tk: Tokens, icons: IconSet, cols: number
     y += 1
     const colW = Math.max(e.w, 14) + 2
     const across = colW * 4 <= inner.w
-    // The entry's four states, named for the screenshot sheets (YTM_MARKS).
-    if (across) STATES.forEach((s, i) => cv.marks.set(`${e.id}:${s}`, { x: inner.x + i * colW, y: y + 1, w: e.w, h: e.h }))
+
     STATES.forEach((s, i) => {
       const x = across ? inner.x + i * colW : inner.x
       const sy = across ? y : y + i * (e.h + 1)
       label(ctx, x, sy, { level: "meta", text: t(STATE_LABEL[s]), w: colW - 2 })
       e.draw(ctx, x, sy + 1, s)
+      // The entry's states, named for the screenshot sheets (YTM_MARKS).
+      cv.marks.set(`${e.id}:${s}`, { x, y: sy + 1, w: e.w, h: e.h })
     })
     y += across ? e.h + 2 : 4 * (e.h + 1) + 1
   }

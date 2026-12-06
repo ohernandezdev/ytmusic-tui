@@ -55,7 +55,7 @@ function boxed(ctx: Ctx, x: number, y: number, w: number, p: ButtonProps, primar
 
 /** The cells an icon button takes: 6×2 as an image (about 1.5:1 in pixels), 7×3 as glyphs. */
 export function iconButtonSize(ctx: Ctx): [number, number] {
-  return ctx.pixImage && ctx.iconMask ? [6, 2] : ctx.controls === "chip" ? [6, 1] : [6, 3]
+  return ctx.pixImage && ctx.iconMask ? [6, 2] : ctx.controls === "chip" ? [7, 1] : [7, 3]
 }
 
 /** Bold, full-ink glyphs for the controls where there are no images. */
@@ -100,28 +100,31 @@ function boxedPixel(ctx: Ctx, x: number, y: number, w: number, h: number, p: But
     hit(ctx, { x, y, w, h }, state === "disabled" ? undefined : p.on)
     return
   }
-  // Tall frame (the owner's pick without images): lines on the cells' outer edges, all four of one
-  // weight (▁ / ▔ eighths over and under, quarter blocks at the sides), the fill reaching
-  // them on every side; the icon centered.
-  const rows = primary ? h - 2 : 1
-  const top = primary ? y + 1 : y + Math.floor(h / 2)
+  // Tall frame (the owner's pick without images): the fill across every row of the button, the
+  // line on its outer edges: quarter-block sides (a quarter of a cell's width ≈ an eighth of its
+  // height) and eighth-block top and bottom, all of one weight; the glyph on the middle row
+  // (exactly centered: buttons are 3 rows), the primary's two solid bars on its 2 middle rows.
   ctx.cv.fill(x, y, w, h, 0x20, s.fg, bg)
-  for (let i = x + 1; i < x + w - 1; i++) {
-    // A cell is about 1:2: an eighth of its height ≈ a quarter of its width (equal weights).
-    ctx.cv.cell(i, top - 1, 0x2581, s.line, bg)
-    ctx.cv.cell(i, top + rows, 0x2594, s.line, bg)
-  }
-  for (let j = top; j < top + rows; j++) {
+  for (let j = y; j < y + h; j++) {
     ctx.cv.cell(x, j, 0x1fb87, s.line, bg)
     ctx.cv.fill(x + 1, j, w - 2, 1, 0x20, s.fg, s.fill)
     ctx.cv.cell(x + w - 1, j, 0x258e, s.line, bg)
   }
-  if (!primary) {
-    if (!p.blank) ctx.cv.put(x + 1 + Math.floor((w - 2 - width(glyph)) / 2), top, glyph, s.fg, s.fill, BOLD)
-    hit(ctx, { x, y, w, h }, state === "disabled" ? undefined : p.on)
-    return
+  for (let i = x + 1; i < x + w - 1; i++) {
+    ctx.cv.cell(i, y, 0x2594, s.line, s.fill)
+    ctx.cv.cell(i, y + h - 1, 0x2581, s.line, s.fill)
   }
-  if (!p.blank) pixelIcon(ctx, x + Math.floor((w - 4) / 2), top + Math.floor((rows - 2) / 2), { name: p.big!, size: "lg", fg: s.fg, bg: s.fill })
+  if (!p.blank) {
+    if (primary && (p.big === "pause" || p.big === "play")) {
+      const mid = y + Math.floor((h - 2) / 2)
+      for (let r = 0; r < 2; r++) {
+        // Full blocks join with no seam in every terminal that draws them itself.
+        if (p.big === "pause") ctx.cv.put(x + Math.floor((w - 4) / 2), mid + r, "█  █", s.fg, s.fill)
+        else ctx.cv.put(x + Math.floor((w - 4) / 2), mid + r, r ? "\u{1FB5E}\u{1FB5C}\u{1FB58}" : "\u{1FB4D}\u{1FB51}\u{1FB3D}", s.fg, s.fill)
+      }
+    } else if (primary) pixelIcon(ctx, x + Math.floor((w - 4) / 2), y + Math.floor((h - 2) / 2), { name: p.big!, size: "lg", fg: s.fg, bg: s.fill })
+    else ctx.cv.put(x + 1 + Math.floor((w - 2 - width(glyph)) / 2), y + Math.floor(h / 2), glyph, s.fg, s.fill, BOLD)
+  }
   hit(ctx, { x, y, w, h }, state === "disabled" ? undefined : p.on)
 }
 

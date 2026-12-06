@@ -87,7 +87,7 @@ test("A4 + C1: mpv missing is a fault in the status, the Now Playing frame and t
       .join(" ")
     // This system's install command (apt here, brew on macOS…).
     assert.ok(column.includes(`Install it with \`${hint}\`, then press R`), column)
-    assert.match(text, /(▐R▌|▕R▏) Retry/, "the fix in the hint bar (chip or outlined cap)")
+    assert.match(text, /(▐R▌|▕ ?R ?▏) Retry/, "the fix in the hint bar (chip or outlined cap)")
   } finally {
     ytm.dispose()
     process.env.YTM_RUNTIME_DIR = saved.runtime

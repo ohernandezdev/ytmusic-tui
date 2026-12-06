@@ -64,7 +64,9 @@ export function statusBar(ctx: Ctx, x: number, y: number, w: number, p: StatusPr
     if (p.loading || p.kbps === null) parts.push({ s: p.kbpsLoading, fg: tk.text3 })
     // E1: an 8-step signal stair (braille) and the rate in accent, the wifi icon in accent, the date in text.
     else parts.push({ s: "⢀⣠⣴⣾", fg: tk.accent }, { s: ` ${p.kbpsText}`, fg: tk.accent })
-    parts.push({ s: gap, fg: tk.text2 }, { ...pix("network", p.icons.network), fg: tk.accent }, { s: gap, fg: tk.text2 })
+    // The network icon only as an image: as a glyph (⇅) it read as noise (QA, Ptyxis).
+    if (p.bigIcons) parts.push({ s: gap, fg: tk.text2 }, { ...pix("network", p.icons.network), fg: tk.accent }, { s: gap, fg: tk.text2 })
+    else parts.push({ s: gap, fg: tk.text2 })
     parts.push({ s: p.variant === "desktop" ? p.date : p.time, fg: tk.text })
   } else parts.push({ ...pix("clock", p.icons.clock), fg: tk.text2 }, { s: ` ${p.time}`, fg: tk.text2 })
   if (p.settings) parts.push({ s: "  ", fg: tk.text2 }, { ...pix("settings", "⚙"), fg: tk.accent })

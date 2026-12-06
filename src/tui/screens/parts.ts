@@ -2,6 +2,7 @@
  * The pieces every layout composes (DESIGN.md §8): the status bar, the sidebar and rail, the Now
  * Playing card, the visualizer frame, the content panel and its lists, the hint bar. Components only.
  */
+import { wrap } from "tui"
 import { capOf, joinCaps, keyOf } from "../../actions/keys.ts"
 import { clock, hasString, type StringId, t } from "../../i18n/index.ts"
 import { translateReason } from "../../i18n/reasons.ts"
@@ -15,6 +16,7 @@ import {
   connectionDot,
   cover,
   djRow,
+  ellipsize,
   emptyState,
   faultBlock,
   frame,
@@ -203,19 +205,25 @@ export const localReason = (reason: string) => translateReason(reason)
 /** A mood's name in the UI's language. */
 export const moodName = (m: string) => (hasString(`mood.${m}`) ? t(`mood.${m}` as StringId) : m)
 
-function titleBlock(v: VM, x: number, y: number, w: number, opts: { album: boolean; center?: boolean; room: number; spaced?: boolean }): number {
+function titleBlock(v: VM, x: number, y: number, w: number, opts: { album: boolean; center?: boolean; room: number; spaced?: boolean; measure?: boolean }): number {
+  // `measure`: only count the rows (layouts place the block with it).
+  const draw = !opts.measure
   const tr = v.s.remote.track!
   const align = opts.center ? "center" : "left"
   // E6: with room, a blank row between the lines (the reference's rhythm).
   const step = opts.spaced ? 2 : 1
-  label(v.ctx, x, y, { level: "h1", text: tr.title, w, align })
+  // QA: the title wraps to a second line before it's cut (the reference's title is whole).
+  const lines = width(tr.title) > w && opts.room >= (opts.album ? 6 : 4) ? wrap(tr.title, w).slice(0, 2) : [tr.title]
+  if (lines.length === 2 && wrap(tr.title, w).length > 2) lines[1] = ellipsize(wrap(tr.title, w).slice(1).join(" "), w)
+  if (draw) lines.forEach((l, i) => label(v.ctx, x, y + i, { level: "h1", text: l, w, align }))
+  const ty = y + lines.length - 1
   // E6: the title bold in text, the artist in text, the album a step down in text-2.
-  label(v.ctx, x, y + step, { level: "body", text: tr.artists, w, align, on: v.on.artist(tr) })
-  let rows = 1 + step
+  if (draw) label(v.ctx, x, ty + step, { level: "body", text: tr.artists, w, align, on: v.on.artist(tr) })
+  let rows = lines.length + step
   const sameAsTitle = tr.album && tr.album.replace(/\s*\(feat\..*?\)/i, "").toLowerCase() === tr.title.replace(/\s*\(feat\..*?\)/i, "").toLowerCase()
   if (opts.album && tr.album && !sameAsTitle) {
     if (opts.spaced) rows++
-    label(v.ctx, x, y + rows, { level: "meta", text: t("np.album", { album: tr.album }), w, align, on: v.on.album(tr) })
+    if (draw) label(v.ctx, x, y + rows, { level: "meta", text: t("np.album", { album: tr.album }), w, align, on: v.on.album(tr) })
     rows++
   }
   if (tr.by === "agent" && v.s.remote.dj) {
@@ -223,11 +231,11 @@ function titleBlock(v: VM, x: number, y: number, w: number, opts: { album: boole
     const reason = localReason(tr.reason ?? "")
     const one = `${t("dj.pickTag")} · ${reason}`
     if (!reason || width(one) <= w || rows + 2 > opts.room) {
-      agentTag(v.ctx, x, y + rows, w, { text: t("dj.pickTag"), reason, state: "active" })
+      if (draw) agentTag(v.ctx, x, y + rows, w, { text: t("dj.pickTag"), reason, state: "active" })
       rows++
     } else {
-      agentTag(v.ctx, x, y + rows, w, { text: t("dj.pickTag"), state: "active" })
-      label(v.ctx, x + 2, y + rows + 1, { level: "meta", text: reason, w: w - 2 })
+      if (draw) agentTag(v.ctx, x, y + rows, w, { text: t("dj.pickTag"), state: "active" })
+      if (draw) label(v.ctx, x + 2, y + rows + 1, { level: "meta", text: reason, w: w - 2 })
       rows += 2
     }
   }
@@ -307,20 +315,27 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
   cover(v.ctx, { x: cx, y, w: cw, h: ch }, { image: showTrack && tr!.thumb ? v.cover(tr!.thumb, ir.w, ir.h) : null, sharp: showTrack && tr!.thumb ? v.sharp(tr!.thumb, ir.w, ir.h) : null, state: showTrack ? "normal" : "disabled" })
   mark(v.ctx, "E5", { x: cx, y, w: cw, h: ch })
   const tx = cx + cw + 3
-  const tw = Math.max(0, inner.x + inner.w - tx)
+  // QA: the text column runs to a cell from the frame (the title truncates late).
+  const tw = Math.max(0, inner.x + inner.w + 2 - tx)
   mark(v.ctx, "E6", { x: tx, y, w: tw, h: Math.max(1, ch - 4) })
   if (showTrack) {
     const boxed = size.buttons === "boxed"
     // §17: 7×4 action buttons with 3×2 pixel icons when the cover is tall enough for them.
     // The spec'd buttons (6×2 images or 7×3 glyph forms), gaps of about 27 % of their width.
     const [bw0, bh0] = iconButtonSize(v.ctx)
-    const step = bw0 + Math.max(1, Math.round(bw0 * 0.27))
+    // Gaps of about 27 % of the width with images; a cell with glyphs (the text column is narrow).
+    const step = bw0 + (v.ctx.pixImage ? Math.max(1, Math.round(bw0 * 0.27)) : 1)
     const bigButtons = boxed && !!size.big && ch >= 6 && tw >= step * 2 + bw0
     const bh = bigButtons ? bh0 : 3
     // E6 / E7: the text top-aligned with the cover, the buttons bottom-aligned with it.
     const spaced = ch - (boxed ? bh : 1) >= 6
-    const rows = titleBlock(v, tx, y, tw, { album: size.album, room: ch - (boxed ? bh + 1 : 2), spaced })
-    const by = Math.max(y + rows, y + ch - (boxed ? bh : 1))
+    const tOpts = { album: size.album, room: ch - (boxed ? bh + 1 : 2), spaced }
+    const need = titleBlock(v, tx, y, tw, { ...tOpts, measure: true })
+    const by = Math.max(y + need, y + ch - (boxed ? bh : 1))
+    // QA (250×80): no hole of more than 2 rows between the text and the buttons: the block moves down.
+    const gap = by - (y + need)
+    const ty = gap > 2 ? y + gap - 1 : y
+    titleBlock(v, tx, ty, tw, tOpts)
     // M14: + adds to a playlist (a quick menu of yours; the queue when signed out), never re-queues.
     mark(v.ctx, "E7", { x: tx, y: by, w: Math.min(tw, 28), h: bh })
     if (bigButtons) {
@@ -725,8 +740,8 @@ export function hints(v: VM): Hint[] {
     out.push(
       // E17: the reference's eight groups (Shift+← → seek stays in `?`).
       { key: t("key.space"), desc: t("key.playPause") },
-      { key: "← →", desc: t("key.prevNext") },
-      { key: "↑ ↓", desc: t("key.navigate") },
+      { key: "←→", desc: t("key.prevNext") },
+      { key: "↑↓", desc: t("key.navigate") },
       { key: t("key.enter"), desc: t("key.select") },
       { key: capOf("L"), desc: t("key.like") },
       { key: "P", desc: t("key.playlist") },
@@ -769,7 +784,8 @@ export function tabletCard(v: VM, r: Rect): void {
   if (showTrack) {
     titleBlock(v, tx, y, textW, { album: true, room: ch - 4, spaced: ch >= 11 })
     const [bw0, bh0] = iconButtonSize(v.ctx)
-    const step = bw0 + Math.max(1, Math.round(bw0 * 0.27))
+    // Gaps of about 27 % of the width with images; a cell with glyphs (the text column is narrow).
+    const step = bw0 + (v.ctx.pixImage ? Math.max(1, Math.round(bw0 * 0.27)) : 1)
     const by = y + ch - bh0
     iconButton(v.ctx, tx, by, { icon: "", big: rem.liked ? "heartFull" : "heart", toggled: rem.liked, on: v.on.act("like", { videoId: tr!.id, track: tr }) })
     iconButton(v.ctx, tx + step, by, { icon: "", big: "add", on: v.on.act("playlist.menu") })

@@ -3,6 +3,7 @@
  * overdrawn with a quadrant in `panel`) and, from 12 cols, a 1-cell `text-2` rounded outline.
  * Without art (or disabled): an empty rounded outline in `disabled` (§11.4, §11.5).
  */
+import { mix } from "../tokens.ts"
 import type { Image } from "tui"
 import type { CellImage } from "../image.ts"
 import { box, type Ctx, hit, type OnHit, type Rect, type State } from "./core.ts"
@@ -29,7 +30,8 @@ export function cover(ctx: Ctx, r: Rect, p: CoverProps): void {
     const inner = coverImageRect(r)
     cv.fill(inner.x, inner.y, inner.w, inner.h, 0x20, tk.text, tk.panel)
     cv.images.push({ x: inner.x, y: inner.y, w: inner.w, h: inner.h, image: p.sharp })
-    if (r.w >= 12 && r.h >= 3) box(ctx, r, state === "hover" || state === "active" ? tk.accent : tk.text2, tk.panel)
+    // QA: a lighter, round outline (thin arcs join cleanly at the corners).
+    if (r.w >= 12 && r.h >= 3) box({ ...ctx, frames: ctx.frames === "pixel" ? "pixel" : "light" }, r, state === "hover" || state === "active" ? tk.accent : mix(tk.text, tk.panel, 0.3), tk.panel)
     hit(ctx, r, p.on)
     return
   }

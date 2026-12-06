@@ -155,9 +155,13 @@ test("artist and album pages: a click on the artist's name, Enter on an album, E
   ytm.run("view", { name: "home" })
   await tick(200)
   const tr = ytm.state.remote.track!
-  const name = app.find(tr.artists.split(",")[0]!.trim())
-  assert.ok(name)
-  app.click(name.x, name.y)
+  // The artist's name in Now Playing's text column (E6), not the same name in a queue row.
+  const col = ytm.debug.canvas.marks.get("E6")!
+  const artist = tr.artists.split(",")[0]!.trim()
+  const lines = app.screen()
+  const y = lines.findIndex((l, i) => i >= col.y && i < col.y + col.h && [...l].slice(col.x, col.x + col.w).join("").includes(artist))
+  assert.ok(y >= 0, "the artist in Now Playing")
+  app.click(col.x + [...lines[y]!].slice(col.x).join("").indexOf(artist), y)
   await waitFor(() => ytm.state.page?.kind === "artist" && !ytm.state.page.loading, 20_000, "the artist page")
   assert.ok(ytm.state.page!.tracks.length > 3)
   await tick()

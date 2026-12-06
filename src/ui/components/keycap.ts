@@ -84,7 +84,7 @@ export function hintBar(ctx: Ctx, x: number, y: number, w: number, hints: Hint[]
  * E17 outlined keycap: `▕Espacio▏` on the text row, its top (▁) on the row above and its bottom
  * (▔) on the row below, so the outline hugs the key like the reference's rounded caps; all three
  * rows inside the panel's frame. Outline accent-dim (accent on hover/active), key in accent.
- * Its width: the key + 2.
+ * Its width: the key + 4.
  */
 export function outlinedKeycap(ctx: Ctx, x: number, y: number, p: KeycapProps): number {
   const { cv, tk } = ctx
@@ -93,7 +93,8 @@ export function outlinedKeycap(ctx: Ctx, x: number, y: number, p: KeycapProps): 
   const line = s === "disabled" ? tk.disabled : s === "hover" || s === "active" ? tk.accent : tk.accentDim
   const fg = s === "disabled" ? tk.disabled : tk.accent
   let cx = cv.put(x, y, "▕", line, bg)
-  cx = cv.put(cx, y, p.key, fg, bg, s === "hover" || s === "active" ? BOLD : 0)
+  // At least a cell of room on each side of the key (single characters read as caps too).
+  cx = cv.put(cx, y, ` ${p.key} `, fg, bg, s === "hover" || s === "active" ? BOLD : 0)
   cx = cv.put(cx, y, "▏", line, bg)
   for (let i = x + 1; i < cx - 1; i++) {
     cv.cell(i, y - 1, 0x2581, line, bg)
@@ -118,16 +119,16 @@ export function hintPanel(ctx: Ctx, r: { x: number; y: number; w: number; h: num
     return
   }
   const y = r.y + Math.floor(r.h / 2)
-  const inner = { x: r.x + 2, w: r.w - 4 }
-  const size = (h: Hint) => width(h.key) + 2 + 1 + width(h.desc)
+  const inner = { x: r.x + 2, w: r.w - 3 }
+  const size = (h: Hint) => width(h.key) + 4 + 1 + width(h.desc)
   const shown = hints.slice()
-  const total = () => shown.reduce((s, h) => s + size(h), 0) + Math.max(0, shown.length - 1) * 3
+  const total = () => shown.reduce((s, h) => s + size(h), 0) + Math.max(0, shown.length - 1) * 2
   while (shown.length && total() > inner.w) {
     const drop = shown.findIndex((h, i) => !h.fault && i < shown.length - keep)
     shown.splice(drop < 0 ? 0 : drop, 1)
   }
   const used = shown.reduce((s2, h) => s2 + size(h), 0)
-  const gap = shown.length > 1 ? Math.max(3, Math.floor((inner.w - used) / (shown.length - 1))) : 0
+  const gap = shown.length > 1 ? Math.max(2, Math.floor((inner.w - used) / (shown.length - 1))) : 0
   let cx = inner.x
   for (const h of shown) {
     if (cx + size(h) > inner.x + inner.w) break
