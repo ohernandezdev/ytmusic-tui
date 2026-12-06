@@ -14,7 +14,7 @@ import { ByteLru } from "../../art.ts"
 import { findExecutable } from "../../doctor.ts"
 import { FILLED, LUCIDE } from "./lucide.ts"
 
-const PARALLEL = 3
+const PARALLEL = 6
 
 function cacheDir(): string {
   return join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "ytm", "icons")
@@ -37,7 +37,7 @@ export function iconSvg(name: string, w: number, h: number, color: number, bg: n
 }
 
 export class IconImages {
-  private images = new ByteLru<Image>(4 << 20)
+  private images: ByteLru<Image>
   private pending = new Set<string>()
   private failed = new Set<string>()
   private queue: (() => Promise<void>)[] = []
@@ -46,9 +46,14 @@ export class IconImages {
   private onReady: () => void
   private makeImage: (pixels: Uint8Array, width: number, height: number) => Image
 
-  constructor(onReady: () => void, makeImage: (pixels: Uint8Array, width: number, height: number) => Image) {
+  /**
+   * `capBytes` must hold every icon on screen at once: an evicted visible icon would be rendered
+   * again as a new image (a new id) and sent again, frame after frame.
+   */
+  constructor(onReady: () => void, makeImage: (pixels: Uint8Array, width: number, height: number) => Image, capBytes = 8 << 20) {
     this.onReady = onReady
     this.makeImage = makeImage
+    this.images = new ByteLru<Image>(capBytes)
   }
 
   /** The icon for `cols`×`rows` cells of `cell` px, in `color`; null while it renders (or when it can't). */

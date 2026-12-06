@@ -113,6 +113,12 @@ export class Canvas {
     return false
   }
 
+  /** Whether `r` lies wholly inside the clip (an image half outside would draw over what's there). */
+  inClip(r: { x: number; y: number; w: number; h: number }): boolean {
+    const c = this.clip
+    return r.x >= c[0]! && r.y >= c[1]! && r.x + r.w <= c[2]! && r.y + r.h <= c[3]!
+  }
+
   /** An overlay covers `r`: the images drawn under it so far go (they'd show on top of it). */
   coverImages(r: { x: number; y: number; w: number; h: number }): void {
     this.images = this.images.filter((im) => im.x + im.w <= r.x || im.x >= r.x + r.w || im.y + im.h <= r.y || im.y >= r.y + r.h)

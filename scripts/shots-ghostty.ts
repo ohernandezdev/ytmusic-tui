@@ -83,7 +83,7 @@ try {
       rows: s.rows,
       env,
       out: join(out, `${s.name}.png`),
-      waitMs: s.name.startsWith("gallery") ? 30_000 : 8000,
+      waitMs: s.name.startsWith("gallery") ? 60_000 : 8000,
       before: s.before ? async () => void s.before!.forEach((a) => ytm(...a)) : undefined,
     })
     console.log("captured", s.name)

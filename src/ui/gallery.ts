@@ -119,7 +119,8 @@ export async function runGallery(args: string[], theme: { bg: number; accent: nu
   let top = 0
   let height = 0
   let redraw = () => undefined as void
-  const images = new IconImages(() => redraw(), createImage as (p: Uint8Array, w: number, h: number) => Image)
+  // Every icon at three sizes in four states is on screen at once: room for all of them.
+  const images = new IconImages(() => redraw(), createImage as (p: Uint8Array, w: number, h: number) => Image, 48 << 20)
   const iconImage: Ctx["iconImage"] = kittyAvailable().ok ? (name, c, r, color, bg) => images.get(name, c, r, color, bg, { w: 10, h: 20 }) : undefined
   let themeAt = THEMES.findIndex((x) => x.bg.hex === theme.bg && x.accent.hex === theme.accent)
   const app = runApp({
