@@ -83,3 +83,29 @@ test("i18n: es and en have the same ids, no empty strings", () => {
   assert.deepEqual(Object.keys(es).sort(), Object.keys(en).sort())
   for (const [k, v] of Object.entries(es)) assert.ok(v.length > 0, k)
 })
+
+test("color depth: 256 and 16 colors keep every role apart and every §3.2 contrast rule", async () => {
+  const { quantize, BASIC_16 } = await import("../src/ui/tokens.ts")
+  const cube = [0, 95, 135, 175, 215, 255]
+  const in256 = (c: number) => {
+    const [r, g, b] = [(c >> 16) & 255, (c >> 8) & 255, c & 255]
+    return (cube.includes(r) && cube.includes(g) && cube.includes(b)) || (r === g && g === b && (r - 8) % 10 === 0 && r <= 238)
+  }
+  const pairs: [string, string][] = [["panel", "raise"], ["bg", "activeFill"], ["accent", "accentDim"], ["accentDim", "frame"], ["bg", "frame"], ["text", "text2"], ["text2", "text3"], ["bg", "rule"], ["bg", "progressTrack"], ["accent", "progressTrack"]]
+  const accents = [...ACCENT_PRESETS.map((a) => a.hex), 0xff3355, 0x3355ff, 0xffcc00, 0x9a9a9a]
+  for (const b of BG_PRESETS) {
+    for (const a of accents) {
+      const tk = derive(b.hex, a)
+      const q = quantize(tk, "256")
+      const where = `${b.id} × ${hex(a)} (256)`
+      for (const [name, c] of Object.entries(q)) assert.ok(in256(c as number), `${where}: ${name} ${hex(c as number)} is a 256-color value`)
+      for (const r of ratios(q)) assert.ok(r.ok, `${where}: ${r.token} on ${r.on} ${r.ratio.toFixed(2)}:1 < ${r.min}`)
+      for (const [x, y] of pairs) if ((tk as any)[x] !== (tk as any)[y]) assert.notEqual((q as any)[x], (q as any)[y], `${where}: ${x} and ${y} merged`)
+      const s = quantize(tk, "16")
+      const w16 = `${b.id} × ${hex(a)} (16)`
+      for (const [name, c] of Object.entries(s)) assert.ok(BASIC_16.includes(c as number), `${w16}: ${name} is a basic color`)
+      for (const r of ratios(s)) assert.ok(r.ok, `${w16}: ${r.token} on ${r.on} ${r.ratio.toFixed(2)}:1 < ${r.min}`)
+      for (const [x, y] of [["accent", "accentDim"], ["text", "text2"], ["text2", "text3"], ["accent", "warn"], ["accent", "error"], ["warn", "error"]] as const) assert.notEqual(s[x], s[y], `${w16}: ${x} and ${y} merged`)
+    }
+  }
+})

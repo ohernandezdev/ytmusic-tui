@@ -25,8 +25,10 @@ export interface GhosttyShot {
   fontSize?: number
   /** An X display number nobody uses. */
   display?: number
-  /** The terminal: Ghostty (kitty graphics), or xterm as a VT340 (sixel). */
-  terminal?: "ghostty" | "xterm"
+  /** The terminal: Ghostty (kitty graphics), xterm as a VT340 (sixel), or Ptyxis (VTE). */
+  terminal?: "ghostty" | "xterm" | "ptyxis"
+  /** xterm's TERM (`-tn`): xterm (16 colors), xterm-256color. */
+  termName?: string
 }
 
 /** One capture: Xvfb + Ghostty at `cols`×`rows` cells, cropped to the window. */
@@ -44,10 +46,29 @@ export async function ghosttyShot(o: GhosttyShot): Promise<void> {
     const xvfb = spawn("Xvfb", [`:${display}`, "-screen", "0", "2560x1600x24", "-nolisten", "tcp", "-nocursor"], { stdio: "ignore" })
     procs.push(xvfb)
     await sleep(800)
-    const xterm = ["-ti", "vt340", "-geometry", `${o.cols}x${o.rows}+0+0`, "-fa", "DejaVu Sans Mono", "-fs", String(o.fontSize ?? 11), "-bg", "#070b09", "-fg", "#e5f4e9", "-b", "0", "-xrm", "XTerm*numColorRegisters: 256", "-xrm", "XTerm*allowWindowOps: true", "-e", ...o.cmd]
-    const ghostty = spawn(o.terminal === "xterm" ? "xterm" : "ghostty", o.terminal === "xterm" ? xterm : ["--config-default-files=false", `--config-file=${join(conf, "config")}`, "-e", ...o.cmd], {
-      env: { ...process.env, ...o.env, DISPLAY: `:${display}`, WAYLAND_DISPLAY: "", XDG_CONFIG_HOME: conf, LIBGL_ALWAYS_SOFTWARE: "1", GDK_BACKEND: "x11" },
+    const xterm = ["-ti", "vt340", ...(o.termName ? ["-tn", o.termName] : []), "-geometry", `${o.cols}x${o.rows}+0+0`, "-fa", "DejaVu Sans Mono", "-fs", String(o.fontSize ?? 11), "-bg", "#070b09", "-fg", "#e5f4e9", "-b", "0", "-xrm", "XTerm*numColorRegisters: 256", "-xrm", "XTerm*allowWindowOps: true", "-e", ...o.cmd]
+    // Ptyxis: its own D-Bus session and dconf (in the temp config dir), a standalone instance,
+    // never the owner's running one; the size and look set through its GSettings first.
+    const ptyxis = [
+      "--",
+      "sh",
+      "-c",
+      [
+        `gsettings set org.gnome.Ptyxis default-columns ${o.cols}`,
+        `gsettings set org.gnome.Ptyxis default-rows ${o.rows}`,
+        "gsettings set org.gnome.Ptyxis restore-session false",
+        "gsettings set org.gnome.Ptyxis restore-window-size false",
+        "gsettings set org.gnome.Ptyxis disable-padding true",
+        'exec ptyxis --standalone -- "$@"',
+      ].join("; "),
+      "sh",
+      ...o.cmd,
+    ]
+    const [bin, args] = o.terminal === "xterm" ? ["xterm", xterm] : o.terminal === "ptyxis" ? ["dbus-run-session", ptyxis] : ["ghostty", ["--config-default-files=false", `--config-file=${join(conf, "config")}`, "-e", ...o.cmd]]
+    const ghostty = spawn(bin, args, {
+      env: { ...process.env, ...o.env, DISPLAY: `:${display}`, WAYLAND_DISPLAY: "", XDG_CONFIG_HOME: conf, LIBGL_ALWAYS_SOFTWARE: "1", GDK_BACKEND: "x11", ...(o.terminal === "ptyxis" ? { GSK_RENDERER: "cairo", DBUS_SESSION_BUS_ADDRESS: "" } : {}) },
       stdio: "ignore",
+      detached: o.terminal === "ptyxis",
     })
     procs.push(ghostty)
     await sleep(o.waitMs ?? 6000)
@@ -61,15 +82,20 @@ export async function ghosttyShot(o: GhosttyShot): Promise<void> {
     execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-i", raw, ...(crop ? ["-vf", `crop=${crop}`] : []), o.out])
   } finally {
     // Ghostty first, then Xvfb with SIGTERM (it removes its socket and lock), SIGKILL if it hangs.
-    for (const p of procs.reverse()) {
+    // A detached child (Ptyxis's D-Bus session) leads its own process group: signal the group.
+    const signal = (p: ChildProcess, sig: NodeJS.Signals) => {
       try {
-        p.kill("SIGTERM")
+        if (p.spawnargs[0] === "dbus-run-session" && p.pid) process.kill(-p.pid, sig)
+        else p.kill(sig)
       } catch {
         // Gone.
       }
+    }
+    for (const p of procs.reverse()) {
+      signal(p, "SIGTERM")
       await new Promise((r) => {
         const t = setTimeout(() => {
-          p.kill("SIGKILL")
+          signal(p, "SIGKILL")
           r(null)
         }, 3000)
         p.once("exit", () => {
@@ -81,6 +107,7 @@ export async function ghosttyShot(o: GhosttyShot): Promise<void> {
           r(null)
         }
       })
+      if (p.spawnargs[0] === "dbus-run-session") signal(p, "SIGKILL")
     }
     rmSync(conf, { recursive: true, force: true })
   }

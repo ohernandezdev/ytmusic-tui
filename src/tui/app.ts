@@ -23,11 +23,11 @@ import { colorOf, IMAGE_SETTINGS, loadUi, saveUi, type UiSettings, VIZ_NAMES } f
 import { imageEngine } from "../ui/engine.ts"
 import { IconImages } from "../ui/icons/raster.ts"
 import { nerdFontInstalled } from "../fonts.ts"
-import { detectTerminal, FRAME_SETTINGS, type FrameSetting, frameStyle, parseXtversion } from "../ui/terminal.ts"
+import { colorDepth, detectTerminal, FRAME_SETTINGS, type FrameSetting, frameStyle, parseXtversion } from "../ui/terminal.ts"
 import { encodeSixel, fitPixels } from "../ui/sixel.ts"
 import { ratios, ACCENT_PRESETS, BG_PRESETS } from "../ui/tokens.ts"
 import type { SettingsItem } from "../ui/components/overlay.ts"
-import { albumAccent, derive, NEON, ThemeFade, type Tokens } from "../ui/tokens.ts"
+import { albumAccent, BASIC_16, derive, NEON, quantize, ThemeFade, type Tokens } from "../ui/tokens.ts"
 import type { AlbumSummary, ArtistPage, ArtistSummary, HomeSection, PlaylistSummary, PlaylistView, Track } from "../ytmusic.ts"
 import { type LayoutName, type Panel, PANELS, panelOn, pickLayout } from "./layout.ts"
 import { drawScreen } from "./screens/layouts.ts"
@@ -89,6 +89,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   let nerdOk = ui.icons === "nerd" ? nerdFontInstalled() : false
   // The terminal's profile (odd/tasks/terminal-profiles.md); XTVERSION refines it when it answers.
   let terminal = detectTerminal(process.env)
+  const depth = () => colorDepth(process.env, terminal)
   const iconSet = (): IconSet => (ui.icons === "nerd" && nerdOk ? "nerd" : "unicode")
   const s: State = {
     view: "home",
@@ -2064,7 +2065,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   }
   /** Level 2: sixel, when the terminal says it has it (DA1 attribute 4) and kitty isn't there. */
   let sixelOk = false
-  const sixel = (): boolean => (ui.images === "auto" || ui.images === "sixel") && sixelOk && !kitty()
+  // The profile can rule images out (Terminal.app, tmux, Alacritty), whatever DA1 says.
+  const sixel = (): boolean => (ui.images === "auto" || ui.images === "sixel") && sixelOk && !kitty() && terminal.images !== "none"
   /** Images of any kind (covers, thumbnails, icons). */
   const images = () => kitty() || sixel()
   // sixel and iTerm2 aren't drawable through tui: they fall back to sextants (DESIGN-ISSUES #12).
@@ -2169,7 +2171,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     if (s.focus === "nav" && !(layout === "desktop" || layout === "laptop")) s.focus = "player"
     const panels = s.panels[layout]
     const panel = (p: Panel) => panelOn(layout, p, panels)
-    const tk = fade.at(now)
+    // Fewer colors (Terminal.app, xterm, a forced depth): the roles quantized apart (§3.2 kept).
+    const tk = quantize(fade.at(now), depth())
     // §17: pixel icons in sextants, or half blocks when that's the images setting.
     // §17: icons as images where the terminal shows them (kitty graphics), glyphs elsewhere.
     const ctx: Ctx = { cv: canvas, tk, icons: iconSet(), now, pointer, octants: terminal.octants, frames: frameStyle(ui.frames, terminal), iconImage: images() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined }
@@ -2269,6 +2272,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     drawScreen(vm)
     // Lists' visible rows, for PgUp/PgDn and the wheel.
     lastFit = new Map(Object.entries(s.lists).map(([id, l]) => [id, Math.max(1, l.fit ?? 10)]))
+    // 16 colors: terminals show bold dark text in its bright variant (black → grey): no bold there.
+    if (depth() === "16") canvas.unboldDark(BASIC_16.slice(0, 8))
     canvas.imageMode = sixel() ? "sixel" : "kitty"
     canvas.flush(f)
     if (canvas.imageMode === "sixel") queueSixel()
@@ -2337,7 +2342,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   }
 
   return {
-    options: { view, keys: (k) => keys(k), mouse: true },
+    options: { view, keys: (k) => keys(k), mouse: true, colors: depth() },
     state: s,
     frameTimes,
     frameStamps,
@@ -2345,7 +2350,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     client,
     dispose,
     run: (id, args = {}) => run(id, args),
-    debug: { layout: () => layout, hits: () => canvas.hits, tokens: () => fade.at(performance.now()), canvas },
+    debug: { layout: () => layout, hits: () => canvas.hits, tokens: () => quantize(fade.at(performance.now()), depth()), canvas },
     exitMessage,
     focusChanged,
     sixelSupported: () => {

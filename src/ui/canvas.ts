@@ -131,6 +131,12 @@ export class Canvas {
     this.iconSlots = this.iconSlots.filter(outside)
   }
 
+  /** Clears bold on cells whose text color is one of `colors` (16-color terminals brighten it). */
+  unboldDark(colors: number[]): void {
+    const set = new Set(colors)
+    for (let i = 0; i < this.at.length; i++) if (this.at[i]! & BOLD && set.has(this.fg[i]!)) this.at[i] = this.at[i]! & ~BOLD
+  }
+
   begin(cols: number, rows: number): void {
     this.resize(cols, rows)
     this.clusters.clear()

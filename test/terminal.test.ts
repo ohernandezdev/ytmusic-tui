@@ -26,6 +26,7 @@ test("each terminal's environment maps to its profile", () => {
   ]
   for (const [env, id, xt] of cases) assert.equal(detectTerminal(env, xt ?? "", "linux").id, id, JSON.stringify(env))
   assert.equal(detectTerminal({}, "", "win32").id, "conhost")
+  assert.equal(detectTerminal({ YTM_TERMINAL: "apple", XTERM_VERSION: "XTerm(407)" }, "XTerm(407)", "linux").id, "apple", "YTM_TERMINAL forces a profile")
 })
 
 test("frames: heavy only where the terminal draws matching heavy/arc glyphs; pixel needs octants", () => {

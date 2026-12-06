@@ -17,7 +17,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const { env, ytm, cleanup } = await demoEnv()
 
 interface Shot {
-  terminal?: "ghostty" | "xterm"
+  terminal?: "ghostty" | "xterm" | "ptyxis"
+  /** xterm's TERM (its color depth). */
+  termName?: string
+  /** Extra environment (a forced color depth, an emulated terminal). */
+  extra?: Record<string, string>
   name: string
   cols: number
   rows: number
@@ -65,6 +69,14 @@ SHOTS.push(
   { name: "gallery-160x60", cols: 160, rows: 60, cmd: [process.execPath, main, "dev", "components"] },
   // Level 2: the same screen through sixel (xterm as a VT340).
   { name: "xterm-sixel-160x48", cols: 160, rows: 48, terminal: "xterm" },
+  // Terminal profiles and color depths (odd/tasks/terminal-profiles.md).
+  { name: "xterm-16-160x48", cols: 160, rows: 48, terminal: "xterm", termName: "xterm", extra: { COLORTERM: "" } },
+  { name: "xterm-256-160x48", cols: 160, rows: 48, terminal: "xterm", termName: "xterm-256color", extra: { COLORTERM: "" } },
+  { name: "apple-256-160x48", cols: 160, rows: 48, terminal: "xterm", termName: "xterm-256color", extra: { COLORTERM: "", YTM_TERMINAL: "apple" } },
+  { name: "ptyxis-160x48", cols: 160, rows: 48, terminal: "ptyxis" },
+  { name: "ptyxis-56x28", cols: 56, rows: 28, terminal: "ptyxis" },
+  { name: "ptyxis-256-160x48", cols: 160, rows: 48, terminal: "ptyxis", extra: { YTM_COLORS: "256" } },
+  { name: "ptyxis-16-160x48", cols: 160, rows: 48, terminal: "ptyxis", extra: { YTM_COLORS: "16" } },
 )
 
 /** ref | ytm, the ref scaled to the capture's height, into docs/fidelity. */
@@ -87,9 +99,10 @@ try {
     await ghosttyShot({
       cmd: s.cmd ?? [process.execPath, main],
       terminal: s.terminal,
+      termName: s.termName,
       cols: s.cols,
       rows: s.rows,
-      env: s.lang ? { ...env, YTM_LANG: s.lang } : env,
+      env: { ...env, ...(s.lang ? { YTM_LANG: s.lang } : {}), ...s.extra },
       out: join(out, `${s.name}.png`),
       waitMs: s.name.startsWith("gallery") ? 60_000 : 8000,
       before: s.before ? async () => void s.before!.forEach((a) => ytm(...a)) : undefined,

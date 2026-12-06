@@ -60,6 +60,9 @@ export const PROFILES: Record<ProfileId, Profile> = {
 
 /** The profile for an environment, refined by the XTVERSION reply when there is one. */
 export function detectTerminal(env: Record<string, string | undefined> = process.env, xtversion = "", platform: string = process.platform): Profile {
+  // A forced profile (YTM_TERMINAL=apple, …): when detection can't see the terminal.
+  const forced = env.YTM_TERMINAL as ProfileId | undefined
+  if (forced && forced in PROFILES) return PROFILES[forced]
   const term = env.TERM ?? ""
   const program = env.TERM_PROGRAM ?? ""
   const v = xtversion.toLowerCase()

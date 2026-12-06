@@ -344,3 +344,106 @@ export function ramp(tk: Tokens, t: number): number {
 
 export const hex = (c: number) => `#${(c & 0xffffff).toString(16).padStart(6, "0").toUpperCase()}`
 export const parseHex = (s: string): number | null => (/^#?[0-9a-f]{6}$/i.test(s) ? parseInt(s.replace("#", ""), 16) : null)
+
+// ── Color depth (odd/tasks/terminal-profiles.md) ─────────────────────────────────────────────
+
+export type Depth = "truecolor" | "256" | "16"
+
+/** The xterm-256 cube and gray ramp (16–255; 0–15 are the terminal's own). */
+const CUBE = [0, 95, 135, 175, 215, 255]
+let PALETTE_256: { c: number; lab: [number, number, number] }[] | null = null
+function palette256(): { c: number; lab: [number, number, number] }[] {
+  if (PALETTE_256) return PALETTE_256
+  const out: number[] = []
+  for (const r of CUBE) for (const g of CUBE) for (const b of CUBE) out.push((r << 16) | (g << 8) | b)
+  for (let i = 0; i < 24; i++) {
+    const v = 8 + i * 10
+    out.push((v << 16) | (v << 8) | v)
+  }
+  PALETTE_256 = out.map((c) => ({ c, lab: toOklab(c) }))
+  return PALETTE_256
+}
+
+/** The 16 basic colors as the renderer maps them. */
+export const BASIC_16 = [0x000000, 0x800000, 0x008000, 0x808000, 0x000080, 0x800080, 0x008080, 0xc0c0c0, 0x808080, 0xff0000, 0x00ff00, 0xffff00, 0x0000ff, 0xff00ff, 0x00ffff, 0xffffff]
+
+/** Roles that must stay apart after quantizing (they were apart before). */
+const DISTINCT: [TokenName, TokenName][] = [
+  ["panel", "raise"],
+  ["bg", "activeFill"],
+  ["accent", "accentDim"],
+  ["accentDim", "frame"],
+  ["bg", "frame"],
+  ["text", "text2"],
+  ["text2", "text3"],
+  ["bg", "rule"],
+  ["bg", "progressTrack"],
+  ["accent", "progressTrack"],
+]
+const ORDER: TokenName[] = ["bg", "panel", "raise", "accent", "onAccent", "text", "text2", "text3", "accentDim", "frame", "activeFill", "rule", "progressTrack", "disabled", "warn", "error"]
+
+const labDistance = (a: [number, number, number], b: [number, number, number]) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2
+
+/**
+ * The tokens for a terminal with fewer colors: 256 → the nearest cube/gray color in OKLab, each
+ * role kept apart from the ones it must differ from and every §3.2 contrast rule kept; 16 → a
+ * fixed role map onto the basic colors (the accent's hue bright, its dim the normal one).
+ */
+export function quantize(tk: Tokens, depth: Depth): Tokens {
+  if (depth === "truecolor") return tk
+  if (depth === "16") return quantize16(tk)
+  const pal = palette256()
+  const out = { ...tk }
+  const done = new Set<TokenName>()
+  for (const name of ORDER) {
+    const lab = toOklab(tk[name])
+    const banned = new Set<number>()
+    for (const [a, b] of DISTINCT) {
+      const other = a === name ? b : b === name ? a : null
+      if (other && done.has(other) && tk[other] !== tk[name]) banned.add(out[other])
+    }
+    const rules = CONTRAST_RULES.filter(([t, on]) => (t === name && done.has(on)) || (on === name && done.has(t)))
+    const ok = (c: number) => !banned.has(c) && rules.every(([t, on, min]) => contrast(t === name ? c : out[t], on === name ? c : out[on]) >= min)
+    let best = -1
+    let bestD = Infinity
+    for (const p of pal) {
+      const d = labDistance(lab, p.lab)
+      if (d < bestD && ok(p.c)) {
+        best = p.c
+        bestD = d
+      }
+    }
+    out[name] = best >= 0 ? best : pal.reduce((a, p) => (labDistance(lab, p.lab) < labDistance(lab, a.lab) ? p : a)).c
+    done.add(name)
+  }
+  return out
+}
+
+function quantize16(tk: Tokens): Tokens {
+  const [h, s] = toHsl(tk.accent)
+  // The accent's hue among red, yellow, green, cyan, blue, magenta (grey accents read as cyan).
+  const hues = [0, 60, 120, 180, 240, 300]
+  const k = s < 0.15 ? 3 : hues.reduce((best, hue, i) => (Math.min(Math.abs(h - hue), 360 - Math.abs(h - hue)) < Math.min(Math.abs(h - hues[best]!), 360 - Math.abs(h - hues[best]!)) ? i : best), 0)
+  const bright = [9, 11, 10, 14, 12, 13][k]!
+  const normal = [1, 3, 2, 6, 4, 5][k]!
+  const C = (i: number) => BASIC_16[i]!
+  const dimOk = contrast(C(normal), C(0)) >= 3
+  return {
+    bg: C(0),
+    panel: C(0),
+    raise: C(0),
+    accent: C(bright),
+    accentDim: dimOk ? C(normal) : C(8),
+    rule: C(8),
+    onAccent: contrast(C(0), C(bright)) >= 4.5 ? C(0) : C(15),
+    text: C(15),
+    text2: C(7),
+    text3: C(8),
+    disabled: C(8),
+    warn: bright === 11 ? C(13) : C(11),
+    error: bright === 9 ? C(13) : C(9),
+    frame: C(8),
+    activeFill: C(0),
+    progressTrack: C(8),
+  }
+}
