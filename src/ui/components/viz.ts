@@ -56,7 +56,8 @@ class Dots {
     if (x < 0 || y < 0 || x >= this.w * 2 || y >= this.h * 4) return
     const i = (y >> 2) * this.w + (x >> 1)
     this.mask[i]! |= BRAILLE[x & 1]![y & 3]!
-    if (level > this.level[i]!) this.level[i] = level
+    // A negative level is a marker (the terrain crest) and wins over any grid level.
+    if (level < 0 || (this.level[i]! >= 0 && level > this.level[i]!)) this.level[i] = level
   }
   line(x0: number, y0: number, x1: number, y1: number, level: number): void {
     const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))))
@@ -317,9 +318,23 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
     const z = Math.max(0, (j - off) / nz)
     const row: [number, number][] = []
     for (let i = 0; i <= nx; i++) row.push(project(i, z, j))
+    // Back rows bunch up toward the horizon: one closer than ~3 dots on screen (at the same screen
+    // column, where both are visible) to the last drawn row is skipped, so the far mountains read
+    // as lines, not a moiré.
+    if (prevRow && j > 1) {
+      let closest = Infinity
+      for (let i = 0; i <= nx; i++) closest = Math.min(closest, Math.abs(row[i]![1] - prevRow[i]![1]))
+      if (closest < 3.5) continue
+    }
     const level = 1 - z
     for (let i = 1; i <= nx; i++) plot(row[i - 1]![0], row[i - 1]![1], row[i]![0], row[i]![1], level)
-    if (prevRow) for (let i = 0; i <= nx; i++) plot(prevRow[i]![0], prevRow[i]![1], row[i]![0], row[i]![1], level)
+    // Depth lines; the ones that come in from off-screen at a shallow slope (the far sides) would
+    // lie almost flat over the rows as a moiré, so a segment flatter than 1:3 is left out.
+    if (prevRow) for (let i = 0; i <= nx; i++) {
+      const [ax, ay] = prevRow[i]!
+      const [bx, by] = row[i]!
+      if (Math.abs(by - ay) * 3 >= Math.abs(bx - ax)) plot(ax, ay, bx, by, level)
+    }
     // The skyline: everything under this line is hidden from the lines behind it.
     for (let i = 1; i <= nx; i++) {
       const [ax, ay] = row[i - 1]!
@@ -331,9 +346,20 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
     }
     prevRow = row
   }
-  // The far crests brightest, the near floor toward accent-dim.
-  // Thin braille lines (the reference's glowing wireframe): crests bright, the grid dim.
-  dots.draw(ctx, r, (l) => (l < 0.35 ? ctx.tk.accent : mix(ctx.tk.accent, ctx.tk.accentDim, Math.min(1, (l - 0.35) / 0.65))))
+  // The crest: the final skyline, one bright line along the tops.
+  // A crest cell shows only its crest dots, so the line reads clean, not a bright smudge.
+  const crest = new Uint8Array(r.w * r.h)
+  for (let x = 1; x < W; x++) if (sky[x]! < H && sky[x - 1]! < H) {
+    const a = Math.round(sky[x - 1]!)
+    const b = Math.round(sky[x]!)
+    for (let y = Math.max(0, Math.min(a, b)); y <= Math.min(H - 1, Math.max(a, b)); y++) crest[(y >> 2) * r.w + (x >> 1)]! |= BRAILLE[x & 1]![y & 3]!
+  }
+  for (let k = 0; k < crest.length; k++) if (crest[k]) {
+    dots.mask[k] = crest[k]!
+    dots.level[k] = -1
+  }
+  // Thin braille lines (the reference's glowing wireframe): the crest brightest, the grid dim.
+  dots.draw(ctx, r, (l) => (l < 0 ? ramp(ctx.tk, 1) : l < 0.35 ? ctx.tk.accent : mix(ctx.tk.accent, ctx.tk.accentDim, Math.min(1, (l - 0.35) / 0.65))))
 }
 
 /** E18's skyline: peaks near both sides, a lower range in the middle (0 … 1 across). */
