@@ -69,7 +69,7 @@ export type Row =
 export type Overlay =
   | { kind: "help" }
   | { kind: "settings"; section: number; item: number; focus: "sections" | "items"; hex: string | null }
-  | { kind: "menu"; items: MenuEntry[]; x: number; y: number; selected: number; title?: string }
+  | { kind: "menu"; items: MenuEntry[]; x: number; y: number; selected: number; title?: string; center?: boolean; quit?: boolean }
   | null
 
 export interface MenuEntry {
@@ -77,6 +77,8 @@ export interface MenuEntry {
   /** §7: the item's icon (M16). */
   icon?: IconName
   key?: string
+  /** A shorter label for windows too narrow for the full one (the quit menu at Mini). */
+  short?: string
   separator?: boolean
   disabled?: boolean
   run?: () => void
@@ -144,6 +146,8 @@ export interface State {
   quitArmed: number
   /** Q pressed once: when (stopping takes Q twice). */
   stopArmed: number
+  /** The music was stopped on the way out: nothing keeps playing. */
+  stopped: boolean
   /** An agent's change is undoable with U while its songs are upcoming (#16). */
   agentUndo: boolean
   /** §18 instant moods: the mood the user just picked (active at once, before the daemon says so). */

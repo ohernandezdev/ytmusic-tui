@@ -505,8 +505,17 @@ One table drives the keys, the hint bar (§11.3), the `?` overlay (§11.2) and t
 | Tab · Shift+Tab | Siguiente panel | Next panel | global |
 | / | Buscar | Search | global |
 | ? | Ayuda | Help | global |
-| q | Cerrar (la música sigue) | Close (music keeps playing) | global |
-| Q | Parar y salir | Stop and quit | global |
+| q · Ctrl+C | Salir: el menú de salida | Quit: the quit menu | global |
+| q q | Minimizar · la música sigue | Minimize · music keeps playing | global |
+| Q Q | Detener y salir | Stop and quit | global |
+
+**Quit menu.** `q` (or Ctrl+C) opens a centered §6.12 menu titled `Salir` / `Quit`:
+
+1. `Minimizar · la música sigue` / `Minimize · music keeps playing` (key `m`, the default: Enter). The UI closes, the daemon keeps playing, and the shell prints `ytm sigue sonando · ytm para volver · ytm stop para detener` / `ytm keeps playing · ytm to come back · ytm stop to stop it`.
+2. `Detener y salir` / `Stop and quit` (key `d`). Playback and the daemon stop, the UI closes.
+3. `Cancelar` / `Cancel` (Esc).
+
+Rows are clickable. `q` again minimizes (q q), `Q` stops and quits, and `q` then another letter goes to the search ("queen"). Narrow windows (Mini) use the short label `Minimizar` / `Minimize`. Micro and Nano have no room for the menu: `q q` minimizes and `Q Q` stops, with the one-line hint `q q minimiza · Q Q detiene`. The same two actions are `ytm quit` / `ytm stop` (and MCP), are listed in `?` and in the Windows menu, and Settings › About mentions them.
 
 ### 11.2 Keys overlay *(C3)*
 
@@ -611,7 +620,7 @@ Errors and toasts *(C8; keys per §11.1)*. Errors map to these strings, keep the
 | toast.repeat | ↻ Repetir activado / desactivado | ↻ Repeat on / off |
 | toast.playNext | Suena a continuación · {title} | Plays next · {title} |
 | toast.signedIn | ✓ Sesión iniciada como {name} | ✓ Signed in as {name} |
-| exit.stillPlaying | ytm: sigue sonando {artist} – {title} · ytm stop para pararla · ytm para volver | ytm: still playing {artist} – {title} · ytm stop to stop it · ytm to reopen |
+| exit.stillPlaying | ytm sigue sonando · ytm para volver · ytm stop para detener | ytm keeps playing · ytm to come back · ytm stop to stop it |
 
 Strings not listed are written in both languages by the implementer, in the same tone: short, sentence case, no jargon.
 

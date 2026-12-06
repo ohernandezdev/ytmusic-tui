@@ -423,12 +423,14 @@ function overlay(v: VM): void {
   const o = v.s.overlay
   if (!o) return
   if (o.kind === "menu") {
-    const items = o.items.map((it, i) => ({ label: it.label, icon: it.icon ? icon(v.ctx, it.icon) : undefined, key: it.key, separator: it.separator, disabled: it.disabled, on: v.on.menuItem(i) }))
+    let items = o.items.map((it, i) => ({ label: it.label, icon: it.icon ? icon(v.ctx, it.icon) : undefined, key: it.key, separator: it.separator, disabled: it.disabled, on: v.on.menuItem(i) }))
+    // Too narrow for the full labels: the short ones (never a cut label).
+    if (menuSize(items, o.title).w > v.W) items = items.map((it, i) => ({ ...it, label: o.items[i]!.short ?? it.label }))
     const size = menuSize(items, o.title)
     const w = Math.min(size.w, v.W)
     const h = Math.min(size.h, v.H)
-    const x = Math.max(0, Math.min(o.x, v.W - w))
-    const y = Math.max(0, Math.min(o.y, v.H - h))
+    const x = o.center ? Math.floor((v.W - w) / 2) : Math.max(0, Math.min(o.x, v.W - w))
+    const y = o.center ? Math.floor((v.H - h) / 2) : Math.max(0, Math.min(o.y, v.H - h))
     menu(v.ctx, { x, y, w, h }, items, { selected: o.selected, title: o.title })
     return
   }

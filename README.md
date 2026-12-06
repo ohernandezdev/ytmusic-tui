@@ -149,7 +149,8 @@ One table drives the keys, the hint bar, the `?` overlay and the context menus
 | `R` | Retry, when something's broken (the player stopped, mpv missing, no network, YouTube's bot check) |
 | `Ctrl+L` | Sign in with your browser's session |
 | `?` | Keys |
-| `q` `q` | Close the UI; the music keeps playing |
+| `q` · `Ctrl+C` | The quit menu: Minimize (the music keeps playing; `ytm` brings it back) or Stop and quit |
+| `q` `q` | Minimize: close the UI; the music keeps playing |
 | `Q` `Q` | Stop the music and quit |
 
 ### Mouse

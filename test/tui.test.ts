@@ -8,6 +8,7 @@ import { createTestApp } from "tui"
 import { Client } from "../src/client.ts"
 import { createYtm, type Ytm } from "../src/tui/app.ts"
 import { pickLayout } from "../src/tui/layout.ts"
+import { width } from "../src/ui/components/core.ts"
 import { isolate, sleep, waitFor } from "./helpers.ts"
 
 const env = isolate("tui")
@@ -287,13 +288,100 @@ test("queue positions: the playing row is ▶ in the TUI, `ytm queue` and MCP, a
   }
 })
 
-test("A15 q asks again, q q closes and says the music keeps playing", async () => {
+test("quit menu: q and Ctrl+C open it centered in every layout down to Mini; Micro and Nano hint q q / Q Q", async () => {
+  ytm.state.focus = "player"
+  for (const [w, h] of [[160, 48], [128, 40], [96, 30], [56, 28], [40, 14], [36, 7]] as const) {
+    app.resize(w, h)
+    app.settle()
+    app.press("q")
+    await tick()
+    const o = ytm.state.overlay
+    assert.ok(o?.kind === "menu" && o.quit, `${w}×${h} (${ytm.debug.layout()}): q opens the quit menu`)
+    const lines = app.screen()
+    const text = lines.join("\n")
+    for (const label of [w < 42 ? "Minimize" : "Minimize · music keeps playing", "Stop and quit", "Cancel"]) assert.ok(text.includes(label), `${w}×${h}: ${label}\n${text}`)
+    // Centered: the title row's frame starts as far from the left as it ends from the right (±1).
+    const top = lines.findIndex((l) => /╭[━─] Quit /.test(l))
+    assert.ok(top >= 0, `${w}×${h}: titled Quit`)
+    const row = lines[top]!
+    const start = row.search(/╭[━─] Quit /)
+    const left = width(row.slice(0, start))
+    const right = w - 1 - width(row.slice(0, row.indexOf("╮", start)))
+    assert.ok(Math.abs(left - right) <= 1, `${w}×${h}: centered (${left} vs ${right})`)
+    assert.equal(quit, 0)
+    app.press("escape")
+    await tick()
+    assert.equal(ytm.state.overlay, null, `${w}×${h}: Esc cancels`)
+  }
+  // Ctrl+C opens it too; a click on Cancel closes it.
+  app.resize(160, 48)
+  app.settle()
+  app.input("\x03")
+  await tick()
+  assert.ok(ytm.state.overlay?.kind === "menu" && ytm.state.overlay.quit, "Ctrl+C opens the quit menu")
+  const cancel = app.screen().findIndex((l) => l.includes("Cancel"))
+  app.click([...app.screen()[cancel]!].indexOf("C"), cancel)
+  await tick()
+  assert.equal(ytm.state.overlay, null, "a click on Cancel closes it")
+  // Spanish.
+  await ytm.run("lang", { lang: "es" })
+  app.press("q")
+  await tick()
+  const es = screen()
+  for (const label of ["Salir", "Minimizar · la música sigue", "Detener y salir", "Cancelar"]) assert.ok(es.includes(label), label)
+  app.press("escape")
+  await ytm.run("lang", { lang: "en" })
+  // q then a letter is a word: it goes to the search.
+  app.press("q")
+  app.type("ueen")
+  await tick()
+  assert.equal(ytm.state.overlay, null)
+  assert.equal(ytm.state.search.value, "queen")
+  ytm.state.search.value = ""
+  app.press("escape")
+  // Micro and Nano: no menu, a one-line hint.
+  for (const [w, h] of [[30, 4], [14, 2]] as const) {
+    app.resize(w, h)
+    app.settle()
+    ytm.state.focus = "player"
+    app.press("q")
+    await tick()
+    assert.equal(ytm.state.overlay, null, `${w}×${h} (${ytm.debug.layout()}): no menu`)
+    assert.match(ytm.state.toast?.text ?? "", /q q minimizes · Q Q stops/)
+    await sleep(1600)
+  }
+  app.resize(160, 48)
+  app.settle()
+  assert.equal(quit, 0)
+})
+
+test("quit menu, Minimize: the UI closes, the daemon keeps playing and the shell says so", async () => {
+  await ytm.run("resume", {})
+  await waitFor(() => ytm.state.remote.track && !ytm.state.remote.paused, 15_000, "a song playing")
   ytm.state.focus = "player"
   app.press("q")
   await tick()
-  assert.equal(quit, 0)
-  assert.match(ytm.state.toast?.text ?? "", /Press q again/)
-  app.press("q")
+  app.press("enter")
   assert.equal(quit, 1)
-  assert.match(ytm.exitMessage(), /still playing .* ytm stop/)
+  assert.ok(ytm.exitMessage(), JSON.stringify({ track: !!ytm.state.remote.track, paused: ytm.state.remote.paused, down: ytm.state.daemonDown, stopped: ytm.state.stopped }))
+  assert.match(ytm.exitMessage(), /^ytm keeps playing · ytm to come back · ytm stop to stop it$/)
+  await sleep(300)
+  const st = await client.call("status")
+  assert.ok(st.track, "the daemon is alive and still has its song")
+})
+
+test("quit menu, Stop and quit: the music and the daemon stop, the UI closes", async () => {
+  let quit2 = 0
+  const ytm2 = createYtm({ onQuit: () => quit2++ })
+  const app2 = createTestApp({ ...ytm2.options, columns: 160, rows: 48 })
+  await waitFor(() => ytm2.state.connected, 30_000, "the second TUI to reach the daemon")
+  ytm2.state.focus = "player"
+  app2.press("q")
+  await sleep(50)
+  app2.advance(16)
+  assert.ok(ytm2.state.overlay?.kind === "menu" && ytm2.state.overlay.quit)
+  app2.press("d")
+  await waitFor(() => quit2 === 1, 10_000, "the UI to close")
+  assert.equal(ytm2.exitMessage(), "", "nothing keeps playing")
+  await waitFor(async () => !(await Client.connect(false).then((c) => (c.close(), true)).catch(() => false)), 10_000, "the daemon to stop")
 })

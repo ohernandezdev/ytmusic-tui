@@ -113,6 +113,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     flashes: new Map(),
     quitArmed: -Infinity,
     stopArmed: -Infinity,
+    stopped: false,
     agentUndo: false,
     moodPending: null,
     likedIds: new Set(),
@@ -762,7 +763,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         login()
         break
       case "quit":
-        quit()
+        // `ytm quit`, MCP and the quit menu: minimize (the UI closes, the music keeps playing).
+        close()
         break
       case "search":
         // F5 / M7: Mini, Micro and Nano draw no search field: no invisible field takes the keys.
@@ -898,15 +900,36 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       .catch(fail)
   }
 
-  function quit(): void {
-    // §15.9: q twice within 1.5 s.
-    const now = performance.now()
-    if (now - s.quitArmed < QUIT_MS) {
-      close()
-      return
+  /** Micro and Nano have no room for the quit menu: q q minimizes, Q Q stops (one-line hint). */
+  const tinyLayout = () => layout === "micro" || layout === "nano" || layout === "none"
+
+  /** q / Ctrl+C: the quit menu (Minimize · music keeps playing, Stop and quit, Cancel). */
+  function openQuitMenu(): void {
+    s.quitArmed = -Infinity
+    s.overlay = {
+      kind: "menu",
+      center: true,
+      quit: true,
+      x: 0,
+      y: 0,
+      selected: 0,
+      title: t("quit.title"),
+      items: [
+        { label: t("quit.minimize"), short: t("quit.minimizeShort"), key: "m", run: () => close() },
+        { label: t("quit.stop"), key: "d", run: () => stopAndQuit() },
+        sep,
+        { label: t("quit.cancel"), key: capOf("escape"), run: () => undefined },
+      ],
     }
-    s.quitArmed = now
-    toast(t("toast.quitAgain"), "info", QUIT_MS)
+    redraw()
+  }
+
+  /** Stop and quit: the music and the daemon stop, the UI closes. */
+  function stopAndQuit(): void {
+    s.stopped = true
+    void call("stop")
+      .catch(() => undefined)
+      .finally(() => close())
   }
 
   function close(): void {
@@ -970,6 +993,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       sep,
       // §18: Settings (it replaces the Theme menu).
       { label: `⚙ ${t("settings.title")}`, key: ",", run: () => void local("settings", {}) },
+      sep,
+      { label: t("quit.minimize"), short: t("quit.minimizeShort"), key: "q", run: () => close() },
+      { label: t("quit.stop"), key: "Q", run: () => stopAndQuit() },
     ]
   }
 
@@ -993,8 +1019,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       return true
     }
     if (key.ctrl && key.name === "char" && key.text.toLowerCase() === "c") {
-      // Ctrl+C = q twice.
-      close()
+      // Ctrl+C = q: the quit menu; again (or where there's no room for it) it minimizes.
+      if ((s.overlay?.kind === "menu" && s.overlay.quit) || tinyLayout()) close()
+      else openQuitMenu()
       return true
     }
     if (s.overlay) return overlayKeys(key)
@@ -1086,13 +1113,16 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       s.agentUndo = false
     }
     if (id === "stop") {
-      // Q stops the music: twice, like q.
+      // Q Q stops the music and quits (twice, like q q).
       const now = performance.now()
       if (now - s.stopArmed > QUIT_MS) {
         s.stopArmed = now
         toast(t("toast.stopAgain"), "info", QUIT_MS)
         return true
       }
+      s.stopArmed = -Infinity
+      stopAndQuit()
+      return true
     }
     if (id === "toggle" && !s.remote.track && !s.remote.loading) {
       // Space with nothing playing: the selected song plays, else say how to find one.
@@ -1166,10 +1196,11 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const now = performance.now()
     const armed = now - s.quitArmed < QUIT_MS
     if (key.text === "q") {
-      if (armed) close()
+      if (!tinyLayout()) openQuitMenu()
+      else if (armed) close()
       else {
         s.quitArmed = now
-        toast(t("toast.quitAgain"), "info", QUIT_MS)
+        toast(t("toast.quitSmall"), "info", QUIT_MS)
       }
       return true
     }
@@ -1213,6 +1244,22 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       return true
     }
     if (o.kind !== "menu") return true
+    if (o.quit && key.name === "char" && !key.ctrl && !key.alt) {
+      // q q still minimizes; q then another letter was a word: it goes to the search ("queen").
+      if (key.text === "q") {
+        chooseMenu(0)
+        return true
+      }
+      if (key.text === "Q") {
+        chooseMenu(1)
+        return true
+      }
+      if (!["m", "d", "j", "k"].includes(key.text.toLowerCase()) && /^\p{L}$/u.test(key.text) && searchLayout()) {
+        s.overlay = null
+        openSearchWith(`q${key.text}`)
+        return true
+      }
+    }
     const live = (i: number) => !o.items[i]?.separator && !o.items[i]?.disabled
     const move = (d: number) => {
       let i = o.selected
@@ -1226,7 +1273,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     else if (key.name === "up" || (key.name === "char" && key.text === "k")) move(-1)
     else if (key.name === "enter") chooseMenu(o.selected)
     else if (key.name === "char") {
-      const i = o.items.findIndex((it) => it.key && it.key.toLowerCase() === key.text.toLowerCase() && !it.disabled)
+      // The exact key first (q and Q are different items), then case-insensitive.
+      const exact = o.items.findIndex((it) => it.key === key.text && !it.disabled)
+      const i = exact >= 0 ? exact : o.items.findIndex((it) => it.key && it.key.toLowerCase() === key.text.toLowerCase() && !it.disabled)
       if (i >= 0) chooseMenu(i)
     }
     return true
@@ -1653,6 +1702,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
           { kind: "info", label: t("settings.engine", { engine: t(`engine.${e.engine}` as StringId), why: t(`why.${e.why}` as StringId) }) },
           { kind: "info", label: t("settings.repo") },
           { kind: "info", label: t("settings.license") },
+          { kind: "info", label: t("settings.quitInfo") },
         ]
       }
     }
@@ -2258,7 +2308,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
 
   function exitMessage(): string {
     const tr = s.remote.track
-    if (!tr || s.remote.paused || s.daemonDown) return ""
+    if (!tr || s.remote.paused || s.daemonDown || s.stopped) return ""
     return t("exit.stillPlaying", { artist: tr.artists, title: tr.title })
   }
 

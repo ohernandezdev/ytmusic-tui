@@ -167,7 +167,7 @@ export const ACTIONS: ActionDef[] = [
     keys: [{ key: "Q" }],
     mouse: "none",
     cli: ["stop"],
-    description: "Stop the music and the player daemon.",
+    description: "Stop and quit: stop the music and the player daemon, and close the TUI.",
     run: (ctx) => ctx.call("stop"),
     format: () => "Stopped.",
   },
@@ -791,7 +791,7 @@ export const ACTIONS: ActionDef[] = [
     keys: [{ key: "q" }],
     mouse: "none",
     cli: ["quit"],
-    description: "Close the TUI (the music keeps playing).",
+    description: "Minimize: close the TUI; the music keeps playing (ytm brings it back).",
     run: (ctx, a) => ui(ctx, "quit", a),
   },
 ]
