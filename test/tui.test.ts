@@ -181,10 +181,10 @@ test("§8.8 Alt+V hides the visualizer (remembered per size class); Alt+V shows 
   app.press("alt+v")
   await tick()
   assert.equal(ytm.state.panels.desktop?.visualizer, false)
-  assert.ok(!screen().includes("Oscilloscope"))
+  assert.ok(!screen().includes("Spectrum"))
   app.press("alt+v")
   await tick()
-  assert.match(screen(), /Oscilloscope/)
+  assert.match(screen(), /Spectrum/)
 })
 
 test("§3.1 theme: the accent crossfades to cyan in 300 ms; §12 lang es", async () => {
