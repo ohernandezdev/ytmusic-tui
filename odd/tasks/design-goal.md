@@ -1,0 +1,41 @@
+# ytm: in line with DESIGN.md, every known UX bug fixed
+
+Owner's goal (2026-12-06), coordinator task `task_606206f2ab7b`. Source of truth: `docs/DESIGN.md`
+(v1.1 = the art bible + QA-MERGED section C + its Decisions). Gaps: `docs/DESIGN-ISSUES.md`.
+
+## Scope
+
+1. `docs/DESIGN.md` + section C. ✔
+2. Component library `src/ui/components/` (every §6 component × state, tokens only, `t()` only),
+   unit test per component × state, `ytm dev components` gallery, contrast test over every bg × accent.
+3. Action registry `src/actions/`: one definition per action → TUI keys/mouse, CLI, MCP; parity test;
+   `skills/ytm-dj/SKILL.md` lists them.
+4. Screens composed only from components (lint test for raw draws), §8 layouts, panel toggles, themes,
+   ES/EN, §9 image engines, §10 visualizers, artist/album pages, Start radio. Needs item 33 (responsive)
+   on main first.
+5. QA-MERGED section A, a test each where feasible.
+6. `npm run bench` → `docs/BENCHMARK.md` (ytm tree vs one Chrome tab, RSS/CPU/time to audio, median of 3).
+7. README.
+
+Acceptance: `npm test` green with real YouTube Music + mpv at volume 0; frame p95 ≤ 8 ms at 160×48;
+0 redraws paused; no crash or "too small" from 12×1 to 300×100; English everywhere but the string tables.
+QA gate: 3 consecutive blind rounds (5 fresh agents each) with zero medium+; log in `docs/QA-ROUNDS.md`.
+
+## Status
+
+- [x] 1 DESIGN.md
+- [ ] 2 components
+- [ ] 3 actions
+- [ ] 4 screens
+- [ ] 5 section A
+- [ ] 6 bench
+- [ ] 7 README
+- [ ] QA gate
+
+## Evidence
+
+(per phase, appended as it lands)
+
+## Next step
+
+Phase 2: tokens (`src/ui/tokens.ts`), strings (`src/i18n/`), components.
