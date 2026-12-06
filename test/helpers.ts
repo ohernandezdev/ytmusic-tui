@@ -18,6 +18,10 @@ export function isolate(name: string): { cleanup: () => Promise<void> } {
   process.env.XDG_STATE_HOME = state
   process.env.YTM_VOLUME = "0"
   process.env.YTM_TEST_CLOCK = "1"
+  // The tests read the English strings (the UI defaults to Spanish).
+  process.env.YTM_LANG ??= "en"
+  // Even when the test process ends without its after() hooks: nothing it started keeps running.
+  process.on("exit", () => killDaemon(runtime))
   return {
     cleanup: async () => {
       // Stops the test's daemon if it still runs, without starting one.
@@ -53,10 +57,13 @@ export function killDaemon(runtime: string): void {
     return
   }
   if (!pid) return
-  try {
-    process.kill(pid, "SIGKILL")
-  } catch {
-    // Already gone.
+  // The daemon starts detached: its group holds the ffmpeg decoders too.
+  for (const target of [-pid, pid]) {
+    try {
+      process.kill(target, "SIGKILL")
+    } catch {
+      // Already gone.
+    }
   }
   spawnSync("pkill", ["-KILL", "-f", "--", `input-ipc-server=[^ ]*/ytm-${pid}(-[0-9]+)?\\.sock`])
 }

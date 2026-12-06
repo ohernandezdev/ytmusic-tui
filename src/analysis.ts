@@ -13,6 +13,8 @@ export class Pcm {
   done = false
   private process: ChildProcess | null = null
   private odd: number | null = null
+  /** After free(), ffmpeg's last chunks are dropped (growing an empty buffer would never end). */
+  private freed = false
 
   constructor(url: string, ffmpeg: string) {
     const child = spawn(ffmpeg, ["-loglevel", "error", "-i", url, "-ac", "1", "-ar", String(RATE), "-f", "s16le", "-"], {
@@ -30,6 +32,7 @@ export class Pcm {
   }
 
   private push(chunk: Buffer): void {
+    if (this.freed) return
     let bytes = chunk
     if (this.odd !== null) {
       bytes = Buffer.concat([Buffer.from([this.odd]), chunk])
@@ -38,7 +41,7 @@ export class Pcm {
     const count = bytes.length >> 1
     if (bytes.length & 1) this.odd = bytes[bytes.length - 1]!
     if (this.length + count > this.samples.length) {
-      let size = this.samples.length * 2
+      let size = Math.max(RATE, this.samples.length * 2)
       while (size < this.length + count) size *= 2
       const grown = new Int16Array(size)
       grown.set(this.samples.subarray(0, this.length))
@@ -49,6 +52,7 @@ export class Pcm {
   }
 
   free(): void {
+    this.freed = true
     this.process?.kill("SIGKILL")
     this.process = null
     this.samples = new Int16Array(0)
