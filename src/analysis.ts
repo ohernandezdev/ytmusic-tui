@@ -1,0 +1,252 @@
+import { type ChildProcess, spawn } from "node:child_process"
+import { findExecutable } from "./doctor.ts"
+
+export const RATE = 22050
+export const FFT_SIZE = 2048
+const MIN_DB = -85
+const MAX_DB = -12
+
+/** A track's audio as mono 16-bit PCM at 22050 Hz, filled in as ffmpeg decodes it. */
+export class Pcm {
+  samples = new Int16Array(RATE * 30)
+  length = 0
+  done = false
+  private process: ChildProcess | null = null
+  private odd: number | null = null
+
+  constructor(url: string, ffmpeg: string) {
+    const child = spawn(ffmpeg, ["-loglevel", "error", "-i", url, "-ac", "1", "-ar", String(RATE), "-f", "s16le", "-"], {
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+    this.process = child
+    child.stdout!.on("data", (chunk: Buffer) => this.push(chunk))
+    child.on("close", () => {
+      this.done = true
+      this.process = null
+    })
+    child.on("error", () => {
+      this.done = true
+    })
+  }
+
+  private push(chunk: Buffer): void {
+    let bytes = chunk
+    if (this.odd !== null) {
+      bytes = Buffer.concat([Buffer.from([this.odd]), chunk])
+      this.odd = null
+    }
+    const count = bytes.length >> 1
+    if (bytes.length & 1) this.odd = bytes[bytes.length - 1]!
+    if (this.length + count > this.samples.length) {
+      let size = this.samples.length * 2
+      while (size < this.length + count) size *= 2
+      const grown = new Int16Array(size)
+      grown.set(this.samples.subarray(0, this.length))
+      this.samples = grown
+    }
+    for (let i = 0; i < count; i++) this.samples[this.length + i] = bytes.readInt16LE(i * 2)
+    this.length += count
+  }
+
+  free(): void {
+    this.process?.kill("SIGKILL")
+    this.process = null
+    this.samples = new Int16Array(0)
+    this.length = 0
+  }
+}
+
+/** The PCM of the tracks around the current one: current, previous and next. */
+export class PcmStore {
+  private map = new Map<string, Pcm>()
+  private ffmpeg = findExecutable("ffmpeg")
+
+  ensure(id: string, url: string): Pcm | null {
+    if (!this.ffmpeg) return null
+    let pcm = this.map.get(id)
+    if (!pcm) {
+      pcm = new Pcm(url, this.ffmpeg)
+      this.map.set(id, pcm)
+    }
+    return pcm
+  }
+
+  get(id: string): Pcm | undefined {
+    return this.map.get(id)
+  }
+
+  keep(ids: ReadonlySet<string>): void {
+    for (const [id, pcm] of this.map) {
+      if (!ids.has(id)) {
+        pcm.free()
+        this.map.delete(id)
+      }
+    }
+  }
+}
+
+/** Smoothed, log-spaced bands with falling peaks, for one visualizer size. */
+export class BandSet {
+  count: number
+  values = new Float32Array(64)
+  peaks = new Float32Array(64)
+  hold = new Float32Array(64)
+
+  constructor(count: number) {
+    this.count = count
+  }
+
+  resize(count: number): void {
+    if (count === this.count) return
+    this.count = count
+    this.values.fill(0)
+    this.peaks.fill(0)
+    this.hold.fill(0)
+  }
+
+  /** Moves the bands toward the spectrum `norm` (0–1 per bin) over `dt` seconds. */
+  update(norm: Float32Array, dt: number): void {
+    const n = norm.length
+    const nyquist = RATE / 2
+    for (let b = 0; b < this.count; b++) {
+      const f0 = 40 * Math.pow(16000 / 40, b / this.count)
+      const f1 = 40 * Math.pow(16000 / 40, (b + 1) / this.count)
+      const i0 = Math.floor((f0 / nyquist) * n)
+      const i1 = Math.max(i0 + 1, Math.ceil((f1 / nyquist) * n))
+      let m = 0
+      for (let i = i0; i < i1 && i < n; i++) if (norm[i]! > m) m = norm[i]!
+      const x = Math.pow(m, 1.5)
+      const v = this.values[b]!
+      this.values[b] = v + (x - v) * (x > v ? 0.55 : 0.12)
+      if (this.values[b]! >= this.peaks[b]!) {
+        this.peaks[b] = this.values[b]!
+        this.hold[b] = 0.3
+      } else {
+        this.hold[b] = this.hold[b]! - dt
+        if (this.hold[b]! <= 0) this.peaks[b] = Math.max(0, this.peaks[b]! - dt * 0.9)
+      }
+    }
+  }
+
+  mean(): number {
+    let sum = 0
+    for (let b = 0; b < this.count; b++) sum += this.values[b]!
+    return this.count ? sum / this.count : 0
+  }
+}
+
+/**
+ * The music's analysis, once per frame: an FFT of the 2048 samples that end at the playback
+ * clock, the bands of each visualizer, the beat and the energy.
+ */
+export class Analyzer {
+  /** The window as -1…1, oldest first: what the scope draws. */
+  wave = new Float32Array(FFT_SIZE)
+  /** Each bin's magnitude in dB, mapped from -85…-12 to 0…1. */
+  norm = new Float32Array(FFT_SIZE / 2)
+  main = new BandSet(64)
+  mini = new BandSet(16)
+  beat = 0
+  beats = 0
+  energy = 0
+  lastBeat = -Infinity
+  /** How long the last FFT took, in ms. */
+  fftMs = 0
+  private re = new Float64Array(FFT_SIZE)
+  private im = new Float64Array(FFT_SIZE)
+  private window = new Float64Array(FFT_SIZE)
+  private reversed = new Uint32Array(FFT_SIZE)
+  private history: number[] = []
+
+  constructor() {
+    for (let i = 0; i < FFT_SIZE; i++) this.window[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (FFT_SIZE - 1))
+    const bits = Math.log2(FFT_SIZE)
+    for (let i = 0; i < FFT_SIZE; i++) {
+      let r = 0
+      for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b)
+      this.reversed[i] = r
+    }
+  }
+
+  reset(): void {
+    this.history.length = 0
+    this.beat = 0
+    this.energy = 0
+    this.main.values.fill(0)
+    this.main.peaks.fill(0)
+    this.mini.values.fill(0)
+    this.mini.peaks.fill(0)
+  }
+
+  /** Analyses the window of `pcm` ending at `clock` seconds; `now` in ms, `dt` in seconds. */
+  update(pcm: Pcm | null, clock: number, now: number, dt: number, mainBands: boolean): void {
+    const started = performance.now()
+    const end = Math.floor(clock * RATE)
+    const samples = pcm?.samples
+    const available = pcm?.length ?? 0
+    for (let i = 0; i < FFT_SIZE; i++) {
+      const at = end - FFT_SIZE + i
+      const s = samples && at >= 0 && at < available ? samples[at]! / 32768 : 0
+      this.wave[i] = s
+      this.re[this.reversed[i]!] = s * this.window[i]!
+      this.im[this.reversed[i]!] = 0
+    }
+    fft(this.re, this.im)
+    const half = FFT_SIZE / 2
+    for (let k = 0; k < half; k++) {
+      const magnitude = Math.hypot(this.re[k]!, this.im[k]!) / FFT_SIZE
+      const db = magnitude > 0 ? 20 * Math.log10(magnitude) : -Infinity
+      this.norm[k] = Math.min(1, Math.max(0, (db - MIN_DB) / (MAX_DB - MIN_DB)))
+    }
+    this.fftMs = performance.now() - started
+    if (mainBands) this.main.update(this.norm, dt)
+    this.mini.update(this.norm, dt)
+
+    const nyquist = RATE / 2
+    const i0 = Math.floor((40 / nyquist) * half)
+    const i1 = Math.ceil((150 / nyquist) * half)
+    let bass = 0
+    for (let i = i0; i < i1; i++) bass += this.norm[i]! * this.norm[i]!
+    bass /= Math.max(1, i1 - i0)
+    this.history.push(bass)
+    if (this.history.length > 43) this.history.shift()
+    let mean = 0
+    for (const v of this.history) mean += v
+    mean /= this.history.length
+    if (bass > mean * 1.45 && bass > 0.02 && now - this.lastBeat >= 250) {
+      this.lastBeat = now
+      this.beat = 1
+      this.beats++
+    } else this.beat = Math.max(0, this.beat - dt / 0.2)
+    const e = mainBands ? this.main.mean() : this.mini.mean()
+    this.energy += (e - this.energy) * 0.2
+  }
+}
+
+/** An in-place radix-2 FFT of bit-reversed input. */
+function fft(re: Float64Array, im: Float64Array): void {
+  const n = re.length
+  for (let size = 2; size <= n; size <<= 1) {
+    const half = size >> 1
+    const step = (-2 * Math.PI) / size
+    const wr = Math.cos(step)
+    const wi = Math.sin(step)
+    for (let start = 0; start < n; start += size) {
+      let cr = 1
+      let ci = 0
+      for (let k = 0; k < half; k++) {
+        const a = start + k
+        const b = a + half
+        const tr = re[b]! * cr - im[b]! * ci
+        const ti = re[b]! * ci + im[b]! * cr
+        re[b] = re[a]! - tr
+        im[b] = im[a]! - ti
+        re[a] = re[a]! + tr
+        im[a] = im[a]! + ti
+        const next = cr * wr - ci * wi
+        ci = cr * wi + ci * wr
+        cr = next
+      }
+    }
+  }
+}

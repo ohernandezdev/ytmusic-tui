@@ -135,3 +135,263 @@ Report: test output, a text dump of the screen for Search, Library and Queue, me
 ## Next step
 
 Hand to a worker.
+
+## UI v1 — priority (supersedes "Layout" and "Colors"; album art moves into scope)
+
+The owner's top priority: it must look beautiful in the terminal. Build exactly this; don't add or polish beyond it. Where `tui` can't do something as written, do the closest thing and list it in the report.
+
+Verified in tui's source: styles take `#rrggbb` for `fg`/`bg`; `runApp({ theme })` takes a Theme (primary, success, destructive, muted, highlight, selected, border, match…); `createImage(rgba, w, h)` + `drawImage(frame, rect, image)` draw real images with the kitty graphics protocol (kitty, Ghostty) and half blocks elsewhere. `ffmpeg` is at /usr/bin/ffmpeg.
+
+### Palette (paint the whole screen; never rely on the terminal's own colors)
+
+| Token | Hex | Use |
+|---|---|---|
+| bg | `#0E0E10` | whole screen |
+| surface | `#16161A` | sidebar, player bar, input box fill |
+| surface-2 | `#222228` | hovered row, skeletons |
+| border | `#2C2C34` | rules, box borders |
+| text | `#EDEDF0` | titles |
+| text-2 | `#A0A0AB` | artists, secondary |
+| text-3 | `#62626E` | durations, hints, placeholders, empty track |
+| accent | `#FF3B5C` default; dynamic (below) | active nav, progress, playing row, focus border, spinner |
+| success | `#3DDC97` | toasts like "Added to queue" |
+| error | `#FF6B6B` | errors |
+
+Dynamic accent: from the playing track's art (64×64 RGBA), take the most common color among pixels with HSL saturation ≥ 0.35 and lightness 0.25–0.85, then set saturation to max(s, 0.55) and lightness to clamp(l, 0.58, 0.70). No such pixel → default accent. Animate the change over 400 ms with `createTransition` (ease-out), interpolating in RGB.
+
+### Glyphs (single-cell only; no Nerd Font, no emoji)
+
+Active marker `▌`, play `▶`, pause `❚❚`, prev `◀◀`, next `▶▶`, progress filled `━`, knob `●`, empty `─`, box `╭╮╰╯│─`, spinner `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏` at 80 ms, playing-row indicator cycling `▁▃▅` → `▃▅▁` → `▅▁▃` every 300 ms (only while playing; frozen `▃▃▃` in text-3 when paused). Every string goes through `widthOf`/`truncate`; truncation ends in `…`.
+
+### Layouts
+
+**Wide (≥ 100×30)**: left sidebar 24 cols on surface; main pane on bg; player bar 5 rows on surface across the full width at the bottom; a 1-col `│` border between sidebar and main.
+
+Sidebar, from row 1: `  ♪ ytm` (`♪` accent, `ytm` text bold), blank row, then nav rows `  Home`, `  Search`, `  Library`, `  Queue`, `  Now Playing`. Active row: `▌` in accent at col 0, label text bold, row bg surface-2. Inactive: text-2. At the sidebar's bottom (above the player): account name in text-2 truncated to 20, or `Signed out` in text-3.
+
+**Compact (80–99 cols or 24–29 rows)**: no sidebar; row 0 is a tab bar on surface: ` ♪ ytm ` then the tabs separated by two spaces; active tab text bold with `━` in accent under it on row 1; others text-2. Player bar shrinks to 3 rows (no art).
+
+**Too small (< 80×24)**: bg, centered two lines: `Terminal too small` (text bold) and `need 80×24 · have W×H` (text-3).
+
+### Player bar (wide: 5 rows)
+
+- Col 2–11, rows 0–4: album art 10×5 cells (kitty: the image; else half blocks = 10×10 px). No art yet: a surface-2 box with `♪` centered in text-3.
+- Col 14+: row 0 title bold text; row 1 artist text-2 (`Artist · Album`); row 3 the progress line: elapsed (text-3, `m:ss`) · bar · duration (text-3). Bar: filled `━` accent, knob `●` accent at the current position, rest `─` text-3. The knob moves smoothly: interpolate position between mpv `time-pos` updates at 30 fps while playing.
+- Right block (last 22 cols): row 1 controls `◀◀   ▶   ▶▶` centered (play shows `❚❚` while playing), `▶`/`❚❚` in accent, others text-2; row 3 volume `vol ` text-3 + 10-cell bar (`━` text-2 filled, `─` text-3 empty) + ` 80%` text-2.
+- Idle with empty queue: title row `Nothing playing` text-3, artist row `Press / to search` text-3, no bar.
+- Loading a track: the bar is replaced by the spinner + ` Loading…` in text-3.
+- Toasts appear right-aligned on the bar's row 0 for 1.5 s (success) or 4 s (error), sliding in from the right over 150 ms with a spring.
+
+Compact (3 rows, no art): row 0 `▶ Title · Artist` + right-aligned volume; row 1 the progress line; row 2 key hints in text-3.
+
+### Lists and tables (Search results, playlists, queue)
+
+- Row height 1. Columns: `#` (4, right-aligned, text-3), Title (flex, text), Artist (28%, text-2), Album (22%, text-2; hidden in compact), Time (6, right-aligned, text-3). Header row in text-3, no bold, then a `─` rule in border.
+- Hovered row: bg surface-2, `▌` accent at the row's first column.
+- Playing row: the `#` cell shows the playing indicator in accent; the title is accent.
+- Scroll: keep 3 rows of context above/below the cursor; a 1-col scrollbar at the right edge (track `│` border, thumb `┃` text-3) only when the list overflows.
+- Loading: 8 skeleton rows — bars of `▀▀▀` blocks in surface-2 at widths 60%, 45%, 70%, 50%… of the title column — with the spinner and `Loading…` above them.
+- Empty states centered in text-3: Search before typing `Search songs, albums, artists`; no results `No results for "<q>"`; empty queue `Queue is empty · press a on a song to add it`.
+
+### Search
+
+Input box 3 rows, rounded border (`╭╮╰╯`), border color border; focused → accent. Inside: `⌕ ` is NOT allowed (width risk); use `/ ` in text-3 then the text; placeholder `Search songs, albums, artists` in text-3. Suggestions: `getSearchSuggestions` debounced 250 ms, max 6, shown under the input in a box on surface; ↑/↓ moves, Enter picks; Esc closes.
+
+### Home
+
+Shelves: each section title in text bold with a blank row above; under it a row of cards. Card = 18 cols: art 18×9 cells (18×18 px half blocks; kitty: the image), then title (text, 1 line, truncated), then subtitle (text-2, 1 line). 2 cols between cards. ←/→ moves between cards, ↑/↓ between shelves; the focused card's title is accent and an accent `▔` line of 18 cols sits under it. Shelves scroll vertically; the focused shelf scrolls horizontally to keep the card visible.
+
+### Library
+
+Grid of playlist cards, same card as Home, wrapped to the pane width; subtitle `N songs`. Enter opens the playlist view.
+
+### Playlist view
+
+Header 7 rows: art 14×7 cells at left; right of it `PLAYLIST` text-3, the name in text bold, `Owner · N songs · total time` in text-2. Then the track table. Esc/Backspace back.
+
+### Now Playing (`5`, or Enter on the player bar)
+
+Background: vertical gradient from mix(accent, bg, 0.18) at the top row to bg at the bottom row (per row, interpolated in RGB). Left: the art as large as fits in a square of up to 44×22 cells (kitty: the image), 4 cols from the left, vertically centered. Right of it (gap 4): title bold text (up to 2 lines), artist text-2, `Album · Year` text-3, a blank row, a progress line like the player bar's at the full remaining width, the controls row, then `UP NEXT` text-3 and the next 5 queue entries (title text, artist text-2). The player bar stays at the bottom.
+
+### Album art pipeline
+
+- Thumbnail URLs from youtubei.js; request the size you need (Google image URLs take `=w<N>-h<N>`), download once, decode with `ffmpeg -loglevel error -i <file> -vf scale=W:H:flags=lanczos -f rawvideo -pix_fmt rgba -` to RGBA, `createImage`.
+- Cache files in `${XDG_CACHE_HOME:-~/.cache}/ytm/art/<sha1(url)>-<W>x<H>.rgba`; in memory LRU of 200 images.
+- Decode off the render path; until ready, draw the placeholder (surface-2 box with `♪`).
+
+### Motion and performance
+
+- Animations only where listed (accent transition, toast, knob interpolation, spinner, playing indicator). No other motion.
+- Redraw only on state change or while an animation runs; idle CPU < 1%.
+- Every frame ≤ 16 ms at 160×48; first frame < 300 ms.
+
+### Visual QA evidence (added to Evidence)
+
+10. PNG screenshots of the real rendered terminal (colors and images visible, not text dumps): Home, Search with results, Library, a playlist, Queue, Now Playing — each at 160×48 and 80×24 — plus the too-small screen. Render the app's ANSI output in xterm.js under Playwright's `chrome-headless-shell` (or an equivalent that renders truecolor and half blocks faithfully) and screenshot it. Close every browser you start; `pgrep -fc chrome-headless-shell` must be 0 at the end (don't touch the owner's normal Chrome).
+11. Measured: frame time p95 at 160×48 while playing, idle CPU, first frame.
+
+## Visualizer (supersedes "Album art pipeline" only where they conflict)
+
+Reference prototype (exact math): a local HTML prototype (`vis.html`, not in the repo).
+
+### Audio pipeline (real analysis, no fake animation)
+
+- Per track, run `yt-dlp -f bestaudio -g --js-runtimes node <url>` once (plus cookies when signed in); cache the direct URL in memory for its lifetime.
+- Give that direct URL to mpv (`loadfile <direct url>`), which skips mpv's ytdl hook and starts faster.
+- In parallel, decode the same URL: `ffmpeg -loglevel error -i <direct url> -ac 1 -ar 22050 -f s16le -` streamed into a growing in-memory Int16Array. Measured here: a 4:08 track decodes in 0.46 s (10.9 MB). Free it when the track leaves the queue window (current, previous, next).
+- Clock: the last mpv `time-pos`, plus the time elapsed since that update while playing (frozen when paused). On seek, use the new `time-pos`. Read the PCM window ending at the clock.
+- FFT: radix-2, 2048 samples, Hann window, written in TS (no native deps), run once per rendered frame.
+- Bands, all log-spaced from 40 Hz to 16 kHz:
+  - Width and count: bar width `BW` = 2 cols when the area is ≥ 120 cols, else 1; gap 1; count = min(64, max(16, floor((cols − 1) / (BW + 1)))).
+  - Value: the max magnitude in the band, mapped from dB −85…−12 to 0…1, then raised to the power 1.5.
+  - Smoothing: rising `v += (x − v) · 0.55`, falling `· 0.12` per frame.
+  - Peaks: hold 300 ms, then fall at 0.9 of the full height per second.
+- Beat: bass energy is the mean of squared magnitudes from 40 to 150 Hz. A beat fires when it is > 1.45 × the mean of the last 43 frames, > 0.02, and ≥ 250 ms after the previous beat. `beat` jumps to 1 and decays linearly to 0 over 200 ms.
+- Energy: the mean of all bands, smoothed `e += (x − e) · 0.2`.
+
+### Modes (`v` cycles; remembered in state.json)
+
+1. **Bars**: each bar is `BW` cols wide, built from full blocks `█` plus a top cell in eighth blocks `▁▂▃▄▅▆▇` for sub-cell height. A cell at height r takes color `palette[60 + 195·r/maxH]`, so bars run dark at the bottom and bright at the top. The peak cap is `▔` in `palette[255]`.
+2. **Scope**: a braille oscilloscope (2×4 dots per cell, U+2800 block).
+   - Points: 2·cols samples taken evenly across the 2048-sample window, centered vertically.
+   - Amplitude: rows · 0.42 · (1.2 + 0.6·beat).
+   - Line: consecutive points joined vertically. The current frame uses `palette[255]`; the 6 previous frames are drawn as a trail, frame t in `palette[255 − 30t]` mixed toward bg by t/7.
+3. **Plasma**: half blocks `▀` (fg = top pixel, bg = bottom pixel), so the pixel grid is cols × 2·rows.
+   - Pattern: `v = sin(x·0.11 + p) + sin(y·0.17 + 1.3p) + sin((x+y)·0.08 + 0.7p) + sin(d·0.16 − 2p)`, where d is the distance to (cols/2, rows) in pixels.
+   - Phase: `p += dt · (0.6 + 3.2·energy)`.
+   - Color: index `((v+4)/8·2 + 0.12p)·255 mod 510`, mirrored back over 255, so the palette cycles as in a classic demoscene plasma. Multiply its brightness by `0.5 + 0.45·band(x) + 0.25·beat`, with band(x) interpolated across the first 24 bands. Clamp to 255.
+
+### Palettes (`c` cycles; `A` toggles Auto, which rotates the palette every 32 beats; on by default)
+
+Each palette is a 256-entry ramp interpolated across its stops. A palette change crossfades over 600 ms with ease-out cubic.
+
+| Name | Stops |
+|---|---|
+| Album | 4 stops from the track's art: k-means (k=4) on the 64×64 RGBA, sorted by luminance; saturation boosted to ≥ 0.45 |
+| Winamp | `#003000` `#00C000` `#E0E000` `#FF2020` |
+| Synthwave | `#1A0B3B` `#7A1FA2` `#D53A9D` `#36E2F5` |
+| Amber CRT | `#1A0E00` `#8A4B00` `#FF9A00` `#FFE3A3` |
+| Game Boy | `#0F380F` `#306230` `#8BAC0F` `#9BBC0F` |
+| Vaporwave | `#B967FF` `#FF71CE` `#01CDFE` `#05FFA1` |
+
+The UI accent (active nav marker, progress bar, playing row, focus border) is `palette[200]` of the current palette, through the same crossfade, so the whole app re-tints with the music. When a track starts, the palette switches to Album, unless the user picked one with `c`.
+
+### Where it shows
+
+- **Fullscreen** (`f` from anywhere; `Esc` or `f` exits): the visualizer fills all 48 rows. Overlay: row 0 holds the title (bold) and artist (text-2). The last row holds the compact progress line. Both hide after 4 s without input and reappear on any key.
+- **Now Playing**: the bottom 10 rows of the main pane, under UP NEXT, show the current mode, full pane width.
+- **Player bar** (wide layout): a 16-band mini spectrum in eighth blocks, 1 row, in the right block's row 0, in the accent color.
+- Paused: the loop stops and the last frame stays. Idle with an empty queue: no visualizer, just the empty states.
+
+### Speed and smoothness targets (measure and report each)
+
+- Render at 60 fps only while a visualizer is visible and playing. Otherwise redraw on change only; idle CPU < 1%.
+- Frame time p95 ≤ 8 ms at 160×48 in every mode, analysis included (FFT ≤ 1 ms). Only diff-changed cells are written (tui does this; don't defeat it).
+- Key press to updated frame ≤ 16 ms.
+- Enter on a search result to audible audio ≤ 1.5 s. When the current track passes 50%, prefetch the next track's direct URL, PCM and art, so `n` reaches audio in ≤ 0.5 s.
+- Search results on screen ≤ 1 s after Enter, with a 250 ms debounce on suggestions.
+- First frame ≤ 150 ms (native build) or ≤ 300 ms (node).
+
+### Evidence (add to the list)
+
+12. PNG screenshots of the real rendered terminal for each mode (Bars, Scope, Plasma) in Album and Synthwave, at 160×48 fullscreen and in Now Playing.
+13. Measured: fps and frame p95 per mode at 160×48, Enter→audio, n→audio with prefetch, idle CPU.
+14. A real E2E test: play a track, sample the analysis for 3 s, and assert that bands are non-zero and at least 2 beats were detected. Also assert that pause freezes the frame (no redraws for 1 s).
+
+## Agents and DJ mode
+
+(Owner note, 2026-12-06: the screens are being reskinned to a 2000s desktop-media-player look; hold polish on Home/Search/Library/Queue until the skin spec lands. Keep the layout code thin.)
+
+### Architecture
+
+- `ytm daemon` owns mpv, the queue, PCM analysis, history and taste. It listens on `$XDG_RUNTIME_DIR/ytm/ytm.sock` (dir 0700, socket 0600) with newline-delimited JSON-RPC 2.0.
+- `ytm` (the TUI) and every CLI command connect to it. If it isn't running, they start it detached (`ytm daemon --detach`, pidfile beside the socket).
+- The daemon exits after 10 min with nothing playing and no clients.
+- Music keeps playing when the TUI closes: `q` closes the UI only; `Q` stops playback and the daemon. Update the Keys table.
+- Events go to subscribed clients: `track-changed`, `state-changed`, `queue-changed`, `mood-changed`, `agent-action`.
+
+### RPC methods (each also a CLI command; `--json` prints the raw result)
+
+| Method | CLI | Notes |
+|---|---|---|
+| `status` | `ytm now [--json]` | track, position, duration, paused, volume, mood, source of the queue (user/agent), dj on/off |
+| `search {query, type=song, limit=10}` | `ytm search "<q>" [--json]` | |
+| `play {query \| videoId \| playlistId, when=now\|next\|queue}` | `ytm play "<q>" [--next\|--queue]` | `query` plays the top song result |
+| `queue.list` / `queue.add` / `queue.remove` / `queue.clear` | `ytm queue [add\|rm\|clear]` | |
+| `pause` / `resume` / `toggle` / `next` / `prev` / `seek {seconds}` / `volume {level}` | `ytm pause\|resume\|next\|prev\|seek\|vol` | |
+| `mood.set {mood, reason, source=user\|agent, when=next\|now}` | `ytm mood <mood> [--reason "..."] [--now]` | the CLI sends source=user unless `--agent` |
+| `moods` | `ytm moods` | the fixed moods below plus YT Music's "Moods & genres" (getExplore) |
+| `taste {refresh=false}` | `ytm taste [--json] [--refresh]` | |
+| `history {limit=50}` | `ytm history [--json]` | |
+| `dj {on\|off}` | `ytm dj on\|off` | default on |
+
+### Moods
+
+Each mood is a recipe: energy (0–1), vocals (yes/low/no), YT Music category to match in Moods & genres, and keyword seeds.
+
+| Mood | Energy | Vocals | Seeds |
+|---|---|---|---|
+| focus | 0.5 | low | focus, instrumental, electronic |
+| deep-work | 0.55 | no | deep focus, instrumental, downtempo |
+| debugging | 0.3 | no | calm, ambient, lo-fi |
+| refactor | 0.4 | no | lo-fi beats, chillhop |
+| writing | 0.35 | low | acoustic, piano, chill |
+| shipping | 0.75 | yes | upbeat, indie electronic |
+| celebrate | 0.9 | yes | one upbeat taste track, then back to the previous mood |
+| late-night | 0.35 | low | late night, synthwave, chill |
+| incident | 0.15 | no | ambient, drone; or pause if the user's state says so |
+| break | 0.7 | yes | the user's favorites |
+
+Resolving a mood builds 12 tracks after the current one:
+- Sources: taste artists × mood seeds (song search), the matching YT Music mood playlist, and the radio (`getUpNext` automix) of a top taste track that fits.
+- Filtering: dedupe, skip anything played in the last 7 days, skip anything disliked.
+- Order: interleave by taste weight.
+
+### Taste (local only, never sent anywhere)
+
+- Top 20 artists, weighted:
+  - liked songs ("LM" playlist) ×3
+  - library playlists ×1
+  - local plays in the last 90 days ×2
+  - a skip under 30 s counts −1
+- Disliked: tracks skipped under 30 s at least twice.
+- Also kept: the last 20 tracks.
+- Stored at `${XDG_STATE_HOME:-~/.local/state}/ytm/taste.json`, refreshed daily. History goes to `.../ytm/history.jsonl` (track, start, end, skipped, source).
+
+### Etiquette (enforced by the daemon, not only the skill)
+
+- An agent's `mood.set` with `when=now` is rejected unless the call says `userAsked: true`. The default `when=next` replaces only the upcoming queue.
+- Manual lock: any user play, skip or queue edit in the last 20 min makes agent mood changes fail with `{error: "user-picked", until}`. Agents must tell the user, not retry.
+- At most one agent mood change per 10 min (`{error: "rate-limited", retryAfter}`).
+- When the user paused, agents can't resume without `userAsked: true`.
+- `dj off` rejects every agent call except `status`, `taste` and `moods`.
+- Every agent action is logged with its reason. The TUI shows a 4 s toast `Agent · <mood> · <reason>`, and an `AGENT` indicator in the player while the queue came from an agent.
+
+### MCP and skill
+
+- `ytm mcp`: a stdio MCP server (`@modelcontextprotocol/sdk`) with tools `ytm_now_playing`, `ytm_search`, `ytm_play`, `ytm_queue`, `ytm_control`, `ytm_set_mood`, `ytm_taste`, `ytm_moods`. Each tool description states the etiquette above. Agent calls send source=agent.
+- `skills/ytm-dj/SKILL.md` in the repo: a Claude Code skill, with a description that triggers on music requests and on starting or finishing focused coding work when DJ mode is on. It explains:
+  - how to read the coding mood from the agent's own context:
+    - failing tests or stack traces → debugging
+    - long implementation → deep-work
+    - cleanup → refactor
+    - docs or specs → writing
+    - all green, a PR merged or a deploy done → celebrate, then back
+    - a production incident → incident
+    - after 22:00 local → late-night
+  - to read `taste` first and combine it with the mood.
+  - to change music only at natural boundaries (a task starts or ends, a state change).
+  - to tell the user in one line what it queued and why.
+  - to never fight the manual lock.
+- `ytm agent install`: symlinks the skill into `~/.claude/skills/ytm-dj`. If `claude` is on PATH, it runs `claude mcp add --scope user ytm -- <absolute ytm path> mcp`. It prints an AGENTS.md snippet for other agents (Codex). `ytm agent uninstall` reverses it.
+
+### Evidence (add)
+
+15. Real E2E, daemon and CLI:
+    - `ytm play "daft punk get lucky"` → `status` shows it playing.
+    - `ytm mood debugging --agent --reason "tests failing"` → ≥ 10 tracks after the current one, current track unchanged.
+    - After a manual `ytm next`, an agent mood call → `user-picked`.
+    - A second agent call within 10 min → `rate-limited`.
+16. MCP: spawn `ytm mcp`, list the tools, call `ytm_now_playing` and `ytm_set_mood`.
+17. `ytm agent install` → the skill symlink exists and `claude mcp list` shows `ytm`. Leave it installed; the owner wants it.
+18. Closing the TUI keeps the music playing; `Q` stops it.

@@ -1,0 +1,258 @@
+import { type ChildProcess, spawn } from "node:child_process"
+import { existsSync, rmSync } from "node:fs"
+import { connect, type Socket } from "node:net"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { findExecutable } from "./doctor.ts"
+
+export interface PlayerEvents {
+  /** Something the view shows changed: pause, duration, idle, loading. */
+  onChange: () => void
+  /** The file ended on its own (`eof`) or failed (`error`). */
+  onEnd: (reason: "eof" | "error", message: string) => void
+}
+
+let instances = 0
+
+/** mpv, spawned once and driven over its JSON IPC socket. */
+export class Player {
+  readonly available: boolean
+  readonly socketPath: string
+  timePos = 0
+  /** When `timePos` was last heard, in ms (performance.now). */
+  timeAt = 0
+  duration = 0
+  paused = false
+  idle = true
+  loading = false
+  volume: number
+  /** When the current file was asked for, and when its audio started, in ms. */
+  loadStartedAt = 0
+  audioStartedAt = 0
+
+  private process: ChildProcess | null = null
+  private socket: Socket | null = null
+  private ready: Promise<void> | null = null
+  private buffer = ""
+  private nextId = 1
+  private waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
+  // end-file for a file we replaced says `stop`; only the loaded file's own end counts.
+  private loadSerial = 0
+  private closed = false
+
+  private cookies: string | null
+  private events: PlayerEvents
+
+  constructor(volume: number, cookies: string | null, events: PlayerEvents) {
+    this.cookies = cookies
+    this.events = events
+    this.volume = volume
+    this.available = findExecutable("mpv") !== null
+    const dir = process.env.XDG_RUNTIME_DIR || tmpdir()
+    instances++
+    this.socketPath = join(dir, instances === 1 ? `ytm-${process.pid}.sock` : `ytm-${process.pid}-${instances}.sock`)
+  }
+
+  /** Starts mpv when it's first needed. */
+  private start(): Promise<void> {
+    if (this.ready) return this.ready
+    this.ready = new Promise<void>((resolve, reject) => {
+      const mpv = findExecutable("mpv")
+      if (!mpv) return reject(new Error("mpv not found: sudo apt install mpv"))
+      rmSync(this.socketPath, { force: true })
+      const ytdlp = findExecutable("yt-dlp")
+      const raw = ["js-runtimes=node"]
+      if (this.cookies) raw.unshift(`cookies=${this.cookies}`)
+      const args = [
+        "--idle=yes",
+        "--no-video",
+        "--no-terminal",
+        `--input-ipc-server=${this.socketPath}`,
+        `--volume=${this.volume}`,
+        "--ytdl-format=bestaudio",
+        `--ytdl-raw-options=${raw.join(",")}`,
+      ]
+      if (ytdlp) args.push(`--script-opts=ytdl_hook-ytdl_path=${ytdlp}`)
+      const child = spawn(mpv, args, { stdio: "ignore" })
+      this.process = child
+      child.on("exit", () => {
+        this.process = null
+        this.socket = null
+        this.ready = null
+        if (!this.closed) {
+          this.idle = true
+          this.loading = false
+          this.events.onChange()
+        }
+      })
+      const started = Date.now()
+      const attempt = () => {
+        if (this.closed) return reject(new Error("closed"))
+        if (!existsSync(this.socketPath)) {
+          if (Date.now() - started > 5000) return reject(new Error("mpv did not start"))
+          setTimeout(attempt, 20)
+          return
+        }
+        const socket = connect(this.socketPath)
+        socket.setEncoding("utf8")
+        socket.on("connect", () => {
+          this.socket = socket
+          for (const [i, name] of ["time-pos", "duration", "pause", "idle-active", "volume"].entries()) {
+            this.send(["observe_property", i + 1, name]).catch(() => undefined)
+          }
+          resolve()
+        })
+        socket.on("data", (chunk: string) => this.read(chunk))
+        socket.on("error", () => {
+          if (!this.socket) setTimeout(attempt, 20)
+        })
+      }
+      attempt()
+    })
+    this.ready.catch(() => {
+      this.ready = null
+    })
+    return this.ready
+  }
+
+  private read(chunk: string): void {
+    this.buffer += chunk
+    let at: number
+    while ((at = this.buffer.indexOf("\n")) >= 0) {
+      const line = this.buffer.slice(0, at)
+      this.buffer = this.buffer.slice(at + 1)
+      if (!line.trim()) continue
+      let message: Record<string, any>
+      try {
+        message = JSON.parse(line)
+      } catch {
+        continue
+      }
+      if (typeof message.request_id === "number" && this.waiting.has(message.request_id)) {
+        const waiter = this.waiting.get(message.request_id)!
+        this.waiting.delete(message.request_id)
+        if (message.error === "success") waiter.resolve(message.data)
+        else waiter.reject(new Error(String(message.error)))
+        continue
+      }
+      this.event(message)
+    }
+  }
+
+  private event(message: Record<string, any>): void {
+    switch (message.event) {
+      case "property-change": {
+        const { name, data } = message
+        if (name === "time-pos") {
+          if (typeof data === "number") {
+            this.timePos = data
+            this.timeAt = performance.now()
+            if (this.loading && data > 0) {
+              this.loading = false
+              this.audioStartedAt = performance.now()
+              this.events.onChange()
+            }
+          }
+          return
+        }
+        if (name === "duration") this.duration = typeof data === "number" ? data : 0
+        else if (name === "pause") this.paused = data === true
+        else if (name === "idle-active") this.idle = data === true
+        else if (name === "volume" && typeof data === "number") this.volume = Math.round(data)
+        this.events.onChange()
+        return
+      }
+      case "end-file": {
+        const reason = message.reason
+        if (reason === "eof" || reason === "error") {
+          this.loading = false
+          this.events.onEnd(reason, String(message.file_error ?? "playback failed"))
+        }
+        return
+      }
+    }
+  }
+
+  send(command: unknown[]): Promise<unknown> {
+    const socket = this.socket
+    if (!socket) return Promise.reject(new Error("mpv not running"))
+    const id = this.nextId++
+    return new Promise((resolve, reject) => {
+      this.waiting.set(id, { resolve, reject })
+      socket.write(JSON.stringify({ command, request_id: id }) + "\n")
+    })
+  }
+
+  async get(name: string): Promise<unknown> {
+    await this.start()
+    return this.send(["get_property", name])
+  }
+
+  async load(videoId: string): Promise<void> {
+    this.loadSerial++
+    this.loading = true
+    this.timePos = 0
+    this.timeAt = performance.now()
+    this.duration = 0
+    this.loadStartedAt = performance.now()
+    this.audioStartedAt = 0
+    this.events.onChange()
+    await this.start()
+    await this.send(["loadfile", `https://music.youtube.com/watch?v=${videoId}`, "replace"])
+    await this.send(["set_property", "pause", false])
+  }
+
+  async stop(): Promise<void> {
+    this.loading = false
+    this.timePos = 0
+    this.duration = 0
+    this.events.onChange()
+    if (this.socket) await this.send(["stop"])
+  }
+
+  async togglePause(): Promise<void> {
+    if (!this.socket) return
+    await this.send(["cycle", "pause"])
+  }
+
+  async seek(seconds: number, mode: "relative" | "absolute" = "relative"): Promise<void> {
+    if (!this.socket || this.idle) return
+    if (mode === "absolute") this.timePos = seconds
+    else this.timePos = Math.max(0, this.timePos + seconds)
+    this.timeAt = performance.now()
+    await this.send(["seek", seconds, mode])
+  }
+
+  async setVolume(volume: number): Promise<void> {
+    this.volume = volume
+    if (this.socket) await this.send(["set_property", "volume", volume])
+  }
+
+  /** Where playback is now, moved on from the last `time-pos` while playing: for a smooth knob. */
+  position(now = performance.now()): number {
+    if (this.paused || this.idle || this.loading) return this.timePos
+    const moved = this.timePos + (now - this.timeAt) / 1000
+    // mpv reports a few times a second: never run more than a second past the last report.
+    const capped = Math.min(moved, this.timePos + 1)
+    return this.duration > 0 ? Math.min(capped, this.duration) : capped
+  }
+
+  quit(): void {
+    this.closed = true
+    try {
+      this.socket?.write(JSON.stringify({ command: ["quit"] }) + "\n")
+    } catch {
+      // Already gone.
+    }
+    const child = this.process
+    if (child) {
+      const timer = setTimeout(() => child.kill("SIGKILL"), 500)
+      timer.unref()
+      child.once("exit", () => clearTimeout(timer))
+      child.kill("SIGTERM")
+    }
+    this.socket?.destroy()
+    this.socket = null
+    rmSync(this.socketPath, { force: true })
+  }
+}

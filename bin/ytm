@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# ytm launcher: runs the TypeScript entry with Node (24+), wherever the link lives.
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+exec node "$(dirname "$SELF")/../src/main.ts" "$@"

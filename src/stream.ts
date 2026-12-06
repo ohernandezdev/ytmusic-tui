@@ -1,0 +1,91 @@
+import { execFile } from "node:child_process"
+import { findExecutable } from "./doctor.ts"
+
+const PREFETCH_PARALLEL = 2
+// The web music client, without the watch page and its configs: about 2.5 s instead of 4.5 s per
+// track (measured). If it fails, yt-dlp's defaults are tried once.
+const FAST = ["--extractor-args", "youtube:player_client=web_music;player_skip=webpage,configs"]
+
+/**
+ * Direct audio URLs from yt-dlp (`-f bestaudio -g`), resolved once per video and kept while they're
+ * valid. `url` resolves now; `prefetch` resolves in the background, two at a time.
+ */
+export class Streams {
+  private known = new Map<string, { url: Promise<string>; expires: number }>()
+  private waiting: string[] = []
+  private running = 0
+  private ytdlp = findExecutable("yt-dlp")
+  private cookies: string | null
+
+  constructor(cookies: string | null) {
+    this.cookies = cookies
+  }
+
+  url(id: string): Promise<string> {
+    const found = this.known.get(id)
+    if (found && found.expires > Date.now() + 5 * 60_000) return found.url
+    const url = this.resolve(id)
+    const entry = { url, expires: Date.now() + 5 * 3600_000 }
+    this.known.set(id, entry)
+    url.then(
+      (direct) => {
+        const expire = Number(new URL(direct).searchParams.get("expire"))
+        if (expire > 0) entry.expires = expire * 1000
+      },
+      () => {
+        if (this.known.get(id) === entry) this.known.delete(id)
+      },
+    )
+    return url
+  }
+
+  /** Whether the URL is resolved or on its way. */
+  has(id: string): boolean {
+    return this.known.has(id)
+  }
+
+  prefetch(id: string): void {
+    if (!id || this.known.has(id) || this.waiting.includes(id)) return
+    this.waiting.push(id)
+    this.pump()
+  }
+
+  private pump(): void {
+    while (this.running < PREFETCH_PARALLEL && this.waiting.length) {
+      // Newest first: the row the cursor is on now.
+      const id = this.waiting.pop()!
+      if (this.known.has(id)) continue
+      this.running++
+      this.url(id)
+        .catch(() => undefined)
+        .finally(() => {
+          this.running--
+          this.pump()
+        })
+    }
+  }
+
+  private async resolve(id: string): Promise<string> {
+    try {
+      return await this.run(id, FAST)
+    } catch {
+      return await this.run(id, [])
+    }
+  }
+
+  private run(id: string, extra: string[]): Promise<string> {
+    const ytdlp = this.ytdlp
+    if (!ytdlp) return Promise.reject(new Error("yt-dlp not found"))
+    const args = ["-f", "bestaudio", "-g", "--js-runtimes", "node", "--no-warnings", "--no-playlist", ...extra]
+    if (this.cookies) args.push("--cookies", this.cookies)
+    args.push(`https://music.youtube.com/watch?v=${id}`)
+    return new Promise((resolve, reject) => {
+      execFile(ytdlp, args, { timeout: 30_000, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+        const url = String(stdout).split("\n").find((line) => line.startsWith("http"))
+        if (url) return resolve(url.trim())
+        const reason = String(stderr).split("\n").find((line) => line.startsWith("ERROR:"))
+        reject(new Error(reason ? reason.replace(/^ERROR:\s*(\[[^\]]*\]\s*)?(\S+:\s*)?/, "") : (error?.message ?? "no audio")))
+      })
+    })
+  }
+}

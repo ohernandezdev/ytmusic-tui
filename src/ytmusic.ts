@@ -1,0 +1,270 @@
+import { Innertube, Log, Parser } from "youtubei.js"
+
+// youtubei.js prints parser warnings to the console, which would draw over the screen.
+Log.setLevel(Log.Level.NONE)
+
+export interface Track {
+  id: string
+  title: string
+  artists: string
+  album: string
+  /** Seconds, 0 when unknown. */
+  duration: number
+  /** A thumbnail URL, or "". */
+  thumb: string
+  year: string
+}
+
+export interface ListEntry {
+  kind: "song" | "playlist" | "album"
+  id: string
+  title: string
+  subtitle: string
+  thumb: string
+  track?: Track
+}
+
+export interface HomeSection {
+  title: string
+  items: ListEntry[]
+}
+
+export interface PlaylistSummary {
+  id: string
+  name: string
+  count: string
+  thumb: string
+}
+
+export interface PlaylistView {
+  name: string
+  /** The song count the page states, or "". */
+  count: string
+  owner: string
+  kind: "playlist" | "album"
+  thumb: string
+  tracks: Track[]
+}
+
+// youtubei.js nodes are loosely typed: read them through this.
+type Node = Record<string, any>
+
+function str(value: unknown): string {
+  if (value === undefined || value === null) return ""
+  if (typeof value === "string") return value === "N/A" ? "" : value
+  const text = (value as Node).text
+  if (typeof text === "string") return text === "N/A" ? "" : text
+  const s = String(value)
+  return s === "[object Object]" || s === "N/A" || s === "undefined" ? "" : s
+}
+
+function names(list: unknown): string {
+  return Array.isArray(list) ? list.map((a: Node) => str(a.name)).filter(Boolean).join(", ") : ""
+}
+
+/** The largest thumbnail URL of a node. */
+export function thumbOf(item: Node): string {
+  const list = item?.thumbnail?.contents ?? item?.thumbnails ?? item?.thumbnail
+  if (!Array.isArray(list) || !list.length) return ""
+  let best = list[0]
+  for (const t of list) if ((t?.width ?? 0) > (best?.width ?? 0)) best = t
+  return str(best?.url)
+}
+
+export function trackOf(raw: Node): Track | null {
+  const item = raw?.type === "PlaylistPanelVideoWrapper" ? raw.primary : raw
+  if (!item) return null
+  const id = str(item.id ?? item.video_id)
+  if (!id || (item.item_type && !["song", "video"].includes(item.item_type))) return null
+  const artists = names(item.artists) || names(item.authors) || str(item.author?.name ?? item.author)
+  return {
+    id,
+    title: str(item.title) || str(item.name) || id,
+    artists,
+    album: str(item.album?.name ?? item.album),
+    duration: Number(item.duration?.seconds ?? 0) || 0,
+    thumb: thumbOf(item),
+    year: str(item.year),
+  }
+}
+
+export class YTMusic {
+  private client: Promise<Innertube>
+  readonly signedIn: boolean
+
+  constructor(cookie: string) {
+    this.signedIn = cookie !== ""
+    this.client = Innertube.create({ cookie: cookie || undefined, retrieve_player: false, generate_session_locally: true })
+    this.client.catch(() => undefined)
+  }
+
+  async accountName(): Promise<string> {
+    const yt = await this.client
+    const info = (await yt.account.getInfo()) as Node
+    const accounts = (info.contents?.contents ?? []) as Node[]
+    const chosen = accounts.find((item) => item.is_selected) ?? accounts[0]
+    const name = str(chosen?.account_name)
+    if (!name) throw new Error("no account")
+    return name
+  }
+
+  async suggestions(query: string): Promise<string[]> {
+    const yt = await this.client
+    const sections = (await yt.music.getSearchSuggestions(query)) as Node[]
+    const out: string[] = []
+    for (const section of sections) {
+      for (const item of section.contents ?? []) {
+        const text = str(item.suggestion) || str(item.endpoint?.payload?.query)
+        if (text && !out.includes(text) && (item.type === "SearchSuggestion" || item.type === "HistorySuggestion")) out.push(text)
+      }
+    }
+    return out.slice(0, 6)
+  }
+
+  async search(query: string): Promise<Track[]> {
+    const yt = await this.client
+    const result = (await yt.music.search(query, { type: "song" })) as Node
+    const tracks: Track[] = []
+    for (const shelf of result.contents ?? []) {
+      if (shelf.type !== "MusicShelf") continue
+      for (const item of shelf.contents ?? []) {
+        const track = trackOf(item)
+        if (track) tracks.push(track)
+      }
+    }
+    return tracks
+  }
+
+  /** The automix after a song, without the song itself. */
+  async upNext(id: string): Promise<Track[]> {
+    const yt = await this.client
+    const panel = (await yt.music.getUpNext(id, true)) as Node
+    const tracks: Track[] = []
+    for (const item of panel.contents ?? []) {
+      const track = trackOf(item)
+      if (track && track.id !== id && !tracks.some((t) => t.id === track.id)) tracks.push(track)
+    }
+    return tracks
+  }
+
+  /**
+   * The home feed's shelves. youtubei.js' `getHomeFeed` throws on shelf types it doesn't know
+   * (`MusicGridCarouselShelfView`, signed in), so the page is parsed here and those are skipped.
+   */
+  async home(): Promise<HomeSection[]> {
+    const yt = await this.client
+    const sections: HomeSection[] = []
+    const first = await yt.actions.execute("/browse", { browseId: "FEmusic_home", client: "YTMUSIC" })
+    const page = Parser.parseResponse(first.data as never) as Node
+    const list = page.contents?.item()?.tabs?.find((tab: Node) => tab.selected)?.content
+    collectShelves(list?.contents ?? [], sections)
+    let continuation = list?.continuation
+    for (let more = 0; more < 2 && continuation; more++) {
+      const next = await yt.actions.execute("/browse", { client: "YTMUSIC", continuation })
+      const parsed = Parser.parseResponse(next.data as never) as Node
+      const contents = parsed.continuation_contents
+      collectShelves(contents?.contents ?? [], sections)
+      continuation = contents?.continuation
+    }
+    return sections
+  }
+
+  async library(): Promise<PlaylistSummary[]> {
+    const yt = await this.client
+    const library = (await yt.music.getLibrary()) as Node
+    const out: PlaylistSummary[] = []
+    for (const section of library.contents ?? []) {
+      for (const item of section.items ?? section.contents ?? []) {
+        if (item.item_type !== "playlist") continue
+        const id = str(item.id)
+        const name = str(item.title)
+        if (!id || !name) continue
+        out.push({ id, name, count: songCount(item), thumb: thumbOf(item) })
+      }
+    }
+    return out
+  }
+
+  async playlist(id: string, kind: "playlist" | "album" = "playlist"): Promise<PlaylistView> {
+    const yt = await this.client
+    if (kind === "album") {
+      const album = (await yt.music.getAlbum(id)) as Node
+      const header = album.header ?? {}
+      const name = str(header.title)
+      const owner = str(header.strapline_text_one) || names(header.author ? [header.author] : [])
+      const year = (str(header.subtitle).match(/\b(19|20)\d{2}\b/) ?? [""])[0]
+      const thumb = thumbOf(header) || thumbOf(album.background ?? {})
+      const tracks: Track[] = []
+      for (const item of album.contents ?? []) {
+        const track = trackOf(item)
+        if (!track) continue
+        track.album ||= name
+        track.artists ||= owner
+        track.thumb ||= thumb
+        track.year ||= year
+        tracks.push(track)
+      }
+      return { name, count: String(tracks.length), owner, kind, thumb, tracks }
+    }
+    let page = (await yt.music.getPlaylist(id)) as Node
+    const header = page.header ?? {}
+    const name = str(header.title)
+    const parts = str(header.subtitle).split("•").map((part) => part.trim()).filter(Boolean)
+    const owner =
+      str(header.strapline_text_one) ||
+      str(header.author?.name) ||
+      parts.find((part) => !/playlist/i.test(part) && !/^\d{4}$/.test(part)) ||
+      parts[0] ||
+      ""
+    const thumb = thumbOf(header) || thumbOf(page.background ?? {})
+    const tracks: Track[] = []
+    for (;;) {
+      for (const item of page.contents ?? []) {
+        const track = trackOf(item)
+        if (track) tracks.push(track)
+      }
+      if (!page.has_continuation || tracks.length >= 500) break
+      page = await page.getContinuation()
+    }
+    const count = (str(header.second_subtitle).match(/([\d.,]+)\s*(songs?|canciones?|tracks?)/i) ?? [])[1] ?? ""
+    return { name, count, owner, kind, thumb, tracks }
+  }
+}
+
+function songCount(item: Node): string {
+  const text = [str(item.song_count), str(item.item_count), str(item.subtitle)].join(" • ")
+  const match = text.match(/([\d.,]+)\s*(songs?|canciones?|tracks?)/i)
+  return match?.[1] ?? ""
+}
+
+function collectShelves(contents: Node[], sections: HomeSection[]): void {
+  for (const shelf of contents) {
+    if (shelf?.type !== "MusicCarouselShelf") continue
+    const title = str(shelf.header?.title)
+    const items: ListEntry[] = []
+    for (const item of shelf.contents ?? []) {
+      const entry = entryOf(item)
+      if (entry) items.push(entry)
+    }
+    if (title && items.length) sections.push({ title, items })
+  }
+}
+
+function entryOf(item: Node): ListEntry | null {
+  const title = str(item.title)
+  const itemType = str(item.item_type)
+  const subtitle = str(item.subtitle) || names(item.artists) || names(item.authors)
+  const thumb = thumbOf(item)
+  if (itemType === "song" || itemType === "video") {
+    const track = trackOf(item)
+    if (!track) return null
+    if (!track.artists) track.artists = subtitle.split("•")[0]?.trim() ?? ""
+    return { kind: "song", id: track.id, title: track.title, subtitle, thumb, track }
+  }
+  if (itemType === "playlist" || itemType === "album") {
+    const id = str(item.id)
+    if (!id) return null
+    return { kind: itemType, id, title, subtitle, thumb }
+  }
+  return null
+}
