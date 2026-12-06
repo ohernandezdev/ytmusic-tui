@@ -57,12 +57,57 @@ async function doctor(args: string[]): Promise<number> {
     }
   } else tier = { tier: "signed-out", via: "no cookies", checked: new Date().toISOString() }
   const ok = passes(list)
+  // Repairs: orphan sockets and pidfiles, extra or foreign daemons on this runtime dir, and
+  // cookies that exist but don't work (a signed-in request and a short stream request).
+  const repair = await import("./repair.ts")
+  const { lastBrowser } = await import("./auth.ts")
+  const findings = [...repair.orphans(), ...repair.daemonFindings()]
+  if (!DEMO) {
+    const browser = lastBrowser()
+    const music = new YTMusic(cookieHeader())
+    const withTimeout = <T,>(p: Promise<T>) => Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timed out")), 20_000).unref())])
+    const cookie = await repair.cookieFinding(
+      () => withTimeout(music.accountName()),
+      () => repair.streamStatus(cookiesPath()),
+      browser,
+      async () => {
+        if ((await login(["--browser", browser])) !== 0) throw new Error("ytm login failed")
+      },
+    )
+    if (cookie) findings.push(cookie)
+  }
+  const fix = args.includes("--fix")
+  const fixed = new Map<(typeof findings)[number], string>()
+  const ask = async (q: string): Promise<boolean> => {
+    if (!process.stdin.isTTY || args.includes("--json")) return false
+    const { createInterface } = await import("node:readline/promises")
+    const rl = createInterface({ input: process.stdin, output: process.stdout })
+    const answer = await rl.question(`${q} [y/N] `)
+    rl.close()
+    return /^y(es)?$|^s(i|í)?$/i.test(answer.trim())
+  }
+  const repairAll = async (): Promise<void> => {
+    for (const f of findings) {
+      if (!args.includes("--json")) process.stdout.write(`!!  ${f.text} — ${f.fix}\n`)
+      if (!f.apply || !(fix || (await ask(`    ${f.fix}?`)))) continue
+      try {
+        await f.apply()
+        fixed.set(f, "fixed")
+        if (!args.includes("--json")) process.stdout.write("    fixed\n")
+      } catch (error) {
+        fixed.set(f, `failed: ${(error as Error).message}`)
+        if (!args.includes("--json")) process.stdout.write(`    not fixed: ${(error as Error).message}\n`)
+      }
+    }
+    if (findings.some((f) => f.apply && !fixed.has(f)) && !fix && !process.stdin.isTTY && !args.includes("--json")) process.stdout.write("    run ytm doctor --fix to repair these\n")
+  }
   const { imageEngine } = await import("./ui/engine.ts")
   const { loadUi } = await import("./ui/settings.ts")
   const images = imageEngine(loadUi().images)
   const WHY: Record<string, string> = { setting: "set in Settings", ghostty: "Ghostty detected", kitty: "kitty detected", mux: "inside tmux/screen", noKitty: "this terminal has no kitty graphics", default: "the default" }
   if (args.includes("--json")) {
-    process.stdout.write(JSON.stringify({ ok, checks: list.map(({ line: _, ...c }) => c), tier: tier.error ? null : tier.tier, tierError: tier.error, demo: DEMO, images }, null, 2) + "\n")
+    await repairAll()
+    process.stdout.write(JSON.stringify({ ok, checks: list.map(({ line: _, ...c }) => c), tier: tier.error ? null : tier.tier, tierError: tier.error, demo: DEMO, images, findings: findings.map((f) => ({ id: f.id, text: f.text, fix: f.fix, ...(fixed.has(f) ? { result: fixed.get(f) } : {}) })) }, null, 2) + "\n")
     return ok ? 0 : 1
   }
   for (const check of list) process.stdout.write(check.line + "\n")
@@ -70,14 +115,16 @@ async function doctor(args: string[]): Promise<number> {
   if (DEMO) process.stdout.write("ok  demo YTM_DEMO=1: a made-up library, played without your account (Free quality)\n")
   else if (tier.error) process.stdout.write(`--  tier unknown (${tier.error})\n`)
   else process.stdout.write(`ok  tier ${TIER_NAMES[tier.tier]}${tier.via && tier.via !== "no cookies" ? ` (${tier.via})` : ""}\n`)
+  await repairAll()
   if (!ok) process.stdout.write("\nInstall what's missing, then run ytm doctor again.\n")
   return ok ? 0 : 1
 }
 
 const USAGE = `Usage:
   ytm                         open the player
-  ytm login [--browser chrome|chrome:"Profile 2"|firefox|safari|brave|edge] | logout | doctor [--json]
-  ytm now | search "<q>" | play "<q>" [--next|--queue] | queue [add "<q>"|rm <n>|clear]
+  ytm login [--browser chrome|chrome:"Profile 2"|firefox|safari|brave|edge] | logout | doctor [--fix] [--json]
+  ytm now | search "<q>" | play ["<q>"|--id <videoId>|--playlist <id>] [--next|--queue] [--user-asked] [--reason "..."]
+  ytm queue [add "<q>"|rm <n>|clear]
   ytm pause | resume | toggle | next | prev | seek <s|+s|-s> | vol [<n>|+n|-n] | stop
   ytm mood <mood> [--reason "..."] [--now] [--agent] | moods | taste [--refresh] | history | dj on|off | mediakeys on|off
   ytm like | shuffle | repeat | radio | queue next|mv|undo|jump | artist | album | eq | keys
@@ -85,10 +132,25 @@ const USAGE = `Usage:
   ytm config set <lang|bg|accent|icons|images|viz|frames> <value> | settings | fonts install | keys --debug | dev components [--print]
   ytm daemon [--detach] | mcp | agent install|uninstall
   Add --json for raw results. YTM_DEMO=1 shows a made-up library (no sign-in).
+  ytm help <command> (or ytm <command> --help): its flags. ytm doctor --fix repairs what it can.
 `
 
 async function main(): Promise<number> {
   const [command, ...rest] = process.argv.slice(2)
+  // `ytm help <cmd>` and `ytm <cmd> --help`: the command's usage at once, no daemon (an agent
+  // waited a minute for `ytm help play`).
+  const wantsHelp = (command === "help" && rest.length > 0) || (command !== undefined && command !== "help" && (rest.includes("--help") || rest.includes("-h")))
+  if (wantsHelp) {
+    const words = command === "help" ? rest : [command!, ...rest.filter((w) => w !== "--help" && w !== "-h")]
+    const { resolveCli, commandHelp } = await import("./cli.ts")
+    const found = resolveCli(words)
+    if (found) {
+      process.stdout.write(commandHelp(found.action))
+      return 0
+    }
+    process.stdout.write(USAGE)
+    return words[0] && !["login", "logout", "doctor", "daemon", "mcp", "agent", "dev", "keys", "fonts"].includes(words[0]) ? 2 : 0
+  }
   // macOS: Homebrew's bin for mpv, ffmpeg and yt-dlp, and for the daemon this process may start.
   const { childPath } = await import("./doctor.ts")
   const path = childPath()

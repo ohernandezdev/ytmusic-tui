@@ -68,6 +68,27 @@ export function parseArgs(action: ActionDef, words: string[]): { args: Record<st
   return { args, json, agent }
 }
 
+/**
+ * `ytm <cmd> --help` / `ytm help <cmd>`: the command's usage from the registry (its real flags),
+ * printed without starting or waiting for the daemon.
+ */
+export function commandHelp(action: ActionDef): string {
+  const words = action.cli.join(" ")
+  const usage: string[] = []
+  const lines: string[] = []
+  for (const spec of action.args) {
+    const flags = spec.flags ? Object.keys(spec.flags) : []
+    let form: string
+    if (spec.positional) form = spec.rest ? `<${spec.name}…>` : spec.type === "enum" ? spec.values!.join("|") : `<${spec.name}>`
+    else if (flags.length) form = flags.map((f) => (spec.flags![f] === "" ? `${f} <${spec.name}>` : f)).join("|")
+    else form = spec.type === "boolean" ? `--${spec.name}` : `--${spec.name} <${spec.name}>`
+    usage.push(spec.optional ? `[${form}]` : form)
+    lines.push(`  ${form.padEnd(28)} ${spec.description}${spec.type === "enum" && !spec.positional ? ` (${spec.values!.join(", ")})` : ""}`)
+  }
+  const aliases = (action.cliAliases ?? []).map((a) => `ytm ${a.join(" ")}`)
+  return [`Usage: ytm ${words}${usage.length ? ` ${usage.join(" ")}` : ""} [--json] [--agent]`, "", `  ${action.description}`, ...(lines.length ? ["", ...lines] : []), ...(aliases.length ? ["", `  Also: ${aliases.join(", ")}`] : [])].join("\n") + "\n"
+}
+
 /** Runs a CLI command line; the exit code. */
 export async function runCommand(argv: string[]): Promise<number> {
   const found = resolveCli(argv)

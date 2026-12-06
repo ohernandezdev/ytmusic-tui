@@ -2,7 +2,7 @@ import { execFile } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
-import { cookiesPath, hasCookies, writePrivate } from "./config.ts"
+import { configDir, cookiesPath, hasCookies, writePrivate } from "./config.ts"
 import { findExecutable } from "./doctor.ts"
 
 const KEEP = ["youtube.com", "google.com"]
@@ -145,8 +145,19 @@ export async function exportCookies(browser: string): Promise<void> {
       )
     })
     writePrivate(cookiesPath(), filterCookies(readFileSync(tmp, "utf8")))
+    // `ytm doctor` signs in again with the same browser when the cookies stop working.
+    writePrivate(join(configDir(), "login-browser"), browser)
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+/** The browser the last `ytm login` read (chrome when there was none). */
+export function lastBrowser(): string {
+  try {
+    return readFileSync(join(configDir(), "login-browser"), "utf8").trim() || "chrome"
+  } catch {
+    return "chrome"
   }
 }
 

@@ -310,6 +310,7 @@ export const es: Record<StringId, string> = {
   "settings.tested": "probado",
   "settings.untested": "sin probar",
   "settings.iconsAuto": "Auto (imágenes, si no los mejores glifos aquí)",
+  "doctor.noTty": "sin terminal (modo agente)",
   "font.ghostty": "Texto más grande: Ctrl+= ahora, o font-size = 14 en ~/.config/ghostty/config",
   "font.vte": "Texto más grande: Ctrl++ ahora, o Preferencias › Perfil › Tipografía",
   "font.apple": "Texto más grande: ⌘+ ahora, o Ajustes › Perfiles › Texto › Tipo de letra",

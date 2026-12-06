@@ -308,6 +308,7 @@ export const en = {
   "settings.tested": "tested",
   "settings.untested": "untested",
   "settings.iconsAuto": "Auto (images, else the best glyphs here)",
+  "doctor.noTty": "no terminal (agent mode)",
   "font.ghostty": "Bigger text: Ctrl+= now, or font-size = 14 in ~/.config/ghostty/config",
   "font.vte": "Bigger text: Ctrl++ now, or Preferences › Profile › Font",
   "font.apple": "Bigger text: ⌘+ now, or Settings › Profiles › Text › Font",

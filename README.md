@@ -40,7 +40,11 @@ $ ytm login
 $ ytm
 ```
 
-`ytm doctor` prints the install command for anything missing on your system. The requirements:
+`ytm doctor` prints the install command for anything missing on your system, and repairs what it
+can: cookies that stopped working (it signs in again with the browser you used last), sockets and
+pidfiles left by a daemon that's gone, a second daemon on the same runtime dir. A terminal asks
+first; `ytm doctor --fix` repairs without asking. `ytm help <command>` lists a command's flags.
+The requirements:
 
 | | Debian / Ubuntu | Fedora | Arch | macOS |
 |---|---|---|---|---|
@@ -321,8 +325,11 @@ $ npm test
 ```
 
 They need `ytm login` first. Each test file runs its own daemon in temporary dirs
-(`YTM_RUNTIME_DIR`, `XDG_STATE_HOME`), kills it on the way out even after a failure, and with
-`YTM_VOLUME` set the daemon never writes `state.json`. The tests read the English strings.
+(`YTM_RUNTIME_DIR` with mpv's socket in it, `XDG_STATE_HOME`, `XDG_CACHE_HOME`), never in
+`$XDG_RUNTIME_DIR` beside yours, kills it on the way out even after a failure, and with
+`YTM_VOLUME` set the daemon never writes `state.json`. yt-dlp only ever gets a copy of your
+cookies. `npm run guard:isolation` runs the suite against a stand-in user daemon and checks it
+was never touched. The tests read the English strings.
 
 - `test/components.test.ts`, `test/tokens.test.ts`: every component in every state; contrast over
   every background × accent preset.

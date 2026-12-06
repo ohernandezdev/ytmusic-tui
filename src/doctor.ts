@@ -181,8 +181,9 @@ export function checks(): Check[] {
   result.push(hasCookies() ? check("cookies", true, cookiesPath()) : check("account", false, "signed out", "sign in: ytm login (or try YTM_DEMO=1 ytm)", true))
   // The text size is the terminal's (ytm can't change it): how to make it bigger in this one.
   {
+    // An agent runs ytm without a terminal: say so instead of "unknown terminal".
     const term = detectTerminal(process.env)
-    result.push(check("terminal", true, `${term.name} · ${t(`font.${fontTipOf(term.id)}` as StringId)}`))
+    result.push(process.stdout.isTTY ? check("terminal", true, `${term.name} · ${t(`font.${fontTipOf(term.id)}` as StringId)}`) : check("terminal", true, t("doctor.noTty")))
   }
   return result
 }
