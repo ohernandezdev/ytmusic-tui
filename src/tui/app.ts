@@ -17,7 +17,7 @@ import { PRESETS } from "../eq.ts"
 import { getLang, hasString, isLang, longDate, setLang, shortTime, type StringId, t } from "../i18n/index.ts"
 import { RpcError } from "../rpc.ts"
 import { Canvas, type Hit } from "../ui/canvas.ts"
-import { type Ctx, type IconName, type IconSet, ScopeMotion, TerrainMotion, toastTtl } from "../ui/components/index.ts"
+import { type Ctx, drawsOctants, type IconName, type IconSet, ScopeMotion, TerrainMotion, toastTtl } from "../ui/components/index.ts"
 import { CellCache, type CellEngine, type CellImage, renderCells, squareCrop } from "../ui/image.ts"
 import { colorOf, IMAGE_SETTINGS, loadUi, saveUi, type UiSettings, VIZ_NAMES } from "../ui/settings.ts"
 import { imageEngine } from "../ui/engine.ts"
@@ -37,6 +37,7 @@ import { EMPTY_REMOTE, type FaultId, type Focus, type HomeTab, list, type MenuEn
 const DEMO = /^(1|true|yes)$/i.test(process.env.YTM_DEMO ?? "")
 const DOUBLE_MS = 400
 const UNDO_MS = 5000
+const OCTANTS = drawsOctants(process.env)
 const QUIT_MS = 1500
 /** C15: how long the fullscreen info row stays. */
 const INFO_MS = 4000
@@ -2148,7 +2149,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const tk = fade.at(now)
     // §17: pixel icons in sextants, or half blocks when that's the images setting.
     // §17: icons as images where the terminal shows them (kitty graphics), glyphs elsewhere.
-    const ctx: Ctx = { cv: canvas, tk, icons: ui.icons as IconSet, now, pointer, iconImage: images() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined }
+    const ctx: Ctx = { cv: canvas, tk, icons: ui.icons as IconSet, now, pointer, octants: OCTANTS, iconImage: images() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined }
     const r = s.remote
     const playing = !!r.track && !r.paused && !r.loading
     // C9: on pause the levels release over 400 ms, then stop.

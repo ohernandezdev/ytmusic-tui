@@ -35,7 +35,7 @@ import {
 } from "../../ui/components/index.ts"
 import { coverImageRect } from "../../ui/components/cover.ts"
 import { PRESETS } from "../../eq.ts"
-import { cardRows, contentPanel, eqPanel, faultHelp, fitCard, hintFrame, hints, localReason, NAV, nowPlaying, progressBlock, rail, rowList, sidebar, status, transport, vizArea, vizPanel } from "./parts.ts"
+import { cardRows, contentPanel, mobileCard, tabletCard, eqPanel, faultHelp, fitCard, hintFrame, hints, localReason, NAV, nowPlaying, progressBlock, rail, rowList, sidebar, status, transport, vizArea, vizPanel } from "./parts.ts"
 import type { VM } from "./vm.ts"
 import { hintBar } from "../../ui/components/keycap.ts"
 
@@ -105,7 +105,7 @@ function desktop(v: VM): void {
   const queueOn = v.panel("queue")
   const centerW = queueOn ? Math.max(44, Math.round(W * 0.33)) : right - x
   // §18 wide terminals: the cover grows with the column (40 % of it, up to 40×20).
-  const cw = Math.max(12, Math.min(40, Math.round(((centerW - 6) * 0.4) / 2) * 2))
+  const cw = Math.max(12, Math.min(40, Math.round(((centerW - 2) * 0.42) / 2) * 2))
   center(v, { x, y: top, w: centerW, h: bodyH }, [cw, cw / 2])
   if (queueOn) contentPanel(v, { x: x + centerW + 1, y: top, w: right - (x + centerW + 1), h: bodyH }, { tabs: "all" })
   if (hintsOn) hintFrame(v, { x: area.x, y: H - 4, w: area.w, h: 3 })
@@ -155,128 +155,71 @@ function npFrame(v: VM, r: { x: number; y: number; w: number; h: number }, cover
   nowPlaying(v, { x: inner.x, y: top, w: inner.w, h: rows }, size)
 }
 
-/** §8.2 Laptop: rail, Now Playing, the content frame with Cola · Explorar. */
+/** §8.2 / E19 Laptop: the shell (status inside), an unframed icon rail, Now Playing and the queue. */
 function laptop(v: VM): void {
-  const { W, H } = v
-  // The rule first: §17's 3×2 logo sits over it.
-  separator(v.ctx, 0, 1, W, v.ctx.tk.bg)
-  status(v)
+  const { H } = v
   const hintsOn = v.panel("hints")
-  const bottom = hintsOn ? H - 3 : H
-  const top = 2
-  let x = 0
+  const area = shell(v, hintsOn ? 3 : 0)
+  const top = area.y
+  const right = area.x + area.w
+  let x = area.x
   if (v.panel("sidebar")) {
-    rail(v, { x: 0, y: top, w: 8, h: bottom - top })
-    x = 9
+    rail(v, { x, y: top, w: 8, h: area.h })
+    x += 8
   }
   const queueOn = v.panel("queue")
-  const rightW = queueOn ? Math.max(40, W - x - 61) : 0
-  center(v, { x, y: top, w: W - x - (queueOn ? rightW + 1 : 0), h: bottom - top }, [24, 12])
-  if (queueOn) contentPanel(v, { x: W - rightW, y: top, w: rightW, h: bottom - top }, { tabs: "short" })
-  if (hintsOn) hintFrame(v, { x: 0, y: H - 3, w: W, h: 3 })
+  // The reference: Now Playing about 55 % of what's right of the rail, the queue the rest.
+  const centerW = queueOn ? Math.max(44, Math.round((right - x) * 0.55)) : right - x
+  const cw = Math.max(12, Math.min(32, Math.round((centerW * 0.45) / 2) * 2))
+  center(v, { x, y: top, w: centerW, h: area.h }, [cw, cw / 2])
+  if (queueOn) contentPanel(v, { x: x + centerW + 1, y: top, w: right - (x + centerW + 1), h: area.h }, { tabs: "short" })
+  if (hintsOn) hintFrame(v, { x: area.x, y: H - 4, w: area.w, h: 3 })
 }
 
-/** §8.3 Tablet: compact tabs Ahora · Cola · Explorar; the selected one; the bottom nav. */
+/** §8.3 / E20 Tablet: the shell, compact tabs Ahora · Cola · Explorar, the card, the bottom nav. */
 function tablet(v: VM): void {
-  const { W, H } = v
   const s = v.s
-  // The rule first: §17's 3×2 logo sits over it.
-  separator(v.ctx, 0, 1, W, v.ctx.tk.bg)
-  status(v)
+  const area = shell(v, 0)
   const queued = Math.max(0, s.queue.length - Math.max(0, s.remote.index + 1))
-  compactTabs(v.ctx, 1, 2, W - 2, [
+  compactTabs(v.ctx, area.x, area.y, area.w, [
     { label: t("tab.now"), icon: icon(v.ctx, "play"), big: "play", state: s.tabletTab === "now" && s.view === "home" ? "active" : "normal", on: v.on.tabletTab("now") },
     { label: t("tab.queue", { n: queued }), icon: icon(v.ctx, "queue"), big: "queue", state: s.tabletTab === "queue" && s.view === "home" ? "active" : "normal", on: v.on.tabletTab("queue") },
     { label: t("tab.explore"), icon: icon(v.ctx, "explore"), big: "explore", state: s.tabletTab === "explore" && s.view === "home" ? "active" : "normal", on: v.on.tabletTab("explore") },
   ])
   const hintsOn = v.panel("hints")
-  const navH = 3
-  const bottom = H - navH - (hintsOn ? 1 : 0)
-  const r = { x: 0, y: 3, w: W, h: bottom - 3 }
+  const navH = 4
+  const navY = area.y + area.h - navH
+  const top = area.y + 2
+  const bottom = navY - (hintsOn ? 1 : 0)
+  const r = { x: area.x, y: top, w: area.w, h: bottom - top }
   // The compact tabs above are the only tab strip (the content frame draws none of its own).
   if (s.view !== "home" || s.tabletTab !== "now") contentPanel(v, r, { tabs: "none" })
-  else {
-    const inner = frame(v.ctx, r, { state: v.focused("player") ? "hover" : "normal" })
-    const avail = inner.h
-    // §17: the 9×5 primary from 26 rows up; below, the 7×3 one between 3×2 pixel secondaries.
-    const size = H >= 26 ? fitCard(avail, undefined, true) : { ...fitCard(avail - 0), mid: true }
-    const rows = cardRows(size)
-    // Room for a visualizer under the card (≥ 6 rows): the card at the top, else centered.
-    const vizRows = v.panel("visualizer") ? avail - rows - 1 : 0
-    const top = vizRows >= 6 ? inner.y : inner.y + Math.max(0, Math.floor((avail - rows) / 2))
-    nowPlaying(v, { x: inner.x, y: top, w: inner.w, h: rows }, size)
-    if (vizRows >= 6) vizArea(v, { x: inner.x, y: top + rows + 1, w: inner.w, h: vizRows })
-  }
-  if (hintsOn) hintBar(v.ctx, 1, H - navH - 1, W - 2, hints(v))
+  else tabletCard(v, r)
+  if (hintsOn) hintBar(v.ctx, area.x, bottom, area.w, hints(v))
   bottomNav(
     v.ctx,
-    0,
-    H - navH,
-    W,
+    area.x,
+    navY,
+    area.w,
     [...NAV.slice(0, 4).map((n) => ({ icon: icon(v.ctx, n.icon), big: n.icon, label: t(n.label), state: (s.view === n.view ? "active" : "normal") as "active" | "normal", on: v.on.view(n.view) })), { icon: icon(v.ctx, "more"), big: "more" as const, label: t("nav.more"), on: v.on.act("windows") }],
     false,
+    true,
   )
 }
 
-/** §8.4 Mobile: the centered player column, or a list view; icon-only bottom nav. */
+/** §8.4 / E21 Mobile: the shell, the centered player column (or a list view), the icon nav. */
 function mobile(v: VM): void {
-  const { W, H } = v
   const s = v.s
-  status(v)
+  const area = shell(v, 0)
   const navH = 3
-  const body = { x: 0, y: 1, w: W, h: H - 1 - navH }
+  const body = { x: area.x, y: area.y, w: area.w, h: area.h - navH }
   if (s.view !== "home") contentPanel(v, body, { tabs: "short" })
-  else {
-    const inner = frame(v.ctx, body, { state: v.focused("player") ? "hover" : "normal" })
-    const tr = s.remote.track
-    // Under the cover: title, artist, time, progress, the 5-row transport (§17), gaps.
-    const free = inner.h - 10
-    const ch = Math.max(3, Math.min(12, free, Math.floor((inner.w - 6) / 2)))
-    const cw = ch * 2
-    const cx = inner.x + Math.floor((inner.w - cw) / 2)
-    let y = inner.y + Math.max(0, Math.floor((inner.h - ch - 10) / 2))
-    const ir = coverImageRect({ x: 0, y: 0, w: cw, h: ch })
-    cover(v.ctx, { x: cx, y, w: cw, h: ch }, { image: tr && !v.fault && tr.thumb ? v.cover(tr.thumb, ir.w, ir.h) : null, sharp: tr && !v.fault && tr.thumb ? v.sharp(tr.thumb, ir.w, ir.h) : null, state: tr && !v.fault ? "normal" : "disabled" })
-    // ‹ › beside the cover: previous / next track.
-    label(v.ctx, cx - 2, y + Math.floor(ch / 2), { level: "meta", text: "‹", w: 1, on: v.on.act("prev") })
-    label(v.ctx, cx + cw + 1, y + Math.floor(ch / 2), { level: "meta", text: "›", w: 1, on: v.on.act("next") })
-    y += ch + 1
-    if (v.fault) {
-      // H4: §11.4's block (✕ title, help, the fix's key) under the empty cover; ▶ on the primary.
-      const fw = Math.min(inner.w - 2, 44)
-      const rows = faultBlock(v.ctx, inner.x + Math.floor((inner.w - fw) / 2), y, fw, {
-        title: t(`fault.${v.fault.id}.title` as StringId),
-        help: faultHelp(v),
-        key: v.fault.key,
-        color: v.fault.color,
-        onKey: v.on.act(v.fault.key === "R" ? "retry" : "login"),
-      })
-      if (y + rows + 6 <= inner.y + inner.h) transport(v, inner.x, y + rows + 1, inner.w, "lg")
-      else if (y + rows + 4 <= inner.y + inner.h) transport(v, inner.x, y + rows + 1, inner.w, "md")
-    } else {
-      if (tr) {
-        label(v.ctx, inner.x, y, { level: "h1", text: `${tr.by === "agent" ? "◆ " : ""}${tr.title}`, w: inner.w, align: "center" })
-        label(v.ctx, inner.x, y + 1, { level: "meta", text: tr.artists, w: inner.w, align: "center", on: v.on.artist(tr) })
-        // #13: an agent's pick says so (and why) under the artist when the column has the rows.
-        if (tr.by === "agent" && v.s.remote.dj && y + 8 <= inner.y + inner.h) {
-          const tag = t("dj.pickTag")
-          const reason = localReason(tr.reason ?? "")
-          const tw = Math.min(inner.w, width(reason ? `${tag} · ${reason}` : tag))
-          agentTag(v.ctx, inner.x + Math.floor((inner.w - tw) / 2), y + 2, tw, { text: tag, reason, state: "active" })
-          y += 1
-        }
-      } else label(v.ctx, inner.x, y, { level: "h1", text: t("np.nothing"), w: inner.w, align: "center" })
-      progressBlock(v, inner.x, y + 2, inner.w)
-      // §17: Mobile uses the 9×5 primary (the 7×3 one when the column is short).
-      if (y + 9 <= inner.y + inner.h) transport(v, inner.x, y + 4, inner.w, "lg")
-      else if (y + 7 <= inner.y + inner.h) transport(v, inner.x, y + 4, inner.w, "md")
-    }
-  }
+  else mobileCard(v, body)
   bottomNav(
     v.ctx,
-    0,
-    H - navH,
-    W,
+    area.x,
+    area.y + area.h - navH,
+    area.w,
     NAV.map((n) => ({ icon: icon(v.ctx, n.icon), big: n.icon, label: t(n.label), state: (s.view === n.view ? "active" : "normal") as "active" | "normal", on: v.on.view(n.view) })),
     true,
   )

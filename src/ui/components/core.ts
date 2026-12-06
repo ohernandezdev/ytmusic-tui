@@ -28,6 +28,18 @@ export interface Ctx {
   frames?: "heavy" | "light"
   /** §17: an icon as an image (kitty graphics), `cols`×`rows` cells in `color`; null to draw the glyph. */
   iconImage?: (name: string, cols: number, rows: number, color: number, bg: number) => Image | null
+  /**
+   * The terminal draws Unicode 16 octants and the one-eighth blocks itself (Ghostty, kitty,
+   * WezTerm): the half-row progress band and the outlined keycaps; sextant / chip fallbacks else.
+   */
+  octants?: boolean
+}
+
+/** Whether this terminal draws octants itself (see Ctx.octants). */
+export function drawsOctants(env: NodeJS.ProcessEnv): boolean {
+  const term = env.TERM ?? ""
+  const program = (env.TERM_PROGRAM ?? "").toLowerCase()
+  return /ghostty|kitty/.test(term) || ["ghostty", "wezterm", "kitty"].includes(program)
 }
 
 export type OnHit = Hit["fn"]
@@ -130,6 +142,8 @@ const ICONS = {
   heartFull: ["\u{F02D1}", "♥"],
   add: ["\u{F0415}", "+"],
   more: ["\u{F01D8}", "⋯"],
+  chevronLeft: ["\u{F0141}", "❮"],
+  chevronRight: ["\u{F0142}", "❯"],
   play: ["\u{F040A}", "▶"],
   pause: ["\u{F03E4}", "❚❚"],
   prev: ["\u{F04AE}", "⏮"],

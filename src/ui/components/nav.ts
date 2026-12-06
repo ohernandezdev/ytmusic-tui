@@ -44,12 +44,18 @@ export function railItem(ctx: Ctx, x: number, y: number, p: Omit<NavProps, "labe
   const { cv, tk } = ctx
   const bg = tk.panel
   if (p.big) {
-    // §17: a 6×3 box around a 2×1 icon; every item boxed (accent-dim), the active one accent.
-    const s = hov(ctx, { x, y, w: 6, h: 3 }, p.state)
-    box(ctx, { x, y, w: 6, h: 3 }, s === "active" || s === "hover" ? tk.accent : s === "disabled" ? tk.disabled : tk.accentDim, bg)
-    const fg = s === "disabled" ? tk.disabled : s === "active" || s === "hover" ? tk.accent : tk.text
-    pixelIcon(ctx, x + 2, y + 1, { name: p.big, size: "sm", fg, bg })
-    hit(ctx, { x, y, w: 6, h: 3 }, s === "disabled" ? undefined : p.on)
+    // E19: a 6×3 slot around a 2×1 icon; only the active one boxed (accent over active-fill),
+    // hover accent-dim, the rest bare icons in accent (the reference's rail).
+    // E19: a 6×4 slot around a 4×2 icon (the reference's rail icons are about twice the text).
+    const s = hov(ctx, { x, y, w: 6, h: 4 }, p.state)
+    const fill = s === "active" ? tk.activeFill : bg
+    if (s === "active" || s === "hover") {
+      box(ctx, { x, y, w: 6, h: 4 }, s === "active" ? tk.accent : tk.accentDim, bg)
+      cv.fill(x + 1, y + 1, 4, 2, 0x20, tk.text, fill)
+    }
+    const fg = s === "disabled" ? tk.disabled : tk.accent
+    pixelIcon(ctx, x + 1, y + 1, { name: p.big, size: "lg", fg, bg: fill })
+    hit(ctx, { x, y, w: 6, h: 4 }, s === "disabled" ? undefined : p.on)
     return
   }
   const s = hov(ctx, { x, y, w: 5, h: 3 }, p.state)
@@ -64,11 +70,12 @@ export function railItem(ctx: Ctx, x: number, y: number, p: Omit<NavProps, "labe
  * §8.3 / §8.4 bottom nav, 3 rows: a `rule` line, the items, then (Tablet) a `▔` underline in
  * `accent` under the active one. With `iconsOnly` (Mobile) the active icon is outlined over the 3 rows.
  */
-export function bottomNav(ctx: Ctx, x: number, y: number, w: number, items: NavProps[], iconsOnly: boolean): void {
+export function bottomNav(ctx: Ctx, x: number, y: number, w: number, items: NavProps[], iconsOnly: boolean, stacked = false): void {
   const { cv, tk } = ctx
   const bg = tk.panel
   const n = items.length
   if (!n) return
+  if (stacked) return stackedNav(ctx, x, y, w, items)
   if (!iconsOnly) hline(ctx, x, y, w, 0x2500, tk.rule, bg)
   const slot = Math.floor(w / n)
   items.forEach((item, i) => {
@@ -86,5 +93,33 @@ export function bottomNav(ctx: Ctx, x: number, y: number, w: number, items: NavP
     if (label) cv.put(cx + iconW + 1, y + 1, label, fg, bg, s === "active" ? BOLD : 0)
     if (!iconsOnly && s === "active") hline(ctx, cx, y + 2, tw, 0x2594, tk.accent, bg)
     hit(ctx, { x: sx, y, w: slot, h: 3 }, s === "disabled" ? undefined : item.on)
+  })
+}
+
+/**
+ * E20 Tablet bottom nav, 4 rows: a `rule` line, then per item a 2×1 icon above its label; the
+ * active item on an active-fill tint with an accent `▔` underline.
+ */
+function stackedNav(ctx: Ctx, x: number, y: number, w: number, items: NavProps[]): void {
+  const { cv, tk } = ctx
+  const bg = tk.panel
+  hline(ctx, x, y, w, 0x2500, tk.rule, bg)
+  const slot = Math.floor(w / items.length)
+  items.forEach((item, i) => {
+    const sx = x + i * slot
+    const s = hov(ctx, { x: sx, y: y + 1, w: slot, h: 3 }, item.state)
+    const fg = s === "disabled" ? tk.disabled : s === "active" || s === "hover" ? tk.accent : tk.text
+    const label = ellipsize(item.label, slot - 2)
+    const lw = width(label)
+    const bw = Math.min(slot - 1, Math.max(lw, 2) + 4)
+    const bx = sx + Math.floor((slot - bw) / 2)
+    const fill = s === "active" ? tk.activeFill : bg
+    if (s === "active") cv.fill(bx, y + 1, bw, 2, 0x20, fg, fill)
+    const ix = sx + Math.floor((slot - 2) / 2)
+    if (item.big) pixelIcon(ctx, ix, y + 1, { name: item.big, size: "sm", fg, bg: fill })
+    else cv.put(sx + Math.floor((slot - width(item.icon)) / 2), y + 1, item.icon, fg, fill, s === "active" ? BOLD : 0)
+    cv.put(sx + Math.floor((slot - lw) / 2), y + 2, label, fg, fill, s === "active" ? BOLD : 0)
+    if (s === "active") hline(ctx, bx, y + 3, bw, 0x2594, tk.accent, bg)
+    hit(ctx, { x: sx, y: y + 1, w: slot, h: 3 }, s === "disabled" ? undefined : item.on)
   })
 }

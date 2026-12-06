@@ -19,6 +19,7 @@ import {
   heart,
   type Hint,
   hintBar,
+  hintPanel,
   icon,
   iconButton,
   label,
@@ -41,6 +42,7 @@ import {
   spectrum,
   statusBar,
   type IconName,
+  pixelIcon,
   type State as CState,
   tallTabs,
   terrain,
@@ -163,14 +165,14 @@ export function djLine(v: VM, x: number, y: number, w: number): void {
 }
 
 /** §6.5 / §17 rail (Laptop): a 6×3 box per nav item around its 2×1 icon; Settings last (§18). */
+/** E19: the icon rail, unframed (the reference's), its items 3 rows apart. */
 export function rail(v: VM, r: Rect): void {
-  frame(v.ctx, r, { state: v.focused("nav") ? "hover" : "normal" })
-  let y = r.y + 1
+  let y = r.y
   NAV.forEach((n, i) => {
-    if (y + 3 > r.y + r.h - 4) return
+    if (y + 4 > r.y + r.h - 4) return
     const active = v.s.view === n.view
     railItem(v.ctx, r.x + 1, y, { icon: icon(v.ctx, n.icon), big: n.icon, state: active ? "active" : v.focused("nav") && v.s.navCursor === i ? "hover" : "normal", on: v.on.view(n.view) })
-    y += 3
+    y += 4
   })
   const sy = r.y + r.h - 4
   if (sy >= y) railItem(v.ctx, r.x + 1, sy, { icon: icon(v.ctx, "settings"), big: "settings", state: v.s.overlay?.kind === "settings" ? "active" : v.focused("nav") && v.s.navCursor === NAV_SETTINGS ? "hover" : "normal", on: v.on.act("settings") })
@@ -189,7 +191,8 @@ function titleBlock(v: VM, x: number, y: number, w: number, opts: { album: boole
   // E6: with room, a blank row between the lines (the reference's rhythm).
   const step = opts.spaced ? 2 : 1
   label(v.ctx, x, y, { level: "h1", text: tr.title, w, align })
-  label(v.ctx, x, y + step, { level: "body", text: tr.artists, w, align, on: v.on.artist(tr) })
+  // E6: the title bold in text; the artist a step down, in text-2.
+  label(v.ctx, x, y + step, { level: "meta", text: tr.artists, w, align, on: v.on.artist(tr) })
   let rows = 1 + step
   const sameAsTitle = tr.album && tr.album.replace(/\s*\(feat\..*?\)/i, "").toLowerCase() === tr.title.replace(/\s*\(feat\..*?\)/i, "").toLowerCase()
   if (opts.album && tr.album && !sameAsTitle) {
@@ -288,7 +291,7 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
   if (showTrack) {
     const boxed = size.buttons === "boxed"
     // §17: 7×4 action buttons with 3×2 pixel icons when the cover is tall enough for them.
-    const bigButtons = boxed && !!size.big && ch >= 6
+    const bigButtons = boxed && !!size.big && ch >= 6 && tw >= 26
     const bh = 3
     // E6 / E7: the text top-aligned with the cover, the buttons bottom-aligned with it.
     const spaced = ch - (boxed ? bh : 1) >= 6
@@ -297,8 +300,8 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
     // M14: + adds to a playlist (not there yet: disabled), never the playing song again.
     if (bigButtons) {
       iconButton(v.ctx, tx, by, { icon: "", big: r.liked ? "heartFull" : "heart", toggled: r.liked, on: v.on.act("like", tr ? { videoId: tr.id, track: tr } : {}) })
-      iconButton(v.ctx, tx + 10, by, { icon: "", big: "add", state: "disabled" })
-      iconButton(v.ctx, tx + 20, by, { icon: "", big: "more", on: v.on.rowMenu("player", 0) })
+      iconButton(v.ctx, tx + 9, by, { icon: "", big: "add", state: "disabled" })
+      iconButton(v.ctx, tx + 18, by, { icon: "", big: "more", on: v.on.rowMenu("player", 0) })
     } else if (boxed) {
       iconButton(v.ctx, tx, by, { icon: r.liked ? icon(v.ctx, "heartFull") : icon(v.ctx, "heart"), toggled: r.liked, on: v.on.act("like", tr ? { videoId: tr.id, track: tr } : {}) })
       iconButton(v.ctx, tx + 6, by, { icon: icon(v.ctx, "add"), state: "disabled" })
@@ -666,9 +669,96 @@ export function hints(v: VM): Hint[] {
 
 /** §8.1 the hint bar frame (3 rows). */
 export function hintFrame(v: VM, r: Rect): void {
-  const inner = frame(v.ctx, r, {})
-  hintBar(v.ctx, inner.x, inner.y, inner.w, hints(v), f2(v))
+  hintPanel(v.ctx, r, hints(v), f2(v))
 }
 const f2 = (v: VM) => (v.s.focus === "search" ? 1 : 2)
 
 export { width }
+
+/**
+ * E20 Tablet Now Playing: the cover on the left; beside it the title block with the action
+ * buttons bottom-aligned to the cover, and right of that the waveform, time and progress; the
+ * transport centered below.
+ */
+export function tabletCard(v: VM, r: Rect): void {
+  const rem = v.s.remote
+  const tr = rem.track
+  const showTrack = !!tr && !v.fault
+  const tRows = r.h >= 20 ? 5 : 3
+  const ch = Math.max(6, Math.min(14, r.h - tRows - 2, Math.floor((r.w * 0.24) / 2)))
+  const cw = ch * 2
+  const y = r.y + Math.max(0, Math.floor((r.h - ch - 1 - tRows) / 2))
+  const ir = coverImageRect({ x: 0, y: 0, w: cw, h: ch })
+  cover(v.ctx, { x: r.x + 1, y, w: cw, h: ch }, { image: showTrack && tr!.thumb ? v.cover(tr!.thumb, ir.w, ir.h) : null, sharp: showTrack && tr!.thumb ? v.sharp(tr!.thumb, ir.w, ir.h) : null, state: showTrack ? "normal" : "disabled" })
+  const tx = r.x + cw + 4
+  const rest = r.x + r.w - tx - 1
+  // The text column takes about 45 % of what's right of the cover, the waveform column the rest.
+  const textW = Math.max(26, Math.round(rest * 0.45))
+  const wx = tx + textW + 2
+  const ww = r.x + r.w - 1 - wx
+  if (showTrack) {
+    titleBlock(v, tx, y, textW, { album: true, room: ch - 4, spaced: ch >= 11 })
+    const by = y + ch - 3
+    iconButton(v.ctx, tx, by, { icon: "", big: rem.liked ? "heartFull" : "heart", toggled: rem.liked, on: v.on.act("like", { videoId: tr!.id, track: tr }) })
+    iconButton(v.ctx, tx + 9, by, { icon: "", big: "add", state: "disabled" })
+    iconButton(v.ctx, tx + 18, by, { icon: "", big: "more", on: v.on.rowMenu("player", 0) })
+  } else emptyBlock(v, tx, y, textW)
+  if (ww >= 12) {
+    const wr = ch >= 10 ? 4 : 2
+    const wy = y + Math.max(0, Math.floor((ch - wr - 3) / 2))
+    waveform(v.ctx, wx, wy, ww, wr, { levels: v.vis.bands, state: showTrack ? "normal" : "disabled" })
+    progressBlock(v, wx, wy + wr + 1, ww)
+  } else progressBlock(v, tx, y + ch - 5, textW)
+  transport(v, r.x, y + ch + 1, r.w, tRows === 5 ? "lg" : "md")
+}
+
+/**
+ * E21 Mobile Now Playing: the cover centered with big ‹ › on its sides, the title (bold) and
+ * the artist centered, the time and a full-width progress, the transport.
+ */
+export function mobileCard(v: VM, inner: Rect): void {
+  const tr = v.s.remote.track
+  // Under the cover: title, artist, time, progress, the 5-row transport (§17), gaps.
+  const free = inner.h - 10
+  const ch = Math.max(3, Math.min(12, free, Math.floor((inner.w - 10) / 2)))
+  const cw = ch * 2
+  const cx = inner.x + Math.floor((inner.w - cw) / 2)
+  let y = inner.y + Math.max(0, Math.floor((inner.h - ch - 10) / 2))
+  const ir = coverImageRect({ x: 0, y: 0, w: cw, h: ch })
+  cover(v.ctx, { x: cx, y, w: cw, h: ch }, { image: tr && !v.fault && tr.thumb ? v.cover(tr.thumb, ir.w, ir.h) : null, sharp: tr && !v.fault && tr.thumb ? v.sharp(tr.thumb, ir.w, ir.h) : null, state: tr && !v.fault ? "normal" : "disabled" })
+  // ‹ › beside the cover, vertically centered on it: previous / next track (E21: the ref's size).
+  const my = y + Math.floor((ch - 2) / 2)
+  pixelIcon(v.ctx, cx - 4, my, { name: "chevronLeft", size: "lg", fg: v.ctx.tk.accent, bg: v.ctx.tk.panel, on: v.on.act("prev") })
+  pixelIcon(v.ctx, cx + cw + 1, my, { name: "chevronRight", size: "lg", fg: v.ctx.tk.accent, bg: v.ctx.tk.panel, on: v.on.act("next") })
+  y += ch + 1
+  if (v.fault) {
+    // H4: §11.4's block (✕ title, help, the fix's key) under the empty cover; ▶ on the primary.
+    const fw = Math.min(inner.w - 2, 44)
+    const rows = faultBlock(v.ctx, inner.x + Math.floor((inner.w - fw) / 2), y, fw, {
+      title: t(`fault.${v.fault.id}.title` as StringId),
+      help: faultHelp(v),
+      key: v.fault.key,
+      color: v.fault.color,
+      onKey: v.on.act(v.fault.key === "R" ? "retry" : "login"),
+    })
+    if (y + rows + 6 <= inner.y + inner.h) transport(v, inner.x, y + rows + 1, inner.w, "lg")
+    else if (y + rows + 4 <= inner.y + inner.h) transport(v, inner.x, y + rows + 1, inner.w, "md")
+    return
+  }
+  if (tr) {
+    label(v.ctx, inner.x, y, { level: "h1", text: `${tr.by === "agent" ? "◆ " : ""}${tr.title}`, w: inner.w, align: "center" })
+    label(v.ctx, inner.x, y + 1, { level: "meta", text: tr.artists, w: inner.w, align: "center", on: v.on.artist(tr) })
+    // #13: an agent's pick says so (and why) under the artist when the column has the rows.
+    if (tr.by === "agent" && v.s.remote.dj && y + 8 <= inner.y + inner.h) {
+      const tag = t("dj.pickTag")
+      const reason = localReason(tr.reason ?? "")
+      const tw = Math.min(inner.w, width(reason ? `${tag} · ${reason}` : tag))
+      agentTag(v.ctx, inner.x + Math.floor((inner.w - tw) / 2), y + 2, tw, { text: tag, reason, state: "active" })
+      y += 1
+    }
+  } else label(v.ctx, inner.x, y, { level: "h1", text: t("np.nothing"), w: inner.w, align: "center" })
+  progressBlock(v, inner.x + 1, y + 2, inner.w - 2)
+  // §17: Mobile uses the 9×5 primary (the 7×3 one when the column is short).
+  if (y + 9 <= inner.y + inner.h) transport(v, inner.x, y + 4, inner.w, "lg")
+  else if (y + 7 <= inner.y + inner.h) transport(v, inner.x, y + 4, inner.w, "md")
+}

@@ -151,7 +151,7 @@ const CHECKS: Record<string, Check> = {
   },
   toggle: (p, s) => {
     assert.equal(p.at(1, 0).ch, "⇄")
-    color(p.at(1, 0).fg, { normal: tk.text2, hover: tk.accent, active: tk.accent, disabled: tk.disabled }[s], "on = accent, off = text-2")
+    color(p.at(1, 0).fg, { normal: tk.accentDim, hover: tk.accent, active: tk.accent, disabled: tk.disabled }[s], "on = accent, off = accent-dim (E11)")
   },
   heart: (p, s) => {
     assert.equal(p.at(0, 0).ch, s === "active" ? "♥" : "♡")
@@ -433,12 +433,13 @@ const CHECKS: Record<string, Check> = {
     assert.equal(p.row(3), "▐R▌")
   },
   "viz.terrain": (p) => {
-    // A braille wireframe in the accent ramp and a horizon glow row in `rule`.
+    // E18: a braille landscape: ridges in accent over the horizon, the floor grid toward accent-dim.
     let braille = 0
     for (let y = 0; y < 10; y++) for (let x = 0; x < 40; x++) if (/[\u2800-\u28ff]/.test(p.at(x, y).ch)) braille++
     assert.ok(braille > 40, `${braille} braille cells`)
-    const glow = [0, 1, 2, 3].find((y) => p.at(20, y).bg === tk.rule)
-    assert.ok(glow !== undefined, "the horizon glow row")
+    assert.ok(!p.all((c) => !(/[\u2800-\u28ff]/.test(c.ch) && c.fg === tk.accent)), "accent crests")
+    // The floor reaches the bottom row, edge to edge.
+    assert.ok(/[\u2800-\u28ff]/.test(p.at(0, 9).ch) || /[\u2800-\u28ff]/.test(p.at(39, 9).ch), "the floor fills the rect")
   },
   "viz.spectrum": (p) => {
     // C14: a bar's bottom cell is ramp(0.43), never bg; peaks ▔ at the top of the ramp.

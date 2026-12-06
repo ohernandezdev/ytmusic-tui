@@ -57,8 +57,9 @@ function boxedPixel(ctx: Ctx, x: number, y: number, w: number, h: number, p: But
   const bg = p.bg ?? ctx.tk.panel
   box(ctx, { x, y, w, h }, s.line, bg)
   ctx.cv.fill(x + 1, y + 1, w - 2, h - 2, 0x20, s.fg, s.fill)
-  const size = primary ? "xl" : "sm"
-  const [iw, ih] = size === "xl" ? [6, 3] : [2, 1]
+  // E11: the primary's icon about half its inner area (4×2 in 10×5), clear padding around it.
+  const size = primary ? "lg" : "sm"
+  const [iw, ih] = size === "lg" ? [4, 2] : [2, 1]
   if (!p.blank) pixelIcon(ctx, x + Math.floor((w - iw) / 2), y + Math.floor((h - ih) / 2), { name: p.big!, size, fg: s.fg, bg: s.fill })
   hit(ctx, { x, y, w, h }, state === "disabled" ? undefined : p.on)
 }
@@ -112,11 +113,14 @@ export function bareIcon(ctx: Ctx, x: number, y: number, p: BareProps): number {
   return w + 2
 }
 
-/** §6.2 toggle (shuffle, repeat): on (`active`) = accent, off = text-2, hover = accent. */
+/**
+ * §6.2 toggle (shuffle, repeat): on (`active`) = accent, off = accent-dim (E11: the reference's
+ * green controls), hover = accent. The icon changes color, never a filled box (owner rule).
+ */
 export function toggleIcon(ctx: Ctx, x: number, y: number, p: BareProps): number {
   const tk = ctx.tk
   const state = hov(ctx, p.big ? { x, y, w: 4, h: 2 } : { x, y, w: width(p.icon) + 2, h: 1 }, p.state)
-  const fg = state === "disabled" ? tk.disabled : state === "normal" ? tk.text2 : tk.accent
+  const fg = state === "disabled" ? tk.disabled : state === "normal" ? tk.accentDim : tk.accent
   if (p.big) return barePixel(ctx, x, y, p, state, fg)
   const bg = p.bg ?? tk.panel
   const w = width(p.icon)

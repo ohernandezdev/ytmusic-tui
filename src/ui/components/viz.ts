@@ -217,45 +217,71 @@ export class TerrainMotion {
   }
 }
 
-/** Visualizador (Terrain): a perspective wireframe in braille, a horizon glow row in `rule`. */
+/**
+ * Visualizador (Terrain), E18: a synthwave landscape in braille: three mountain ridges over the
+ * horizon (the back one brightest, nearer ones hiding what's behind them), their heights following
+ * the music, over a perspective floor grid whose lines run toward you with the tempo and whose
+ * rails meet at the vanishing point. It fills its rect edge to edge.
+ */
 export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
   blank(ctx, r)
   if (r.w < 2 || r.h < 3) return
-  const horizonRow = Math.max(1, Math.floor(r.h * 0.22))
-  // The glow row: `rule` behind the horizon.
-  ctx.cv.fill(r.x, r.y + horizonRow, r.w, 1, 0x20, ctx.tk.rule, ctx.tk.rule)
   const dots = new Dots(r.w, r.h)
   const W = r.w * 2
   const H = r.h * 4
-  const hy = (horizonRow + 1) * 4
-  const lines = p.motion.profiles
-  const count = Math.max(1, lines.length)
-  // Depth lines: z from far (0) to near (1); y follows 1/z perspective.
-  lines.forEach((prof, i) => {
-    const z = Math.min(1, (count - 1 - i + p.motion.offset) / count)
-    const zz = z * z
-    const y0 = hy + (H - 1 - hy) * zz
-    const spread = 0.25 + 0.75 * z
-    const amp = (H - hy) * 0.35 * (0.3 + z)
-    let px = -1
-    let py = 0
-    for (let k = 0; k < prof.length; k++) {
-      const x = W / 2 + (k / (prof.length - 1) - 0.5) * W * spread
-      const y = Math.max(0, y0 - prof[k]! * amp)
-      if (px >= 0) dots.line(px, py, x, y, z)
-      px = x
-      py = y
+  const hy = Math.round(H * 0.5)
+  // The floor: horizontal lines at perspective depths, scrolling with the motion's offset.
+  const rows = Math.max(3, Math.round((H - hy) / 4))
+  for (let k = 0; k < rows; k++) {
+    const z = (k + p.motion.offset) / rows
+    const y = hy + (H - 1 - hy) * z * z
+    if (y > hy + 1) dots.line(0, y, W - 1, y, 0.6 + 0.4 * z)
+  }
+  for (let k = -8; k <= 8; k++) dots.line(W / 2 + k * 2, hy, W / 2 + (k / 8) * W * 1.1, H - 1, 0.8)
+  // The ridges, front to back: a dot shows only above everything nearer (the skyline so far).
+  const sky = new Float32Array(W).fill(hy + 0.5)
+  const profiles = p.motion.profiles
+  const pick = (j: number) => profiles[Math.max(0, profiles.length - 1 - j * 3)] ?? new Float32Array(32)
+  for (const [j, scale, level] of [
+    [0, 0.55, 0.45],
+    [1, 0.8, 0.25],
+    [2, 1, 0.05],
+  ] as const) {
+    const prof = pick(2 - j)
+    let prev = -1
+    for (let x = 0; x < W; x++) {
+      const u = x / (W - 1)
+      const f = u * (prof.length - 1)
+      const a = Math.floor(f)
+      const t = f - a
+      const music = (prof[a] ?? 0) * (1 - t) + (prof[Math.min(prof.length - 1, a + 1)] ?? 0) * t
+      const ridge = 0.8 + 0.2 * Math.sin(u * (29 + j * 7) + j) * Math.sin(u * (11 + j * 3) - j * 2)
+      const shape = mountainEnvelope((u + j * 0.17) % 1)
+      const y = hy - (hy - 1) * scale * shape * ridge * Math.min(1, 0.45 + music * 0.9)
+      const from = prev < 0 ? y : prev
+      // A vertical run from the previous column's height to this one's: the ridge never breaks.
+      for (let yy = Math.min(from, y); yy <= Math.max(from, y); yy += 1) if (yy < sky[x]!) dots.set(x, yy, level)
+      prev = y
     }
-  })
-  // Rails to the vanishing point.
-  for (let k = -4; k <= 4; k++) dots.line(W / 2 + k * 2, hy, W / 2 + (k / 4) * W * 0.62, H - 1, 0.25)
-  // Lines fade with distance toward accent-dim.
-  dots.draw(
-    ctx,
-    r,
-    (z) => (z > 0.7 ? ctx.tk.accent : mix(ctx.tk.accentDim, ctx.tk.accent, Math.max(0, z) / 0.7)),
-    (row) => (row === horizonRow ? ctx.tk.rule : ctx.tk.panel),
-  )
+    for (let x = 0; x < W; x++) {
+      const u = x / (W - 1)
+      const f = u * (prof.length - 1)
+      const a = Math.floor(f)
+      const t = f - a
+      const music = (prof[a] ?? 0) * (1 - t) + (prof[Math.min(prof.length - 1, a + 1)] ?? 0) * t
+      const ridge = 0.8 + 0.2 * Math.sin(u * (29 + j * 7) + j) * Math.sin(u * (11 + j * 3) - j * 2)
+      const y = hy - (hy - 1) * scale * mountainEnvelope((u + j * 0.17) % 1) * ridge * Math.min(1, 0.45 + music * 0.9)
+      sky[x] = Math.min(sky[x]!, y)
+    }
+  }
+  // The crests (level near 0) brightest, the floor toward accent-dim.
+  dots.draw(ctx, r, (z) => (z < 0.3 ? ctx.tk.accent : mix(ctx.tk.accent, ctx.tk.accentDim, Math.min(1, (z - 0.3) / 0.7))))
+}
+
+/** E18's skyline: peaks near both sides, a lower range in the middle (0 … 1 across). */
+function mountainEnvelope(u: number): number {
+  const g = (c: number, w: number) => Math.exp(-(((u - c) / w) ** 2))
+  return Math.min(1, 0.95 * g(0.22, 0.13) + 0.85 * g(0.78, 0.14) + 0.55 * g(0.5, 0.1) + 0.3 * g(0.05, 0.08) + 0.35 * g(0.95, 0.07))
 }
 
 /** The sidebar's mini spectrum: 1 row of eighth blocks in `accent`; silence is `▁` in `rule`. */

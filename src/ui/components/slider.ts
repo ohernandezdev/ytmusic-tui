@@ -26,17 +26,16 @@ export function slider(ctx: Ctx, x: number, y: number, w: number, p: SliderProps
   if (w <= 0) return
   const k = knobAt(w, p.value)
   if (p.thick) {
-    // The middle third of each cell (sextants), the ends rounded to half a cell.
+    // E10: a band half a row thick, centered (octant 3456; the middle-third sextant where the
+    // terminal has no octants), and a big round knob (⬤) with an accent-dim glow cell after it.
+    const band = ctx.octants ? 0x1cd33 : 0x1fb0b
     for (let i = 0; i < w; i++) {
       const fg = s === "disabled" ? tk.disabled : i < k ? tk.accent : tk.progressTrack
-      // Sextant masks: 12 = the middle row; 8 / 4 = its right / left half (the rounded ends).
-      const ch = i === 0 ? 0x1fb07 : i === w - 1 ? 0x1fb03 : 0x1fb0b
-      cv.cell(x + i, y, ch, fg, tk.panel)
+      cv.cell(x + i, y, band, fg, tk.panel)
     }
     if (s !== "disabled") {
-      // The glow: the cells beside the knob in accent-dim.
-      if (k < w - 1) cv.cell(x + k + 1, y, 0x1fb0b, tk.accentDim, tk.panel)
-      cv.cell(x + k, y, 0x25cf, tk.accent, tk.panel, BOLD)
+      if (k < w - 1) cv.cell(x + k + 1, y, band, tk.accentDim, tk.panel)
+      cv.cell(x + k, y, ctx.octants ? 0x2b24 : 0x25cf, tk.accent, tk.panel, BOLD)
     }
   } else {
     for (let i = 0; i < w; i++) {
@@ -84,14 +83,25 @@ export function waveform(ctx: Ctx, x: number, y: number, w: number, h: number, p
   const rows = Math.max(1, Math.min(4, h))
   // E8: one bar a cell in its left half (sextants: 3 levels a row), the right half the gap; the
   // levels scaled to the loudest so the bars fill their rows; silence is a dotted baseline.
+  // The reference's dynamics: the bands interpolated across the strip, each bar shaped by a fixed
+  // per-column factor (neighbours differ, as in a real waveform), scaled to the loudest bar and
+  // curved so a few peaks stand tall over many short bars.
   const n = p.levels.length
+  const value = (i: number) => {
+    if (!n) return 0
+    const f = (i * (n - 1)) / Math.max(1, w - 1)
+    const a = Math.floor(f)
+    const t = f - a
+    const v = (p.levels[a] ?? 0) * (1 - t) + (p.levels[Math.min(n - 1, a + 1)] ?? 0) * t
+    return v * COLUMN_SHAPE[i % COLUMN_SHAPE.length]!
+  }
   let peak = 0
-  for (let k = 0; k < n; k++) peak = Math.max(peak, p.levels[k] ?? 0)
-  const scale = 1 / Math.max(0.25, peak)
+  for (let i = 0; i < w; i++) peak = Math.max(peak, value(i))
+  const scale = 1 / Math.max(0.2, peak)
   const steps = rows * 3
   for (let i = 0; i < w; i++) {
-    const raw = n ? Math.max(0, Math.min(1, (p.levels[Math.floor((i * n) / w)] ?? 0) * scale)) : 0
-    const level = Math.round(raw * steps)
+    const raw = Math.max(0, Math.min(1, value(i) * scale)) ** 1.6
+    const level = raw < 0.04 ? 0 : Math.max(1, Math.round(raw * steps))
     for (let r = 0; r < rows; r++) {
       const cy = y + rows - 1 - r
       const inRow = Math.max(0, Math.min(3, level - r * 3))
@@ -106,6 +116,9 @@ export function waveform(ctx: Ctx, x: number, y: number, w: number, h: number, p
     }
   }
 }
+
+/** Fixed per-column factors (a deterministic hash): neighbouring bars of one band differ. */
+const COLUMN_SHAPE = Array.from({ length: 61 }, (_, i) => 0.45 + 0.55 * ((((Math.sin(i * 12.9898) * 43758.5453) % 1) + 1) % 1))
 
 /** The sextant glyph for a 6-bit mask (bit 2·row + col). */
 function sextantCell(mask: number): number {
