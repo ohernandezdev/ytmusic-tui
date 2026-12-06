@@ -326,6 +326,9 @@ class Daemon {
       }
       case "vis.frame":
         return this.visFrame(params)
+      case "debug.mpv":
+        if (process.env.YTM_TEST_CLOCK !== "1") throw new RpcError(-32601, "unknown method")
+        return this.player.get(String(params.property))
       case "debug.advance":
         if (process.env.YTM_TEST_CLOCK !== "1") throw new RpcError(-32601, "unknown method")
         this.clockOffset += Number(params.ms ?? 0)
@@ -517,9 +520,9 @@ class Daemon {
     const serial = ++this.playSerial
     const window = new Set([this.queue[index - 1]?.id, track.id, this.queue[index + 1]?.id].filter(Boolean) as string[])
     this.pcm.keep(window)
+    if (this.player.available) this.player.pending()
     this.emit("track-changed", this.statusPayload())
     if (!this.player.available) return
-    this.player.pending()
     this.streams.url(track.id).then(
       (url) => {
         if (serial !== this.playSerial) return

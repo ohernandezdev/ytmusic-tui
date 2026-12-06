@@ -217,8 +217,13 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   // ── Daemon ────────────────────────────────────────────────────────────────
 
   let clientPromise: Promise<Client> | null = null
+  let everConnected = false
   const client = (): Promise<Client> => {
-    clientPromise ??= Client.connect().then(async (c) => {
+    // Closed: nothing reconnects (a late call would start the daemon again after Q).
+    if (disposed) return Promise.reject(new Error("closed"))
+    // Only the first connection starts the daemon; after it stops, actions just fail.
+    clientPromise ??= Client.connect(!everConnected).then(async (c) => {
+      everConnected = true
       c.onClose = () => {
         state.connected = false
         clientPromise = null
