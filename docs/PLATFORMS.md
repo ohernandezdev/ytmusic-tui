@@ -23,10 +23,10 @@ runs on one OS only says `platform-only: <os>` in its first 20 lines.
 | `ytm login` cookies (L) | 4 | 3 | 2 | — |
 | Processes and signals (S) | 4 | 0 | 1 | 3 fine as is |
 | Fonts (F) | 5 | 0 | 1 | 4 → feat/fidelity |
-| Terminals and keys (X) | 9 | 1 | 6 | 7 → feat/fidelity |
+| Terminals and keys (X) | 9 | 0 (D5 is the doctor hint) | 6 | 7 → feat/fidelity |
 | Tests and scripts (Q) | 9 | 4 | 2 | 3 Linux-only dev tooling |
 | Node APIs (N) | 5 | 2 | — | 3 fine as is |
-| **Total** | **51** | **21** | | |
+| **Total** | **51** | **20** | | |
 
 "Needs a real Mac" overlaps the other columns: a fix made here can still need the Mac to confirm.
 

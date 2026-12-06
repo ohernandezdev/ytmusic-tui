@@ -34,7 +34,7 @@ image engine in `src/tui/app.ts`). Only reported in PLATFORMS.md §Handoff.
   with the same env (moods "no-tracks", tier signed in, doctor cookies, MCP set_mood, A3): account-only.
 - Memory budgets test green on Linux after the /proc → processTable change.
 - `npm run check:macos`: 67 runtime files clean; test/platform.test.ts proves each rule bites.
-- Audit: 51 findings, 21 fixed (docs/PLATFORMS.md §1).
+- Audit: 51 findings, 20 fixed (docs/PLATFORMS.md §1).
 
 ## Next step
 
