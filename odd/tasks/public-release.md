@@ -34,7 +34,10 @@ whole history are safe to make public.
 - [x] skill + install reference; clean-HOME `npx skills add` + tarball install + doctor
 - [x] README
 - [x] filter-repo dry run on a mirror; ask
-- [ ] force-push the filtered main (after the other worker finishes; coordinator's go)
+- [x] merged into main as a fast-forward (no rewrite), commits as the noreply identity
+- [x] `npm run audit:public` (private pattern list outside the repo, `YTM_AUDIT_PATTERNS`)
+- [ ] at go-public: rerun the filter on a fresh mirror, verify, hand the mirror over (the
+      coordinator deletes and recreates the repo instead of force-pushing)
 - [ ] publish (owner's npm login)
 
 ## Evidence
@@ -66,5 +69,5 @@ whole history are safe to make public.
 
 ## Next step
 
-Coordinator's go → merge release/public into main, clean HEAD of anything new, rerun the filter on
-a fresh mirror, verify, `git push --force-with-lease`; then the owner's `npm login` → publish.
+The owner's `npm login` → `npm publish --access public`. At go-public: the private kit's
+`run-filter.sh` + `verify-filter.sh` on a fresh mirror; hand over `after.git`.
