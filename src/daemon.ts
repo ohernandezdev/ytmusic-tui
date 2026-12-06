@@ -7,6 +7,7 @@ import { cookieHeader } from "./auth.ts"
 import { clampVolume, cookiesPath, type EqState, hasCookies, loadState, saveState } from "./config.ts"
 import { afOf, MOOD_PRESETS, PRESETS } from "./eq.ts"
 import { daemonAlive } from "./launch.ts"
+import { FeatureStore } from "./features.ts"
 import { findMood, MOODS, resolveMood } from "./moods.ts"
 import { pidPath, socketPath, stateDir } from "./paths.ts"
 import { Player } from "./player.ts"
@@ -58,6 +59,7 @@ class Daemon {
   private pcm = new PcmStore()
   private analyzer = new Analyzer()
   private art = new Art(() => undefined)
+  private features = new FeatureStore(this.music)
   private player: Player
   private server = createServer((socket) => this.connection(socket))
 
@@ -281,8 +283,10 @@ class Daemon {
         return { moods: fixed, ytmusic: ytmusic.map((m) => ({ title: m.title, section: m.section })) }
       }
       case "taste": {
-        if (params.refresh === true || tasteIsStale(this.taste)) return this.refreshTaste()
-        return this.taste
+        const taste = params.refresh === true || tasteIsStale(this.taste) ? await this.refreshTaste() : this.taste
+        if (!taste) return null
+        // The summary: the library ids and liked songs stay in the daemon.
+        return { updatedAt: taste.updatedAt, artists: taste.artists, disliked: taste.disliked, recent: taste.recent, playlists: taste.playlists ?? [] }
       }
       case "history": {
         const limit = Number(params.limit ?? 50)
@@ -530,7 +534,7 @@ class Daemon {
     const playing = this.current >= 0 ? this.queue[this.current] : undefined
     if (playing) exclude.add(playing.id)
     const taste = this.taste ?? (await this.refreshTaste().catch(() => null))
-    const tracks = (await resolveMood(mood, { music: this.music, taste, exclude, previous: this.mood })).map((t) =>
+    const tracks = (await resolveMood(mood, { music: this.music, taste, exclude, previous: this.mood, features: this.features, log: (line) => log(`mood ${mood.name}: ${line}`) })).map((t) =>
       source === "agent" ? { ...t, by: "agent" as const } : t,
     )
     if (this.eq.auto && MOOD_PRESETS[mood.name]) {
@@ -567,7 +571,7 @@ class Daemon {
       when,
       added: tracks.length,
       current: this.current >= 0 ? this.queue[this.current] : null,
-      tracks: tracks.map((t) => ({ id: t.id, title: t.title, artists: t.artists })),
+      tracks: tracks.map((t) => ({ id: t.id, title: t.title, artists: t.artists, reason: t.reason ?? "" })),
     }
   }
 

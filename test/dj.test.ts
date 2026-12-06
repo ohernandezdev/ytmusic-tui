@@ -1,0 +1,63 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { homedir } from "node:os"
+import { join } from "node:path"
+import { after, before, test } from "node:test"
+import { cookieHeader } from "../src/auth.ts"
+import { FeatureStore } from "../src/features.ts"
+import { blocked, findMood, QUALITY, resolveMood } from "../src/moods.ts"
+import { buildTaste, type HistoryEntry, playedSince, type Taste } from "../src/taste.ts"
+import { normalizeName, type Track, YTMusic } from "../src/ytmusic.ts"
+import { isolate } from "./helpers.ts"
+
+// The owner's real history (read only): what he played in the last 7 days must not come back.
+let history: HistoryEntry[] = []
+try {
+  history = readFileSync(join(homedir(), ".local", "state", "ytm", "history.jsonl"), "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as HistoryEntry)
+} catch {
+  // No history yet.
+}
+const env = isolate("dj")
+const music = new YTMusic(cookieHeader())
+let taste: Taste
+let features: FeatureStore
+
+/** Independent of the resolver's own patterns: what the owner called filler. */
+const FILLER = /sleep|baby|relaxing|study music|white noise|rain sounds|music for|lullab|meditation|\d+\s*hours?/i
+
+before(async () => {
+  taste = await buildTaste(music)
+  features = new FeatureStore(music)
+  console.log(`taste: ${taste.artists.slice(0, 10).map((a) => a.name).join(", ")} · ${taste.known?.length} known artists · ${history.length} history entries`)
+})
+after(() => env.cleanup())
+
+for (const name of ["debugging", "deep-work", "shipping", "late-night"]) {
+  test(`mood ${name}: ≥ 70 % his or similar artists, nothing blocklisted, no duplicates, nothing played in 7 days`, { timeout: 180_000 }, async () => {
+    const mood = findMood(name)!
+    const exclude = playedSince(history, 7)
+    const started = performance.now()
+    const tracks = (await resolveMood(mood, { music, taste, exclude, previous: null, features })) as Track[]
+    const ms = Math.round(performance.now() - started)
+    console.log(`\n### ${name} (energy ${mood.energy}, vocals ${mood.vocals}) — ${tracks.length} tracks in ${ms} ms`)
+    tracks.forEach((t, i) => {
+      const f = features.known(t.id)
+      console.log(`${String(i + 1).padStart(2)}. ${t.artists} — ${t.title}  [${t.reason}${f?.energy !== undefined ? ` · energy ${f.energy}` : ""}${f?.vocals !== undefined ? ` · ${f.vocals ? "lyrics" : "no lyrics"}` : ""}]`)
+    })
+    assert.ok(tracks.length >= 10, `${tracks.length} tracks`)
+    const his = tracks.filter((t) => t.match === "taste" || t.match === "related").length
+    assert.ok(his / tracks.length >= QUALITY, `${his}/${tracks.length} by his or similar artists`)
+    for (const t of tracks) {
+      assert.equal(blocked(t, taste), "", `${t.title} is blocked`)
+      assert.ok(!FILLER.test(`${t.title} ${t.artists}`) || (taste.libraryIds ?? []).includes(t.id), `filler: ${t.artists} — ${t.title}`)
+      assert.ok(!exclude.has(t.id), `played in the last 7 days: ${t.title}`)
+      assert.ok(t.reason, `no reason for ${t.title}`)
+    }
+    assert.equal(new Set(tracks.map((t) => t.id)).size, tracks.length, "duplicate ids")
+    const keys = tracks.map((t) => `${normalizeName(t.artists)}|${normalizeName(t.title)}`)
+    assert.equal(new Set(keys).size, keys.length, "duplicate songs")
+  })
+}

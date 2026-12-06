@@ -97,7 +97,7 @@ export async function runCommand(command: string, args: string[]): Promise<numbe
         print(flags, q, () => {
           if (!q.tracks.length) return "Queue is empty"
           return q.tracks
-            .map((t: Track, i: number) => `${i === q.current ? "▶" : " "} ${String(i + 1).padStart(3)}. ${line(t)}`)
+            .map((t: Track, i: number) => `${i === q.current ? "▶" : " "} ${String(i + 1).padStart(3)}. ${line(t)}${t.reason ? `   ← ${t.reason}` : ""}`)
             .join("\n")
         })
         return 0
@@ -138,7 +138,7 @@ export async function runCommand(command: string, args: string[]): Promise<numbe
         const params: Record<string, unknown> = { mood, reason: flags.values.reason ?? "", when: flags.bools.has("now") ? "now" : "next" }
         if (flags.bools.has("user-asked")) params.userAsked = true
         const r = await call("mood.set", params)
-        print(flags, r, () => [`Mood ${r.mood}: ${r.added} tracks up next${r.reason ? ` (${r.reason})` : ""}`, ...r.tracks.slice(0, 5).map((t: Track) => `  ${line(t)}`)].join("\n"))
+        print(flags, r, () => [`Mood ${r.mood}: ${r.added} tracks up next${r.reason ? ` (${r.reason})` : ""}`, ...r.tracks.map((t: Track) => `  ${line(t)}${t.reason ? `   ← ${t.reason}` : ""}`)].join("\n"))
         return 0
       }
       case "moods": {

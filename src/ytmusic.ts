@@ -21,6 +21,20 @@ export interface Track {
   year: string
   /** Who queued it, when an agent did. */
   by?: "agent"
+  /** Why the DJ picked it: "taste: Daft Punk", "similar to Justice", "radio from …". */
+  reason?: string
+  /** MUSIC_VIDEO_TYPE_ATV (official audio), _OMV (official video), _UGC… when known. */
+  videoType?: string
+  /** For DJ picks: his artist, a similar one, or neither. */
+  match?: "taste" | "related" | "other"
+}
+
+export interface ArtistPage {
+  id: string
+  name: string
+  related: { id: string; name: string }[]
+  /** Its songs, most played first. */
+  songs: Track[]
 }
 
 export interface ListEntry {
@@ -85,7 +99,8 @@ export function trackOf(raw: Node): Track | null {
   const id = str(item.id ?? item.video_id)
   if (!id || (item.item_type && !["song", "video"].includes(item.item_type))) return null
   const artists = names(item.artists) || names(item.authors) || str(item.author?.name ?? item.author)
-  return {
+  const config = (item.endpoint?.payload ?? item.overlay?.content?.endpoint?.payload)?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig
+  const track: Track = {
     id,
     title: str(item.title) || str(item.name) || id,
     artists,
@@ -94,6 +109,9 @@ export function trackOf(raw: Node): Track | null {
     thumb: thumbOf(item),
     year: str(item.year),
   }
+  const videoType = str(config?.musicVideoType)
+  if (videoType) track.videoType = videoType
+  return track
 }
 
 export class YTMusic {
@@ -117,6 +135,64 @@ export class YTMusic {
       this.withPlayer = null
     })
     return this.withPlayer
+  }
+
+  /** An artist's channel id by name: the best exact match among artist results, else the first. */
+  async artistId(name: string): Promise<string | null> {
+    const yt = await this.client
+    const result = (await yt.music.search(name, { type: "artist" })) as Node
+    const items = (result.contents ?? []).flatMap((c: Node) => (c.type === "MusicShelf" ? (c.contents ?? []) : [])) as Node[]
+    const artists = items.filter((i) => i.item_type === "artist" && i.id)
+    const key = normalizeName(name)
+    const exact = artists.find((a) => normalizeName(str(a.name ?? a.title)) === key)
+    return str((exact ?? artists[0])?.id) || null
+  }
+
+  /** An artist's page: its songs (most played first, up to `limit`) and "Fans might also like". */
+  async artist(id: string, limit = 25): Promise<ArtistPage> {
+    const yt = await this.client
+    const page = (await yt.music.getArtist(id)) as Node
+    const name = str(page.header?.title)
+    const sections = (page.sections ?? []) as Node[]
+    const related: { id: string; name: string }[] = []
+    for (const section of sections) {
+      if (!/fans might also like|similar|also like/i.test(str(section.header?.title))) continue
+      for (const item of section.contents ?? []) if (item.item_type === "artist" && item.id) related.push({ id: str(item.id), name: str(item.title ?? item.name) })
+    }
+    let songs: Track[] = []
+    try {
+      const all = (await page.getAllSongs()) as Node | undefined
+      songs = ((all?.contents ?? []) as Node[]).map((i) => trackOf(i)).filter((t): t is Track => t !== null)
+    } catch {
+      // Only the top songs below.
+    }
+    if (!songs.length) {
+      const top = sections.find((x) => x.type === "MusicShelf")
+      songs = ((top?.contents ?? []) as Node[]).map((i) => trackOf(i)).filter((t): t is Track => t !== null)
+    }
+    for (const t of songs) t.artists ||= name
+    return { id, name, related, songs: songs.slice(0, limit) }
+  }
+
+  /** Whether YT Music has lyrics for a song: a vocals signal. */
+  async hasLyrics(id: string): Promise<boolean> {
+    const yt = await this.client
+    try {
+      const lyrics = (await yt.music.getLyrics(id)) as Node | undefined
+      return str(lyrics?.description).trim().length > 40
+    } catch {
+      return false
+    }
+  }
+
+  /** A song's duration and best audio URL, deciphered here. */
+  async stream(id: string): Promise<{ url: string; duration: number }> {
+    const yt = await this.warmPlayer()
+    const info = (await yt.music.getInfo(id)) as Node
+    const format = info.chooseFormat({ type: "audio", quality: "best" })
+    const url = String(await format.decipher(yt.session.player))
+    if (!url.startsWith("http")) throw new Error("no stream URL")
+    return { url, duration: Number(info.basic_info?.duration ?? 0) || 0 }
   }
 
   /** The best audio stream's direct URL, deciphered here: ~0.2 s, against yt-dlp's 2–3 s. */
@@ -309,6 +385,16 @@ export class YTMusic {
     const count = (str(header.second_subtitle).match(/([\d.,]+)\s*(songs?|canciones?|tracks?)/i) ?? [])[1] ?? ""
     return { name, count, owner, kind, thumb, tracks }
   }
+}
+
+/** A name for matching: lowercase, no accents, no punctuation. */
+export function normalizeName(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
 }
 
 function songCount(item: Node): string {

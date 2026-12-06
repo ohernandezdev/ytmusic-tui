@@ -1,7 +1,7 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { stateDir } from "./paths.ts"
-import type { Track, YTMusic } from "./ytmusic.ts"
+import { normalizeName, type Track, type YTMusic } from "./ytmusic.ts"
 
 export interface HistoryEntry {
   id: string
@@ -23,6 +23,14 @@ export interface Taste {
   artists: { name: string; weight: number }[]
   disliked: string[]
   recent: { id: string; title: string; artists: string }[]
+  /** Every artist in the library, likes and history (normalized names): who counts as "his". */
+  known?: string[]
+  /** The ids of the songs in his liked songs and playlists. */
+  libraryIds?: string[]
+  /** His liked songs (the first 300), for radio seeds. */
+  liked?: { id: string; title: string; artists: string; duration: number }[]
+  /** His library playlists' names. */
+  playlists?: string[]
 }
 
 const DAY = 86_400_000
@@ -78,7 +86,7 @@ export function loadTaste(): Taste | null {
 }
 
 export function tasteIsStale(taste: Taste | null): boolean {
-  return !taste || Date.now() - Date.parse(taste.updatedAt) > DAY
+  return !taste || !taste.known || Date.now() - Date.parse(taste.updatedAt) > DAY
 }
 
 /** Track ids skipped under 30 s at least twice. */
@@ -94,22 +102,37 @@ export function dislikedIds(history: HistoryEntry[]): string[] {
  */
 export async function buildTaste(music: YTMusic | null): Promise<Taste> {
   const weights = new Map<string, number>()
+  const known = new Set<string>()
+  const libraryIds = new Set<string>()
+  const liked: NonNullable<Taste["liked"]> = []
+  const playlistNames: string[] = []
   const add = (artists: string, weight: number) => {
-    for (const name of artistsOf(artists)) weights.set(name, (weights.get(name) ?? 0) + weight)
+    for (const name of artistsOf(artists)) {
+      weights.set(name, (weights.get(name) ?? 0) + weight)
+      known.add(normalizeName(name))
+    }
   }
   if (music?.signedIn) {
     try {
-      const liked = await music.playlist("VLLM", "playlist", 300)
-      for (const t of liked.tracks) add(t.artists, 3)
+      const view = await music.playlist("VLLM", "playlist", 300)
+      for (const t of view.tracks) {
+        add(t.artists, 3)
+        libraryIds.add(t.id)
+        liked.push({ id: t.id, title: t.title, artists: t.artists, duration: t.duration })
+      }
     } catch {
       // No liked songs.
     }
     try {
       const playlists = (await music.library()).filter((p) => p.id !== "VLLM").slice(0, 12)
       for (const p of playlists) {
+        playlistNames.push(p.name)
         try {
           const view = await music.playlist(p.id, "playlist", 100)
-          for (const t of view.tracks) add(t.artists, 1)
+          for (const t of view.tracks) {
+            add(t.artists, 1)
+            libraryIds.add(t.id)
+          }
         } catch {
           // Skip this playlist.
         }
@@ -133,7 +156,17 @@ export async function buildTaste(music: YTMusic | null): Promise<Taste> {
     .slice(-20)
     .reverse()
     .map((e) => ({ id: e.id, title: e.title, artists: e.artists }))
-  const taste: Taste = { updatedAt: new Date().toISOString(), artists, disliked: dislikedIds(history), recent }
+  for (const e of history) for (const name of artistsOf(e.artists)) known.add(normalizeName(name))
+  const taste: Taste = {
+    updatedAt: new Date().toISOString(),
+    artists,
+    disliked: dislikedIds(history),
+    recent,
+    known: [...known],
+    libraryIds: [...libraryIds],
+    liked,
+    playlists: playlistNames,
+  }
   try {
     writeFileSync(tastePath(), JSON.stringify(taste, null, 2) + "\n", { mode: 0o600 })
   } catch {

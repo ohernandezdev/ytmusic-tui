@@ -119,7 +119,12 @@ links the `ytm-dj` skill into `~/.claude/skills/` and adds the `ytm` MCP server 
 agents. `ytm agent uninstall` reverses it.
 
 Agents set a mood at natural boundaries (tests fail → `debugging`, a PR merges → `celebrate`…), and
-ytm builds 12 tracks from your taste. The daemon enforces the etiquette:
+ytm builds 12 tracks from your taste: your top artists' songs, similar artists (only when they're in
+your library or their own similar artists overlap yours), radio from your liked songs; ranked by
+the mood with the audio's measured energy (first 20 s, cached) and lyrics; content farms (sleep,
+rain, "music for…", hours-long mixes) blocked; at least 70 % by your or similar artists. Every
+track says why (`taste: Daft Punk`, `similar to Justice`, `radio from …`): `ytm queue`, and the
+player's status line. The daemon enforces the etiquette:
 
 - If you played, skipped or edited the queue in the last 20 minutes, agent mood changes fail with
   `user-picked`.

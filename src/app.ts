@@ -796,7 +796,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         return {
           model: { cols, rows: trackRows(q, compact), sel: state.queueList.cursor, play: state.remote.index, agentRow: (i) => q[i]?.by === "agent", empty: "Queue is empty · press a on a song to add it", onRow: (i) => (state.queueList.cursor = i) },
           state: state.queueList,
-          status: `${q.length} tracks · ${mmss(totalOf(q))}`,
+          // The DJ's reason for the selected row, when it has one.
+          status: q[state.queueList.cursor]?.reason ? `▸ ${q[state.queueList.cursor]!.reason}` : `${q.length} tracks · ${mmss(totalOf(q))}`,
         }
       }
     }

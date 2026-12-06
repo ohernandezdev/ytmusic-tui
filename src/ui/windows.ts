@@ -874,6 +874,12 @@ export function drawPL(u: Ui, X: number, Y: number, W: number, H: number, list: 
   well(u, wx, wy, ww, wh)
   drawList(u, wx, wy, ww, wh, list)
   const total = u.queue.reduce((a, t) => a + t.duration, 0)
+  const selected = list.sel >= 0 ? u.queue[list.sel] : undefined
+  if (selected?.reason) {
+    // The DJ's reason for the selected row.
+    c.put(wx, Y + H - 2, fit(`▸ ${selected.reason}`, ww), selected.by ? T.amber : T.ink2, T.metal)
+    return
+  }
   const cx = c.put(wx, Y + H - 2, `${u.queue.length} tracks · ${mmss(total)}${agentRows ? " · " : ""}`, T.ink2, T.metal)
   if (agentRows) c.put(cx, Y + H - 2, fit(`queued by agent${u.agent.mood ? ` (${u.agent.mood})` : ""}`, wx + ww - cx), T.amber, T.metal)
 }

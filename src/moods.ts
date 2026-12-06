@@ -1,5 +1,6 @@
+import type { FeatureStore } from "./features.ts"
 import { artistsOf, type Taste } from "./taste.ts"
-import type { Track, YTMusic } from "./ytmusic.ts"
+import { normalizeName, type Track, type YTMusic } from "./ytmusic.ts"
 
 export interface Mood {
   name: string
@@ -34,129 +35,281 @@ export interface MoodContext {
   exclude: Set<string>
   /** The mood before this one, for celebrate. */
   previous: string | null
+  /** Audio energy and lyrics, measured and cached per video id. */
+  features: FeatureStore
+  /** Progress lines, for logs and tests. */
+  log?: (line: string) => void
 }
 
 const WANT = 12
-const CALM_WORDS = [
-  "instrumental", "lofi", "lo-fi", "lo fi", "ambient", "piano", "chill", "calm", "beats", "acoustic", "study", "focus",
-  "relax", "downtempo", "synthwave", "drone", "meditation", "sleep", "jazz", "classical", "soundtrack", "score",
-]
+/** At least this share of a queue is by his artists or artists like them. */
+export const QUALITY = 0.7
 
-/**
- * Whether a track from a taste or radio source fits a mood: any track for moods with vocals; for
- * low-vocal or instrumental moods, only tracks whose title, album or artist says so, since
- * "<artist> calm" mostly finds that artist's usual songs.
- */
-export function fits(track: Track, mood: Mood): boolean {
-  if (mood.vocals === "yes") return true
-  const text = `${track.title} ${track.album} ${track.artists}`.toLowerCase()
-  const words = [...CALM_WORDS, ...mood.seeds.map((s) => s.toLowerCase())]
-  return words.some((w) => text.includes(w))
+/** Content-farm channels and titles: never queued unless the song is in his own library. */
+const FARM = /\b(sleep(ing)?|baby|babies|lullab(y|ies)|relaxing music|relaxation|study music|white noise|brown noise|pink noise|rain sounds?|nature sounds|music for|meditation music|spa music|yoga music|asmr|binaural|hz\b|\d+\s*(hours?|hrs?|horas?)\b|full album mix|no copyright|copyright free|royalty free|8d audio|slowed\s*\+?\s*reverb|sped up)\b/i
+/** Artist names that are farms, not artists: never used as taste seeds. */
+const FARM_ARTIST = /\b(music group|sleep|relax|rain|baby|lullab|meditation|study|white noise|spa\b|nature sounds|ambient music|instrumental queen|moodmode|qdmedia)\b/i
+
+/** Why a track can't be queued, or "" when it can. */
+export function blocked(track: Track, taste: Taste | null): string {
+  if (track.duration && track.duration < 60) return "under 60 s"
+  if (track.duration && track.duration > 720) return "over 12 min"
+  const text = `${track.title} ${track.artists} ${track.album}`
+  if (FARM.test(text) && !(taste?.libraryIds ?? []).includes(track.id)) return "content farm"
+  if (FARM_ARTIST.test(track.artists) && !(taste?.libraryIds ?? []).includes(track.id)) return "content farm"
+  return ""
+}
+
+interface Candidate {
+  track: Track
+  reason: string
+  /** Whose music it is: his (taste), similar (related), or neither. */
+  match: "taste" | "related" | "other"
+  base: number
+  score: number
+}
+
+const primary = (t: Track) => normalizeName(artistsOf(t.artists)[0] ?? t.artists)
+const dedupeKey = (t: Track) => `${primary(t)}|${normalizeName(t.title.replace(/\s*[([].*?[)\]]/g, ""))}`
+
+/** Keyword fit to a mood: instrumental, acoustic, live, remix… in the title or album. */
+function keywordFit(t: Track, mood: Mood): number {
+  const text = `${t.title} ${t.album}`.toLowerCase()
+  const has = (re: RegExp) => re.test(text)
+  let k = 0
+  const calm = has(/instrumental|acoustic|ac[uú]stic|unplugged|desenchufado|piano|ambient|lo-?fi|orchestral|sinf[oó]nic|symphon|strings|guitar version/)
+  const lively = has(/remix|club|dance|extended|mix\b|edit\b|vip\b|rework/)
+  if (mood.vocals === "no") k += (has(/instrumental/) ? 0.5 : 0) + (calm ? 0.25 : 0)
+  if (mood.vocals === "low") k += calm ? 0.25 : 0
+  if (mood.energy <= 0.45) k += (calm ? 0.25 : 0) - (lively ? 0.3 : 0)
+  if (mood.energy >= 0.7) k += (lively ? 0.25 : 0) + (has(/live|en vivo|ao vivo/) ? 0.1 : 0) - (calm ? 0.35 : 0)
+  if (has(/karaoke|cover|tribute|tributo|originally performed|in the style of/)) k -= 1
+  return k
+}
+
+function official(t: Track): number {
+  if (t.videoType === "MUSIC_VIDEO_TYPE_ATV") return 0.2
+  if (t.videoType === "MUSIC_VIDEO_TYPE_OMV") return 0.12
+  if (t.videoType === "MUSIC_VIDEO_TYPE_UGC") return -0.3
+  return 0
+}
+
+/** Picks `n` names weighted by weight^0.8, without replacement. */
+function weightedPick(items: { name: string; weight: number }[], n: number): string[] {
+  const pool = items.map((a) => ({ ...a, w: Math.pow(Math.max(1, a.weight), 0.8) }))
+  const out: string[] = []
+  while (out.length < n && pool.length) {
+    const total = pool.reduce((s, a) => s + a.w, 0)
+    let r = Math.random() * total
+    let i = 0
+    while (i < pool.length - 1 && (r -= pool[i]!.w) > 0) i++
+    out.push(pool[i]!.name)
+    pool.splice(i, 1)
+  }
+  return out
+}
+
+async function limited<T, R>(items: T[], n: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length)
+  let next = 0
+  await Promise.all(
+    Array.from({ length: Math.min(n, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++
+        out[i] = await fn(items[i]!)
+      }
+    }),
+  )
+  return out
 }
 
 /**
- * Builds the 12 tracks a mood plays next. Sources: taste artists × the mood's seeds (song search),
- * the matching "Moods & genres" playlist, and the radio of a top taste track that fits. Deduped,
- * filtered, then interleaved by taste weight.
+ * Builds the 12 tracks a mood plays next, from his taste: his artists' songs, artists similar to
+ * them (only when they're also in his library or their own similar artists overlap his), radio
+ * from his liked songs; filtered by mood (keywords, lyrics, measured audio energy), with
+ * content farms blocked and at least 70 % by his or similar artists. Each track says why.
  */
 export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]> {
   const { music, taste } = ctx
-  const weightOf = (track: Track) => {
-    let w = 0
-    for (const name of artistsOf(track.artists)) {
-      const found = taste?.artists.find((a) => a.name.toLowerCase() === name.toLowerCase())
-      if (found) w = Math.max(w, found.weight)
-    }
-    return w
-  }
-  const topArtists = (taste?.artists ?? []).slice(0, 4).map((a) => a.name)
+  const log = ctx.log ?? (() => undefined)
+  const tasteArtists = (taste?.artists ?? []).filter((a) => !FARM_ARTIST.test(a.name))
+  const known = new Set([...(taste?.known ?? []), ...tasteArtists.map((a) => normalizeName(a.name))])
+  const tasteNames = new Set(tasteArtists.map((a) => normalizeName(a.name)))
 
   if (mood.name === "break") {
-    const liked = await music.playlist("VLLM", "playlist", 200).then((p) => p.tracks).catch(() => [] as Track[])
-    return pick([shuffle(liked)], ctx.exclude, weightOf)
+    const liked = (taste?.liked ?? []).map((l) => ({ ...l, album: "", thumb: "", year: "" }) as Track)
+    return shuffle(liked)
+      .filter((t) => !ctx.exclude.has(t.id) && !blocked(t, taste))
+      .slice(0, WANT)
+      .map((t) => ({ ...t, reason: "from your liked songs" }))
   }
 
-  const sources: Track[][] = []
-  const tasks: Promise<void>[] = []
-  // Taste artists × seeds.
-  const seeds = mood.seeds.slice(0, 2)
-  for (const artist of topArtists.slice(0, 3)) {
-    for (const seed of seeds.slice(0, 1)) {
-      tasks.push(
-        music
-          .search(`${artist} ${seed}`)
-          .then((list) => void sources.push(list.filter((t) => fits(t, mood)).slice(0, 6)))
-          .catch(() => undefined),
-      )
+  const pool = new Map<string, Candidate>()
+  const seen = new Set<string>()
+  const relatedOk = new Map<string, string>() // normalized related name → the seed it's like
+  const add = (t: Track, reason: string, match: Candidate["match"], base: number, rank: number) => {
+    if (ctx.exclude.has(t.id) || pool.has(t.id) || blocked(t, taste)) return
+    const key = dedupeKey(t)
+    if (seen.has(key)) return
+    seen.add(key)
+    pool.set(t.id, { track: t, reason, match, base: base - 0.015 * rank + official(t), score: 0 })
+  }
+  const matchOf = (t: Track): Candidate["match"] => {
+    const names = artistsOf(t.artists).map(normalizeName)
+    if (names.some((n) => tasteNames.has(n) || known.has(n))) return "taste"
+    if (names.some((n) => relatedOk.has(n))) return "related"
+    return "other"
+  }
+
+  const usedSeeds = new Set<string>()
+  const gather = async (n: number) => {
+    const seeds = weightedPick(tasteArtists.filter((a) => !usedSeeds.has(a.name)), n)
+    for (const s of seeds) usedSeeds.add(s)
+    log(`seeds: ${seeds.join(", ")}`)
+    // 1. His artists: their songs, and who's like them.
+    const pages = await limited(seeds, 4, async (name) => {
+      const id = await music.artistId(name).catch(() => null)
+      return id ? await music.artist(id, 25).catch(() => null) : null
+    })
+    const relatedTodo: { id: string; name: string; seed: string }[] = []
+    pages.forEach((page, i) => {
+      if (!page) return
+      const seed = seeds[i]!
+      page.songs.forEach((t, rank) => {
+        // A seed's page lists collaborations too: the reason names whose song it is.
+        const own = artistsOf(t.artists).some((a) => normalizeName(a) === normalizeName(seed) || normalizeName(a) === normalizeName(page.name))
+        if (own) add(t, `taste: ${seed}`, "taste", 1, rank)
+        else if (matchOf(t) === "taste") add(t, `taste: ${artistsOf(t.artists)[0]}`, "taste", 0.95, rank)
+        else add(t, `with ${seed}`, "related", 0.85, rank)
+      })
+      for (const r of page.related.slice(0, 4)) {
+        const key = normalizeName(r.name)
+        if (!relatedOk.has(key) && !relatedTodo.some((x) => x.id === r.id)) relatedTodo.push({ ...r, seed })
+      }
+    })
+    // Similar artists count only when they're his too, or their own similar artists overlap his.
+    const relatedPages = await limited(relatedTodo.slice(0, 12), 4, async (r) => ({ r, page: await music.artist(r.id, 10).catch(() => null) }))
+    for (const { r, page } of relatedPages) {
+      if (!page) continue
+      const key = normalizeName(r.name)
+      const his = known.has(key)
+      const overlap = page.related.some((x) => known.has(normalizeName(x.name)) || tasteNames.has(normalizeName(x.name)))
+      if (!his && !overlap) {
+        log(`similar rejected: ${r.name}`)
+        continue
+      }
+      relatedOk.set(key, r.seed)
+      page.songs.forEach((t, rank) => add(t, his ? `taste: ${r.name}` : `similar to ${r.seed}`, his ? "taste" : "related", his ? 0.95 : 0.8, rank))
     }
   }
-  // Seeds alone, so a mood works without taste.
-  for (const seed of seeds) {
-    tasks.push(
-      music
-        .search(`${seed} ${mood.vocals === "no" ? "instrumental" : ""}`.trim())
-        .then((list) => void sources.push(list.slice(0, 8)))
-        .catch(() => undefined),
-    )
-  }
-  // The matching YT Music mood playlist.
-  tasks.push(
-    (async () => {
-      const categories = await music.moodsAndGenres()
-      const category = categories.find((c) => c.title.toLowerCase() === mood.category.toLowerCase())
-      if (!category) return
-      const playlists = await music.categoryPlaylists(category.browseId, category.params)
-      const chosen = playlists[Math.floor(Math.random() * Math.min(4, playlists.length))]
-      if (!chosen) return
-      const view = await music.playlist(chosen.id, "playlist", 60)
-      sources.push(shuffle(view.tracks).slice(0, 15))
-    })().catch(() => undefined),
-  )
-  // The radio of a top taste track that fits.
-  if (topArtists[0]) {
-    tasks.push(
-      (async () => {
-        const hits = await music.search(`${topArtists[0]} ${mood.seeds[0] ?? ""}`.trim())
-        const seed = hits.find((t) => !ctx.exclude.has(t.id) && fits(t, mood))
-        if (!seed) return
-        const radio = await music.upNext(seed.id)
-        sources.push(radio.filter((t) => fits(t, mood)).slice(0, 12))
-      })().catch(() => undefined),
-    )
-  }
-  await Promise.all(tasks)
 
-  if (mood.name === "celebrate") {
-    const upbeat = sources.flat().filter((t) => weightOf(t) > 0 && !ctx.exclude.has(t.id))
-    const one = upbeat[0] ?? sources.flat().find((t) => !ctx.exclude.has(t.id))
-    const back = ctx.previous && ctx.previous !== "celebrate" ? findMood(ctx.previous) : undefined
-    const rest = back ? await resolveMood(back, { ...ctx, exclude: new Set([...ctx.exclude, ...(one ? [one.id] : [])]) }) : []
-    return [...(one ? [one] : []), ...rest].slice(0, WANT)
-  }
-  return pick(sources, ctx.exclude, weightOf)
-}
+  await gather(6)
 
-/** Deduped and filtered, each source sorted by taste weight, then taken in turns. */
-function pick(sources: Track[][], exclude: Set<string>, weightOf: (t: Track) => number): Track[] {
-  const seen = new Set<string>()
-  const lists = sources
-    .map((list) =>
-      list
-        .filter((t) => t.duration === 0 || (t.duration >= 60 && t.duration <= 900))
-        .sort((a, b) => weightOf(b) - weightOf(a)),
-    )
-    .sort((a, b) => (b[0] ? weightOf(b[0]) : 0) - (a[0] ? weightOf(a[0]) : 0))
-  const out: Track[] = []
-  for (let round = 0; out.length < WANT && lists.some((l) => l.length > round); round++) {
-    for (const list of lists) {
-      const track = list[round]
-      if (!track || seen.has(track.id) || exclude.has(track.id)) continue
-      seen.add(track.id)
-      out.push(track)
+  // 2. Radio from two of his liked songs that fit the mood.
+  const liked = (taste?.liked ?? []).filter((l) => tasteNames.has(primary({ artists: l.artists } as Track)) || known.has(primary({ artists: l.artists } as Track)))
+  const likedFit = liked
+    .map((l) => ({ l, k: keywordFit({ ...l, album: "", thumb: "", year: "" }, mood) + Math.random() * 0.3 }))
+    .sort((a, b) => b.k - a.k)
+    .slice(0, 2)
+  await limited(likedFit, 2, async ({ l }) => {
+    const radio = await music.upNext(l.id).catch(() => [] as Track[])
+    radio.slice(0, 20).forEach((t, rank) => {
+      const m = matchOf(t)
+      add(t, `radio from ${l.title}`, m, m === "other" ? 0.1 : 0.75, rank)
+    })
+  })
+
+  // 3. Mood fit: keywords first, then lyrics and measured energy for the 30 best.
+  const rank = async () => {
+    const all = [...pool.values()]
+    // Keywords can't lift what isn't his: they count a third for other artists.
+    for (const c of all) c.score = c.base + keywordFit(c.track, mood) * (c.match === "other" ? 0.33 : 1)
+    all.sort((a, b) => b.score - a.score)
+    const perArtist = new Map<string, number>()
+    const shortlist: Candidate[] = []
+    for (const c of all) {
+      const a = primary(c.track)
+      if ((perArtist.get(a) ?? 0) >= 4) continue
+      perArtist.set(a, (perArtist.get(a) ?? 0) + 1)
+      shortlist.push(c)
+      if (shortlist.length >= 30) break
+    }
+    await limited(shortlist, 6, async (c) => {
+      const f = await ctx.features.audio(c.track.id)
+      if (f) {
+        if (!c.track.duration) c.track.duration = f.duration
+        // Measured energy outweighs every keyword.
+        c.score += 2 * (1 - Math.min(1, Math.abs(f.energy - mood.energy) * 2.5))
+      }
+      if (mood.vocals !== "yes") {
+        // An "(Instrumental)" title wins over the lyrics YT Music maps from the original song.
+        const vocals = /instrumental/i.test(c.track.title) ? false : await ctx.features.vocals(c.track.id)
+        // Lyrics are missing for many songs on YT Music: a weak signal, under the measured energy.
+        if (vocals) c.score -= mood.vocals === "no" ? 0.5 : 0.2
+        else c.score += mood.vocals === "no" ? 0.1 : 0.05
+      }
+      if (blocked(c.track, taste)) c.score = -Infinity
+    })
+    ctx.features.save()
+    return shortlist.filter((c) => c.score > -Infinity).sort((a, b) => b.score - a.score)
+  }
+
+  const pick = (ranked: Candidate[]): Candidate[] => {
+    const perArtist = new Map<string, number>()
+    const perReason = new Map<string, number>()
+    const out: Candidate[] = []
+    for (const c of ranked) {
+      const a = primary(c.track)
+      // At most 2 by one artist and 3 from one seed: "Sandy" and "Sandy e Junior" are one seed.
+      if ((perArtist.get(a) ?? 0) >= 2 || (perReason.get(c.reason) ?? 0) >= 3) continue
+      perArtist.set(a, (perArtist.get(a) ?? 0) + 1)
+      perReason.set(c.reason, (perReason.get(c.reason) ?? 0) + 1)
+      out.push(c)
       if (out.length >= WANT) break
     }
+    return out
   }
-  return out
+
+  let chosen = pick(await rank())
+  const goodShare = (list: Candidate[]) => list.filter((c) => c.match !== "other").length / Math.max(1, list.length)
+  // 5. Quality gate: widen the taste seeds before anything else.
+  for (let round = 0; (chosen.length < WANT || goodShare(chosen) < QUALITY) && round < 2; round++) {
+    log(`quality ${Math.round(goodShare(chosen) * 100)} % with ${chosen.length} tracks: widening the seeds`)
+    await gather(6)
+    chosen = pick(await rank())
+  }
+  // Instrumental moods short of tracks without vocals: his and similar artists' instrumental or
+  // acoustic versions, before anything generic.
+  const quiet = (list: Candidate[]) => list.filter((c) => ctx.features.known(c.track.id)?.vocals === false).length
+  if (mood.vocals !== "yes" && (chosen.length < WANT || quiet(chosen) < WANT / 2)) {
+    log(`${quiet(chosen)} tracks without vocals: adding instrumental and acoustic versions`)
+    const names = [...usedSeeds, ...[...relatedOk.keys()].map((k) => k)].slice(0, 6)
+    await limited(names, 4, async (name) => {
+      const hits = await music.search(`${name} ${mood.vocals === "no" ? "instrumental" : "acústico"}`).catch(() => [] as Track[])
+      hits.slice(0, 6).forEach((t, rank) => {
+        const m = matchOf(t)
+        const kind = /instrumental/i.test(t.title) ? " (instrumental)" : /ac[uú]stic|unplugged/i.test(t.title) ? " (acoustic)" : ""
+        const who = artistsOf(t.artists)[0] ?? name
+        const like = relatedOk.get(normalizeName(who))
+        if (m === "taste") add(t, `taste: ${who}${kind}`, m, 0.7, rank)
+        else if (m === "related") add(t, `similar to ${like ?? name}${kind}`, m, 0.65, rank)
+      })
+    })
+    chosen = pick(await rank())
+  }
+
+  if (mood.name === "celebrate") {
+    const one = chosen[0]
+    const back = ctx.previous && ctx.previous !== "celebrate" ? findMood(ctx.previous) : undefined
+    const rest = back ? await resolveMood(back, { ...ctx, exclude: new Set([...ctx.exclude, ...(one ? [one.track.id] : [])]) }) : chosen.slice(1).map(toTrack)
+    return [...(one ? [toTrack(one)] : []), ...rest].slice(0, WANT)
+  }
+  log(`queued ${chosen.length}, ${Math.round(goodShare(chosen) * 100)} % his or similar`)
+  return chosen.map(toTrack)
+}
+
+function toTrack(c: Candidate): Track {
+  return { ...c.track, reason: c.reason, match: c.match } as Track
 }
 
 function shuffle<T>(list: T[]): T[] {
