@@ -6,6 +6,7 @@
 import { widthOf } from "tui"
 import { BOLD, type Canvas, type Hit } from "../canvas.ts"
 import type { Tokens } from "../tokens.ts"
+import type { PixelEngine } from "../icons/pixel.ts"
 
 export { BOLD }
 
@@ -23,6 +24,8 @@ export interface Ctx {
   now: number
   /** Where the pointer is, for hover. */
   pointer?: { x: number; y: number } | null
+  /** §17: the engine pixel icons draw with (sextants unless the images setting is half blocks). */
+  pixels?: PixelEngine
 }
 
 export type OnHit = Hit["fn"]
@@ -148,6 +151,7 @@ const ICONS = {
   close: ["\u{F0156}", "✕"],
   check: ["✓", "✓"],
   agent: ["◆", "◆"],
+  settings: ["\u{F0493}", "⚙"],
 } as const
 
 export type IconName = keyof typeof ICONS

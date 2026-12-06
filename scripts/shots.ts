@@ -122,6 +122,18 @@ try {
   await ytm.run("fullscreen", {})
   await size(150, 40)
   await capture("desktop-home-150x40")
+  // §18 Settings, ES.
+  await size(160, 48)
+  await ytm.run("settings", {})
+  await sleep(200)
+  await capture("desktop-settings-160x48")
+  await size(81, 22)
+  await capture("tablet-settings-81x22")
+  await ytm.run("settings", {})
+  // §18 wide terminal.
+  await size(250, 80)
+  await sleep(600)
+  await capture("desktop-home-250x80")
   await size(128, 40)
   await capture("laptop-home-128x40")
   await size(96, 30)
@@ -151,6 +163,20 @@ try {
   ytm.dispose()
   app.stop()
   await env.cleanup()
+}
+// §17 / §18 the icon gallery (`ytm dev components`), 160 wide.
+{
+  const { drawGallery, toAnsi } = await import("../src/ui/gallery.ts")
+  const { Canvas } = await import("../src/ui/canvas.ts")
+  const { derive, MIDNIGHT, NEON } = await import("../src/ui/tokens.ts")
+  const cv = new Canvas()
+  const tk = derive(MIDNIGHT, NEON)
+  const h = drawGallery(cv, tk, "unicode", 160, 400, 0)
+  const rows = Math.min(h + 3, 64)
+  drawGallery(cv, tk, "unicode", 160, rows, 0)
+  // Each line placed by the cursor, autowrap off: a line can't scroll the screen.
+  const ansi = "\x1b[?7l" + toAnsi(cv).split("\n").map((l, i) => `\x1b[${i + 1};1H${l}`).join("")
+  shots.push({ ansi, cols: 160, rows, out: join(out, "gallery-icons-160.png") })
 }
 await renderPngs(shots)
 console.log("pngs", shots.length)

@@ -57,11 +57,16 @@ async function doctor(args: string[]): Promise<number> {
     }
   } else tier = { tier: "signed-out", via: "no cookies", checked: new Date().toISOString() }
   const ok = passes(list)
+  const { imageEngine } = await import("./ui/engine.ts")
+  const { loadUi } = await import("./ui/settings.ts")
+  const images = imageEngine(loadUi().images)
+  const WHY: Record<string, string> = { setting: "set in Settings", ghostty: "Ghostty detected", kitty: "kitty detected", mux: "inside tmux/screen", noKitty: "this terminal has no kitty graphics", default: "the default" }
   if (args.includes("--json")) {
-    process.stdout.write(JSON.stringify({ ok, checks: list.map(({ line: _, ...c }) => c), tier: tier.error ? null : tier.tier, tierError: tier.error, demo: DEMO }, null, 2) + "\n")
+    process.stdout.write(JSON.stringify({ ok, checks: list.map(({ line: _, ...c }) => c), tier: tier.error ? null : tier.tier, tierError: tier.error, demo: DEMO, images }, null, 2) + "\n")
     return ok ? 0 : 1
   }
   for (const check of list) process.stdout.write(check.line + "\n")
+  process.stdout.write(`ok  images ${images.engine === "kitty" ? "kitty graphics" : images.engine} (${WHY[images.why]})\n`)
   if (DEMO) process.stdout.write("ok  demo YTM_DEMO=1: a made-up library, played without your account (Free quality)\n")
   else if (tier.error) process.stdout.write(`--  tier unknown (${tier.error})\n`)
   else process.stdout.write(`ok  tier ${TIER_NAMES[tier.tier]}${tier.via && tier.via !== "no cookies" ? ` (${tier.via})` : ""}\n`)
@@ -77,7 +82,7 @@ const USAGE = `Usage:
   ytm mood <mood> [--reason "..."] [--now] [--agent] | moods | taste [--refresh] | history | dj on|off
   ytm like | shuffle | repeat | radio | queue next|mv|undo|jump | artist | album | eq | keys
   ytm theme <accent> [--bg <bg>] | lang es|en | panel <name> [on|off] | view <name> | viz | retry | quit
-  ytm config set <lang|bg|accent|icons|images> <value> | dev components [--print]
+  ytm config set <lang|bg|accent|icons|images|viz> <value> | settings | fonts install | dev components [--print]
   ytm daemon [--detach] | mcp | agent install|uninstall
   Add --json for raw results. YTM_DEMO=1 shows a made-up library (no sign-in).
 `
@@ -130,26 +135,23 @@ async function main(): Promise<number> {
     case "-h":
       process.stdout.write(USAGE)
       return 0
-    case "config": {
-      if (rest[0] !== "set" || rest.length < 3) {
-        process.stderr.write("Usage: ytm config set <lang|bg|accent|icons|images> <value>\n")
+    case "fonts": {
+      if (rest[0] !== "install") {
+        process.stderr.write("Usage: ytm fonts install\n")
         return 2
       }
-      const { setSetting } = await import("./ui/settings.ts")
-      const error = setSetting(rest[1]!, rest[2]!)
-      if (error) {
-        process.stderr.write(`Error: ${error}\n`)
-        return 2
+      const { installNerdSymbols } = await import("./fonts.ts")
+      process.stdout.write("Installing the Nerd Font symbols (icons)…\n")
+      try {
+        const dir = await installNerdSymbols()
+        const { setSetting } = await import("./ui/settings.ts")
+        setSetting("icons", "nerd")
+        process.stdout.write(`Installed in ${dir}; icons = nerd. Restart the terminal if the icons don't show.\n`)
+        return 0
+      } catch (error) {
+        process.stderr.write(`Error: ${(error as Error).message}\n`)
+        return 1
       }
-      process.stdout.write(`${rest[1]} = ${rest[2]}\n`)
-      // §16 #12 / M13: accepted for when the renderer supports them; until then, say what's drawn.
-      if (rest[1] === "images" && (rest[2] === "sixel" || rest[2] === "iterm")) {
-        process.stdout.write(`Note: ${rest[2] === "sixel" ? "sixel" : "iTerm2"} images aren't drawn yet (the renderer doesn't send them): covers use sextants until it does.\n`)
-      }
-      if (rest[1] === "images" && rest[2] === "kitty" && process.env.TERM !== "xterm-kitty" && process.env.TERM !== "xterm-ghostty") {
-        process.stdout.write("Note: kitty images are drawn in kitty and Ghostty (outside tmux/screen); elsewhere covers use sextants.\n")
-      }
-      return 0
     }
     default: {
       const { resolveCli, runCommand } = await import("./cli.ts")

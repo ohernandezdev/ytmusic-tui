@@ -1,3 +1,4 @@
+import type { SettingsItem } from "../../ui/components/overlay.ts"
 /**
  * What the screens get from the controller: the drawing context, the state, derived values and
  * click handlers. Screens compose components only (test/screens-lint.test.ts); they never draw cells.
@@ -27,6 +28,9 @@ export interface VisData {
 }
 
 export interface Handlers {
+  /** §18 Settings: a section, an item. */
+  settingsSection: (i: number) => OnHit
+  settingsItem: (i: number) => OnHit
   /** Runs a registered action (as its key would). */
   act: (id: string, args?: Record<string, unknown>) => OnHit
   view: (v: View) => OnHit
@@ -51,7 +55,16 @@ export interface Handlers {
   helpWheel: (dir: number) => void
 }
 
+/** §18 what the Settings panel shows (the open overlay's section). */
+export interface SettingsView {
+  title: string
+  sections: string[]
+  items: SettingsItem[]
+  hint?: string
+}
+
 export interface VM {
+  settings: () => SettingsView
   ctx: Ctx
   W: number
   H: number

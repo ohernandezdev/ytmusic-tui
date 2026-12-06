@@ -67,22 +67,25 @@ export function spectrum(ctx: Ctx, r: Rect, p: SpectrumProps): void {
   blank(ctx, r)
   const n = p.bands.length
   if (!n || r.w < 1 || r.h < 1) return
-  const barW = r.w >= n * 2 ? 2 : 1
-  const count = Math.min(n, Math.floor(r.w / barW))
-  const off = r.x + Math.floor((r.w - count * barW) / 2)
+  // §18: the bars span the whole frame (wide frames get wider bars), 1 col between bars ≥ 2 wide.
+  const count = Math.min(n, r.w)
   const H = r.h
+  const xOf = (b: number) => r.x + Math.floor((b * r.w) / count)
   for (let b = 0; b < count; b++) {
+    const bx = xOf(b)
+    const bw = xOf(b + 1) - bx
+    const drawn = bw >= 2 ? bw - 1 : 1
     const v = Math.max(0, Math.min(1, p.bands[Math.floor((b * n) / count)] ?? 0))
     const eighths = Math.round(v * H * 8)
     for (let row = 0; row < H; row++) {
       const fill = Math.max(0, Math.min(8, eighths - row * 8))
       if (!fill) continue
-      for (let k = 0; k < Math.max(1, barW - 1); k++) ctx.cv.cell(off + b * barW + k, r.y + H - 1 - row, EIGHTHS[fill - 1]!, barColor(ctx, row, H), ctx.tk.panel)
+      for (let k = 0; k < drawn; k++) ctx.cv.cell(bx + k, r.y + H - 1 - row, EIGHTHS[fill - 1]!, barColor(ctx, row, H), ctx.tk.panel)
     }
     const pk = p.peaks ? Math.max(0, Math.min(1, p.peaks[Math.floor((b * n) / count)] ?? 0)) : 0
     const prow = Math.min(H - 1, Math.floor(pk * H))
     // A26: the cap only when it floats ≥ half a row above the bar.
-    if (pk * H - v * H >= 0.5) ctx.cv.cell(off + b * barW, r.y + H - 1 - prow, 0x2594, ramp(ctx.tk, 1), ctx.tk.panel)
+    if (pk * H - v * H >= 0.5) for (let k = 0; k < drawn; k++) ctx.cv.cell(bx + k, r.y + H - 1 - prow, 0x2594, ramp(ctx.tk, 1), ctx.tk.panel)
   }
 }
 

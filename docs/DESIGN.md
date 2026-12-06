@@ -672,3 +672,43 @@ Nothing else animates. Idle (paused, nothing visible animating) redraws 0 frames
 - #10 List row 2 = `{album} · {reason}` for agent-picked rows, `{album}` otherwise, in `text-3`.
 - #11 Badge states: Hover = `raise` fill; Active = its color as fill with on-accent text; Disabled = `disabled`.
 - #12 §9.1: sixel and iTerm2 apply "when the renderer supports them"; until then `auto` = kitty (kitty, Ghostty and WezTerm, outside tmux/screen), else sextants.
+
+## 17. Large pixel icons (v1.3, 2026-12-06, owner: "the icons are too small, none is big")
+
+Single-cell glyphs stay for dense places only: list rows, keycaps, Micro/Nano, inline text. Everywhere an icon is the main affordance, draw it as a pixel icon: a bitmap rendered with the cell image engine (§9.2: sextants 2×3 px per cell by default, half blocks as the fallback). It's drawn in the component's icon color on its fill, with no dithering (two colors only).
+
+| Where | Icon size (cells) | Bitmap (px, sextant) | Container |
+|---|---|---|---|
+| Primary play/pause (Now Playing, Mobile, Tablet) | 5×3 | 10×9 | Icon button 9×5 (rounded frame, §6.1 states) |
+| Transport secondaries: ⏮ ⏭ shuffle repeat | 3×2 | 6×6 | bare, 1 col gap; hover/active colors as §6.2 |
+| Now Playing actions: ♡ + ⋯ | 3×2 | 6×6 | Icon button 7×4 |
+| Sidebar nav (Desktop) and icon rail (Laptop) | 3×2 | 6×6 | nav item 2 rows tall; the rail box 7×4 |
+| Bottom nav (Tablet/Mobile) | 3×2 | 6×6 | icon above the label (Tablet) / icon only (Mobile) |
+| Status-bar logo | 3×2 | 6×6 | the play triangle in a rounded square, accent |
+| Tab icons (tall tabs) | 2×1 | 4×3 | inline before the label |
+
+- Every icon in the §7 table gets a hand-drawn bitmap at 6×6, plus 10×9 for play/pause. Shapes: bold, 1–2 px strokes, readable at a glance, consistent stroke weight across the set. They live in one file (src/ui/icons/pixel.ts) as string bitmaps (`#` = on, `.` = off).
+- Half-block fallback: the same bitmaps downsampled to 1×2 px per cell (6×6 → 6×3 cells is too big, so use dedicated 3×2-cell half-block bitmaps (3×4 px)).
+- Layout impact: Desktop and Laptop transport rows grow to 5 rows; the Now Playing card's waveform drops to 1 row if needed. Tablet keeps 3×2 transport icons and a 7×3 primary when fewer than 26 rows. Mobile uses the 9×5 primary.
+- `ytm dev components` shows the full icon set at both sizes in all four states.
+
+## 18. Settings, and bigger icons everywhere (v1.4, 2026-12-06, owner feedback on a wide terminal)
+
+- **Icons:** extend §17 to every icon that has the room. List-row hearts and the playing indicator become 2×2-cell pixel icons (4×6 px), vertically centered on the row's 2 content rows. Tab icons are 2×1, status-bar icons 2×1, and mood icons in the sidebar 3×2 like nav. Only keycaps, inline text, and Micro/Nano keep single-cell glyphs.
+- **Settings is always one click or key away:**
+  - Desktop: the sidebar's last item, pinned to its bottom above the mini spectrum: `⚙ Ajustes / Settings`.
+  - Laptop: the last rail icon.
+  - Tablet: under `Más`.
+  - Mobile: a ⚙ at the right of the status bar.
+  - Key `,` everywhere. The palette command `ytm settings` opens it in the running UI.
+- **Settings panel (replaces §16 #3's Theme panel):** a centered §6.12 frame titled `⚙ Ajustes`, 64×24 on Desktop, full-screen on small layouts. Its sections are vertical tabs on the left:
+  1. Apariencia / Appearance: background presets + custom hex, accent presets + Álbum, each previewed live with a swatch; measured contrast captions.
+  2. Idioma / Language: Español, English.
+  3. Iconos / Icons: Unicode or Nerd Font, plus "Install Nerd Font" (runs `ytm fonts install`).
+  4. Imágenes / Images: auto, kitty, sextants, half blocks, off, each with a 6×3 preview of the current cover.
+  5. Visualizador / Visualizer: default mode, show or hide the panel.
+  6. DJ: on/off, and "undo the agent's last change".
+  7. Cuenta / Account: tier badge, signed-in name, log in / log out.
+  8. Acerca de / About: version and links.
+- **Behavior:** every change applies live (with the 300 ms theme crossfade) and persists. Esc closes. Arrows and Enter navigate. The mouse works. Every setting is also an action in the registry (CLI `ytm config …`, MCP `ytm_config_set`).
+- **Wide terminals (≥ 200 cols):** Desktop gives the extra width to the Now Playing column first (cover up to 40×20), then to the queue. The visualizer frame stretches its bars and terrain to the full frame width; it never draws centered in a wide empty frame.

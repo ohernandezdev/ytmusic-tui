@@ -82,6 +82,9 @@ export function saveUi(patch: Partial<UiSettings>): void {
   }
 }
 
+export const SETTING_KEYS = ["lang", "bg", "accent", "icons", "images", "viz"] as const
+export const VIZ_NAMES = ["terrain", "spectrum", "waves", "scope"] as const
+
 /** `ytm config set <key> <value>`: validates and saves one setting; an error message or null. */
 export function setSetting(key: string, value: string): string | null {
   switch (key) {
@@ -109,7 +112,13 @@ export function setSetting(key: string, value: string): string | null {
       if (!IMAGE_SETTINGS.includes(value as ImageSetting)) return `images must be ${IMAGE_SETTINGS.join(", ")}`
       saveUi({ images: value as ImageSetting })
       return null
+    case "viz": {
+      const i = VIZ_NAMES.indexOf(value as (typeof VIZ_NAMES)[number])
+      if (i < 0) return `viz must be ${VIZ_NAMES.join(", ")}`
+      saveUi({ viz: i })
+      return null
+    }
     default:
-      return `unknown setting ${key} (lang, bg, accent, icons, images)`
+      return `unknown setting ${key} (${SETTING_KEYS.join(", ")})`
   }
 }

@@ -1,8 +1,11 @@
 /** §6.1 icon button, primary button; §6.2 bare icon, toggle, heart; §6.3 text button / pill. */
-import { BOLD, box, type Ctx, ellipsize, hit, hov, type OnHit, type State, width } from "./core.ts"
+import { BOLD, box, type Ctx, ellipsize, hit, hov, type IconName, type OnHit, type State, width } from "./core.ts"
+import { pixelIcon } from "./pixel.ts"
 
 export interface ButtonProps {
   icon: string
+  /** §17: the pixel icon to draw instead of the glyph (bigger container). */
+  big?: IconName
   state?: State
   on?: OnHit
   bg?: number
@@ -34,9 +37,23 @@ function boxed(ctx: Ctx, x: number, y: number, w: number, p: ButtonProps, primar
   hit(ctx, { x, y, w, h: 3 }, state === "disabled" ? undefined : p.on)
 }
 
-/** §6.1: 5×3, `╭───╮ │ ▶ │ ╰───╯`. */
+/** A rounded w×h frame (§6.1 states) with a pixel icon in its middle. */
+function boxedPixel(ctx: Ctx, x: number, y: number, w: number, h: number, p: ButtonProps & { blank?: boolean }, primary: boolean): void {
+  const state = hov(ctx, { x, y, w, h }, p.state)
+  const s = iconButtonStyle(ctx, state, primary)
+  const bg = p.bg ?? ctx.tk.panel
+  box(ctx, { x, y, w, h }, s.line, bg)
+  ctx.cv.fill(x + 1, y + 1, w - 2, h - 2, 0x20, s.fg, s.fill)
+  const size = primary ? "xl" : "lg"
+  const [iw, ih] = size === "xl" ? [5, 3] : [3, 2]
+  if (!p.blank) pixelIcon(ctx, x + Math.floor((w - iw) / 2), y + Math.floor((h - ih) / 2), { name: p.big!, size, fg: s.fg, bg: s.fill })
+  hit(ctx, { x, y, w, h }, state === "disabled" ? undefined : p.on)
+}
+
+/** §6.1: 5×3, `╭───╮ │ ▶ │ ╰───╯`; with `big`, §17's 7×4 around a 3×2 pixel icon. */
 export function iconButton(ctx: Ctx, x: number, y: number, p: ButtonProps): void {
-  boxed(ctx, x, y, 5, p, false)
+  if (p.big) boxedPixel(ctx, x, y, 7, 4, p, false)
+  else boxed(ctx, x, y, 5, p, false)
 }
 
 export interface PrimaryProps extends ButtonProps {
@@ -44,24 +61,35 @@ export interface PrimaryProps extends ButtonProps {
   loading?: boolean
 }
 
-/** §6.1 primary (play/pause): 7×3, its Normal outline in `accent`. */
+/** §6.1 primary (play/pause): 7×3, its Normal outline in `accent`; with `big`, §17's 9×5 around a 5×3 pixel icon. */
 export function primaryButton(ctx: Ctx, x: number, y: number, p: PrimaryProps): void {
   const blinkOff = p.loading && Math.floor(ctx.now / 125) % 2 === 1
-  boxed(ctx, x, y, 7, blinkOff ? { ...p, icon: " " } : p, true)
+  if (p.big) boxedPixel(ctx, x, y, 9, 5, { ...p, blank: blinkOff }, true)
+  else boxed(ctx, x, y, 7, blinkOff ? { ...p, icon: " " } : p, true)
 }
 
 export interface BareProps {
   icon: string
+  /** §17: a 3×2 pixel icon instead of the glyph (no padding cells; layouts space them). */
+  big?: IconName
   state?: State
   on?: OnHit
   bg?: number
 }
 
+/** A bare 3×2 pixel icon in `fg`; its width. */
+function barePixel(ctx: Ctx, x: number, y: number, p: BareProps, state: State, fg: number): number {
+  pixelIcon(ctx, x, y, { name: p.big!, size: "lg", fg, bg: p.bg ?? ctx.tk.panel })
+  hit(ctx, { x, y, w: 3, h: 2 }, state === "disabled" ? undefined : p.on)
+  return 3
+}
+
 /** §6.2 bare icon (⏮ ⏭): the glyph, Normal `text`, Hover `accent`; 1 cell of padding each side. */
 export function bareIcon(ctx: Ctx, x: number, y: number, p: BareProps): number {
   const tk = ctx.tk
-  const state = hov(ctx, { x, y, w: width(p.icon) + 2, h: 1 }, p.state)
+  const state = hov(ctx, p.big ? { x, y, w: 3, h: 2 } : { x, y, w: width(p.icon) + 2, h: 1 }, p.state)
   const fg = state === "disabled" ? tk.disabled : state === "normal" ? tk.text : tk.accent
+  if (p.big) return barePixel(ctx, x, y, p, state, fg)
   const bg = p.bg ?? tk.panel
   const w = width(p.icon)
   ctx.cv.put(x, y, " ", fg, bg)
@@ -74,8 +102,9 @@ export function bareIcon(ctx: Ctx, x: number, y: number, p: BareProps): number {
 /** §6.2 toggle (shuffle, repeat): on (`active`) = accent, off = text-2, hover = accent. */
 export function toggleIcon(ctx: Ctx, x: number, y: number, p: BareProps): number {
   const tk = ctx.tk
-  const state = hov(ctx, { x, y, w: width(p.icon) + 2, h: 1 }, p.state)
+  const state = hov(ctx, p.big ? { x, y, w: 3, h: 2 } : { x, y, w: width(p.icon) + 2, h: 1 }, p.state)
   const fg = state === "disabled" ? tk.disabled : state === "normal" ? tk.text2 : tk.accent
+  if (p.big) return barePixel(ctx, x, y, p, state, fg)
   const bg = p.bg ?? tk.panel
   const w = width(p.icon)
   ctx.cv.put(x, y, " ", fg, bg)
@@ -92,6 +121,8 @@ export interface HeartProps {
   bg?: number
   /** The two glyphs (♡ ♥ or the Nerd Font ones). */
   glyphs: [string, string]
+  /** §18: a 2×2-cell pixel heart (tall list rows). */
+  big?: boolean
 }
 
 /** §6.2 heart: ♡ `accent-dim` = not liked; ♥ `accent` = liked (also `active`); hover ♡ `accent`. */
@@ -100,6 +131,11 @@ export function heart(ctx: Ctx, x: number, y: number, p: HeartProps): number {
   const state = p.state ?? "normal"
   const liked = p.liked || state === "active"
   const fg = state === "disabled" ? tk.disabled : liked || state === "hover" ? tk.accent : tk.accentDim
+  if (p.big) {
+    pixelIcon(ctx, x, y, { name: liked ? "heartFull" : "heart", size: "row", fg, bg: p.bg ?? tk.panel })
+    hit(ctx, { x, y, w: 2, h: 2 }, state === "disabled" ? undefined : p.on)
+    return 2
+  }
   ctx.cv.put(x, y, liked ? p.glyphs[1] : p.glyphs[0], fg, p.bg ?? tk.panel, state === "hover" ? BOLD : 0)
   hit(ctx, { x, y, w: 1, h: 1 }, state === "disabled" ? undefined : p.on)
   return 1

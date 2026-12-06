@@ -1,9 +1,12 @@
 /** §6.4 tabs: tall (3 rows), compact (1 row pill), underline (visualizer tabs). */
-import { BOLD, type Ctx, ellipsize, hit, hline, hov, type OnHit, type State, width } from "./core.ts"
+import { BOLD, type Ctx, ellipsize, hit, hline, hov, type IconName, type OnHit, type State, width } from "./core.ts"
+import { pixelIcon } from "./pixel.ts"
 
 export interface Tab {
   label: string
   icon?: string
+  /** §17/§18: a 2×1 pixel icon before the label instead of the glyph. */
+  big?: IconName
   state?: State
   on?: OnHit
 }
@@ -20,11 +23,12 @@ export function tallTabs(ctx: Ctx, x: number, y: number, w: number, tabs: Tab[])
   const bg = tk.panel
   let cx = x
   for (const tab of tabs) {
-    const iconText = tab.icon ? `${tab.icon} ` : ""
+    const iconText = tab.big ? "   " : tab.icon ? `${tab.icon} ` : ""
     const label = iconText + tab.label
     const tw = width(label) + 4
     const s = hov(ctx, { x: cx, y, w: tw, h: 3 }, tab.state)
     if (cx + tw > x + w) break
+    const big = () => tab.big && pixelIcon(ctx, cx + 2, y + 1, { name: tab.big, size: "sm", fg: s === "active" ? tk.onAccent : s === "disabled" ? tk.disabled : tk.accent, bg: s === "active" ? tk.accent : bg })
     if (s === "active") {
       cv.cell(cx, y, 0x2597, tk.accent, bg)
       hline(ctx, cx + 1, y, tw - 2, 0x2584, tk.accent, bg)
@@ -39,6 +43,7 @@ export function tallTabs(ctx: Ctx, x: number, y: number, w: number, tabs: Tab[])
     } else {
       cv.put(cx + 2, y + 1, label, fgOf(ctx, s), bg)
     }
+    big()
     hit(ctx, { x: cx, y, w: tw, h: 3 }, s === "disabled" ? undefined : tab.on)
     cx += tw + 1
   }
@@ -52,7 +57,7 @@ export function compactTabs(ctx: Ctx, x: number, y: number, w: number, tabs: Tab
   const bg = tk.panel
   let cx = x
   for (const tab of tabs) {
-    const label = (tab.icon ? `${tab.icon} ` : "") + tab.label
+    const label = (tab.big ? "   " : tab.icon ? `${tab.icon} ` : "") + tab.label
     const room = x + w - cx
     if (room < 5) break
     const text = ellipsize(label, room - 4)
@@ -64,6 +69,7 @@ export function compactTabs(ctx: Ctx, x: number, y: number, w: number, tabs: Tab
       cv.put(cx + 2, y, text, tk.onAccent, tk.accent, BOLD)
       cv.put(cx + tw - 1, y, "▌", tk.accent, bg)
     } else cv.put(cx + 2, y, text, fgOf(ctx, s), bg)
+    if (tab.big) pixelIcon(ctx, cx + 2, y, { name: tab.big, size: "sm", fg: s === "active" ? tk.onAccent : s === "disabled" ? tk.disabled : tk.accent, bg: s === "active" ? tk.accent : bg })
     hit(ctx, { x: cx, y, w: tw, h: 1 }, s === "disabled" ? undefined : tab.on)
     cx += tw + 1
   }

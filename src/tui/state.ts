@@ -68,6 +68,7 @@ export type Row =
 
 export type Overlay =
   | { kind: "help" }
+  | { kind: "settings"; section: number; item: number; focus: "sections" | "items"; hex: string | null }
   | { kind: "menu"; items: MenuEntry[]; x: number; y: number; selected: number; title?: string }
   | null
 
@@ -145,6 +146,10 @@ export interface State {
   stopArmed: number
   /** An agent's change is undoable with U while its songs are upcoming (#16). */
   agentUndo: boolean
+  /** §18 instant moods: the mood the user just picked (active at once, before the daemon says so). */
+  moodPending: string | null
+  /** The mood whose upcoming queue the daemon is still refining (a spinner beside it). */
+  moodRefining: string | null
   /** C15: when the fullscreen visualizer's info row last appeared (enter, track change, toast). */
   infoAt: number
   /** The keys overlay's first row (it scrolls). */

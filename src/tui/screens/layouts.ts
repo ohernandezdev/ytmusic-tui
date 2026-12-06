@@ -25,6 +25,7 @@ import {
   menu,
   menuSize,
   separator,
+  settingsPanel,
   slider,
   toast,
   toastAlive,
@@ -75,8 +76,9 @@ export function drawScreen(v: VM): void {
 /** §8.1 Desktop. */
 function desktop(v: VM): void {
   const { W, H } = v
-  status(v)
+  // The rule first: §17's 3×2 logo sits over it.
   separator(v.ctx, 0, 1, W, v.ctx.tk.bg)
+  status(v)
   const hintsOn = v.panel("hints")
   const bottom = hintsOn ? H - 3 : H
   const top = 2
@@ -87,9 +89,11 @@ function desktop(v: VM): void {
     x = 25
   }
   const queueOn = v.panel("queue")
-  const rightW = queueOn ? Math.round(W * 0.45) : 0
+  // §18 wide terminals (≥ 200 cols): the extra width goes to Now Playing first (its cover grows to
+  // 40×20, so the column to 80), then to the queue.
+  const rightW = !queueOn ? 0 : W >= 200 ? W - x - 1 - 80 : Math.round(W * 0.45)
   const centerW = W - x - (queueOn ? rightW + 1 : 0)
-  center(v, { x, y: top, w: centerW, h: bodyH }, [26, 13])
+  center(v, { x, y: top, w: centerW, h: bodyH }, W >= 200 ? [40, 20] : [26, 13])
   if (queueOn) contentPanel(v, { x: W - rightW, y: top, w: rightW, h: bodyH }, { tabs: "all" })
   if (hintsOn) hintFrame(v, { x: 0, y: H - 3, w: W, h: 3 })
 }
@@ -103,9 +107,11 @@ function center(v: VM, r: { x: number; y: number; w: number; h: number }, coverS
   const vizOn = v.panel("visualizer")
   const eqOn = v.panel("eq")
   const below = (vizOn ? VIZ_MIN : 0) + (eqOn ? EQ_MIN : 0)
-  // §8.1: Now Playing is 28 rows when the frames under it keep their minimum; it shrinks (the card
-  // degrades with it) before they lose theirs, and takes the whole column when they're off.
-  const npH = below ? Math.max(Math.min(28, r.h - below), Math.min(r.h, 13)) : r.h
+  // §8.1: Now Playing is 28 rows when the frames under it keep their minimum (more for a §18 wide
+  // cover); it shrinks (the card degrades with it) before they lose theirs, and takes the whole
+  // column when they're off.
+  const want = Math.max(28, cardRows(fitCard(Infinity, coversFor(coverSize, r.w - 2), true)) + 3)
+  const npH = below ? Math.max(Math.min(want, r.h - below), Math.min(r.h, 13)) : r.h
   npFrame(v, { x: r.x, y: r.y, w: r.w, h: npH }, coverSize)
   const y = r.y + npH
   const rest = r.h - npH
@@ -118,13 +124,19 @@ function center(v: VM, r: { x: number; y: number; w: number; h: number }, coverS
   else if (eqOn) eqPanel(v, { x: r.x, y, w: r.w, h: rest }, PRESET_NAMES)
 }
 
+/** The cover steps for a Now Playing column `w` wide, from `coverSize` down to 12×6. */
+function coversFor(coverSize: [number, number], w: number): [number, number][] {
+  const all: [number, number][] = [[40, 20], [36, 18], [32, 16], [28, 14], [26, 13], [24, 12], [20, 10], [16, 8], [12, 6]]
+  return all.filter((c, i) => c[1] <= coverSize[1] && (c[0] <= w - 20 || i === all.length - 1))
+}
+
 function npFrame(v: VM, r: { x: number; y: number; w: number; h: number }, coverSize: [number, number]): void {
   const inner = frame(v.ctx, r, { title: t("np.title"), icon: icon(v.ctx, "nowPlaying"), state: v.focused("player") ? "hover" : "normal" })
   // Covers from the layout's own down to 12×6 that leave the title column ≥ 20 wide; the card
   // degrades (§15.2) to the rows there are, then sits in the middle of the spare ones (M8).
-  const covers = ([coverSize, [24, 12], [20, 10], [16, 8], [12, 6]] as [number, number][]).filter((c, i, all) => c[1] <= coverSize[1] && (c[0] <= inner.w - 20 || i === all.length - 1))
+  const covers = coversFor(coverSize, inner.w)
   const avail = inner.h - 1
-  const size = fitCard(avail, covers)
+  const size = fitCard(avail, covers, true)
   const rows = cardRows(size)
   const top = inner.y + 1 + Math.max(0, Math.floor((avail - rows) / 2))
   nowPlaying(v, { x: inner.x, y: top, w: inner.w, h: rows }, size)
@@ -133,8 +145,9 @@ function npFrame(v: VM, r: { x: number; y: number; w: number; h: number }, cover
 /** §8.2 Laptop: rail, Now Playing, the content frame with Cola · Explorar. */
 function laptop(v: VM): void {
   const { W, H } = v
-  status(v)
+  // The rule first: §17's 3×2 logo sits over it.
   separator(v.ctx, 0, 1, W, v.ctx.tk.bg)
+  status(v)
   const hintsOn = v.panel("hints")
   const bottom = hintsOn ? H - 3 : H
   const top = 2
@@ -154,13 +167,14 @@ function laptop(v: VM): void {
 function tablet(v: VM): void {
   const { W, H } = v
   const s = v.s
-  status(v)
+  // The rule first: §17's 3×2 logo sits over it.
   separator(v.ctx, 0, 1, W, v.ctx.tk.bg)
+  status(v)
   const queued = Math.max(0, s.queue.length - Math.max(0, s.remote.index + 1))
   compactTabs(v.ctx, 1, 2, W - 2, [
-    { label: t("tab.now"), icon: icon(v.ctx, "play"), state: s.tabletTab === "now" && s.view === "home" ? "active" : "normal", on: v.on.tabletTab("now") },
-    { label: t("tab.queue", { n: queued }), icon: icon(v.ctx, "queue"), state: s.tabletTab === "queue" && s.view === "home" ? "active" : "normal", on: v.on.tabletTab("queue") },
-    { label: t("tab.explore"), icon: icon(v.ctx, "explore"), state: s.tabletTab === "explore" && s.view === "home" ? "active" : "normal", on: v.on.tabletTab("explore") },
+    { label: t("tab.now"), icon: icon(v.ctx, "play"), big: "play", state: s.tabletTab === "now" && s.view === "home" ? "active" : "normal", on: v.on.tabletTab("now") },
+    { label: t("tab.queue", { n: queued }), icon: icon(v.ctx, "queue"), big: "queue", state: s.tabletTab === "queue" && s.view === "home" ? "active" : "normal", on: v.on.tabletTab("queue") },
+    { label: t("tab.explore"), icon: icon(v.ctx, "explore"), big: "explore", state: s.tabletTab === "explore" && s.view === "home" ? "active" : "normal", on: v.on.tabletTab("explore") },
   ])
   const hintsOn = v.panel("hints")
   const navH = 3
@@ -171,7 +185,8 @@ function tablet(v: VM): void {
   else {
     const inner = frame(v.ctx, r, { state: v.focused("player") ? "hover" : "normal" })
     const avail = inner.h
-    const size = fitCard(avail)
+    // §17: the 9×5 primary from 26 rows up; below, the 7×3 one between 3×2 pixel secondaries.
+    const size = H >= 26 ? fitCard(avail, undefined, true) : { ...fitCard(avail - 0), mid: true }
     const rows = cardRows(size)
     // Room for a visualizer under the card (≥ 6 rows): the card at the top, else centered.
     const vizRows = v.panel("visualizer") ? avail - rows - 1 : 0
@@ -185,7 +200,7 @@ function tablet(v: VM): void {
     0,
     H - navH,
     W,
-    [...NAV.slice(0, 4).map((n) => ({ icon: icon(v.ctx, n.icon), label: t(n.label), state: (s.view === n.view ? "active" : "normal") as "active" | "normal", on: v.on.view(n.view) })), { icon: icon(v.ctx, "more"), label: t("nav.more"), on: v.on.act("windows") }],
+    [...NAV.slice(0, 4).map((n) => ({ icon: icon(v.ctx, n.icon), big: n.icon, label: t(n.label), state: (s.view === n.view ? "active" : "normal") as "active" | "normal", on: v.on.view(n.view) })), { icon: icon(v.ctx, "more"), big: "more" as const, label: t("nav.more"), on: v.on.act("windows") }],
     false,
   )
 }
@@ -201,11 +216,12 @@ function mobile(v: VM): void {
   else {
     const inner = frame(v.ctx, body, { state: v.focused("player") ? "hover" : "normal" })
     const tr = s.remote.track
-    const free = inner.h - 8
+    // Under the cover: title, artist, time, progress, the 5-row transport (§17), gaps.
+    const free = inner.h - 10
     const ch = Math.max(3, Math.min(12, free, Math.floor((inner.w - 6) / 2)))
     const cw = ch * 2
     const cx = inner.x + Math.floor((inner.w - cw) / 2)
-    let y = inner.y + Math.max(0, Math.floor((inner.h - ch - 8) / 2))
+    let y = inner.y + Math.max(0, Math.floor((inner.h - ch - 10) / 2))
     const ir = coverImageRect({ x: 0, y: 0, w: cw, h: ch })
     cover(v.ctx, { x: cx, y, w: cw, h: ch }, { image: tr && !v.fault && tr.thumb ? v.cover(tr.thumb, ir.w, ir.h) : null, sharp: tr && !v.fault && tr.thumb ? v.sharp(tr.thumb, ir.w, ir.h) : null, state: tr && !v.fault ? "normal" : "disabled" })
     // ‹ › beside the cover: previous / next track.
@@ -222,7 +238,8 @@ function mobile(v: VM): void {
         color: v.fault.color,
         onKey: v.on.act(v.fault.key === "R" ? "retry" : "login"),
       })
-      if (y + rows + 4 <= inner.y + inner.h) transport(v, inner.x, y + rows + 1, inner.w)
+      if (y + rows + 6 <= inner.y + inner.h) transport(v, inner.x, y + rows + 1, inner.w, "lg")
+      else if (y + rows + 4 <= inner.y + inner.h) transport(v, inner.x, y + rows + 1, inner.w, "md")
     } else {
       if (tr) {
         label(v.ctx, inner.x, y, { level: "h1", text: `${tr.by === "agent" ? "◆ " : ""}${tr.title}`, w: inner.w, align: "center" })
@@ -237,7 +254,9 @@ function mobile(v: VM): void {
         }
       } else label(v.ctx, inner.x, y, { level: "h1", text: t("np.nothing"), w: inner.w, align: "center" })
       progressBlock(v, inner.x, y + 2, inner.w)
-      if (y + 7 <= inner.y + inner.h) transport(v, inner.x, y + 4, inner.w)
+      // §17: Mobile uses the 9×5 primary (the 7×3 one when the column is short).
+      if (y + 9 <= inner.y + inner.h) transport(v, inner.x, y + 4, inner.w, "lg")
+      else if (y + 7 <= inner.y + inner.h) transport(v, inner.x, y + 4, inner.w, "md")
     }
   }
   bottomNav(
@@ -245,7 +264,7 @@ function mobile(v: VM): void {
     0,
     H - navH,
     W,
-    NAV.map((n) => ({ icon: icon(v.ctx, n.icon), label: t(n.label), state: (s.view === n.view ? "active" : "normal") as "active" | "normal", on: v.on.view(n.view) })),
+    NAV.map((n) => ({ icon: icon(v.ctx, n.icon), big: n.icon, label: t(n.label), state: (s.view === n.view ? "active" : "normal") as "active" | "normal", on: v.on.view(n.view) })),
     true,
   )
 }
@@ -399,7 +418,29 @@ function overlay(v: VM): void {
     menu(v.ctx, { x, y, w, h }, items, { selected: o.selected, title: o.title })
     return
   }
+  if (o.kind === "settings") return settingsOverlay(v)
   helpOverlay(v)
+}
+
+/** §18 Settings: a centered 64×24 frame; the whole screen when smaller or on Mobile/Mini. */
+function settingsOverlay(v: VM): void {
+  const o = v.s.overlay
+  if (o?.kind !== "settings") return
+  const small = v.W < 66 || v.H < 26 || v.layout === "mobile" || v.layout === "mini"
+  const w = small ? v.W : 64
+  const h = small ? v.H : 24
+  const view = v.settings()
+  settingsPanel(v.ctx, { x: Math.floor((v.W - w) / 2), y: Math.floor((v.H - h) / 2), w, h }, {
+    title: view.title,
+    sections: view.sections,
+    section: o.section,
+    items: view.items,
+    item: o.item,
+    focus: o.focus,
+    hint: view.hint,
+    onSection: v.on.settingsSection,
+    onItem: v.on.settingsItem,
+  })
 }
 
 /**

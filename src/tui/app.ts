@@ -19,7 +19,10 @@ import { RpcError } from "../rpc.ts"
 import { Canvas, type Hit } from "../ui/canvas.ts"
 import { type Ctx, type IconName, type IconSet, ScopeMotion, TerrainMotion, toastTtl } from "../ui/components/index.ts"
 import { CellCache, type CellEngine, type CellImage, renderCells, squareCrop } from "../ui/image.ts"
-import { colorOf, loadUi, saveUi, type UiSettings } from "../ui/settings.ts"
+import { colorOf, IMAGE_SETTINGS, loadUi, saveUi, type UiSettings, VIZ_NAMES } from "../ui/settings.ts"
+import { imageEngine } from "../ui/engine.ts"
+import { ratios, ACCENT_PRESETS, BG_PRESETS } from "../ui/tokens.ts"
+import type { SettingsItem } from "../ui/components/overlay.ts"
 import { albumAccent, derive, NEON, ThemeFade, type Tokens } from "../ui/tokens.ts"
 import type { AlbumSummary, ArtistPage, ArtistSummary, HomeSection, PlaylistSummary, PlaylistView, Track } from "../ytmusic.ts"
 import { type LayoutName, type Panel, PANELS, panelOn, pickLayout } from "./layout.ts"
@@ -103,6 +106,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     quitArmed: -Infinity,
     stopArmed: -Infinity,
     agentUndo: false,
+    moodPending: null,
+    moodRefining: null,
     infoAt: -Infinity,
     helpTop: 0,
     removeArmed: 0,
@@ -744,6 +749,19 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         s.tabletTab = "explore"
         s.focus = "list"
         break
+      case "settings":
+        s.overlay = s.overlay?.kind === "settings" ? null : { kind: "settings", section: 0, item: firstItem(0), focus: "sections", hex: null }
+        break
+      case "config.set": {
+        // §18: a setting changed (here, from the CLI or MCP): it applies at once.
+        const key = String(args.key)
+        const value = String(args.value)
+        if (key === "icons" && (value === "nerd" || value === "unicode")) ui = { ...ui, icons: value }
+        else if (key === "images" && (IMAGE_SETTINGS as string[]).includes(value)) ui = { ...ui, images: value as UiSettings["images"] }
+        else if (key === "viz" && (VIZ_NAMES as readonly string[]).includes(value)) s.viz = VIZ_NAMES.indexOf(value as (typeof VIZ_NAMES)[number])
+        else if (key === "lang" || key === "bg" || key === "accent") return local(key === "lang" ? "lang" : "theme", key === "lang" ? { lang: value } : { [key]: value })
+        break
+      }
       case "theme":
       case "lang": {
         // Saved by the action when state.json is writable; applied here either way.
@@ -901,38 +919,12 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       p("hints", capOf("M-h"), "panel.hints"),
       p("eq", capOf("M-g"), "panel.eq"),
       sep,
-      { label: t("menu.theme"), run: () => openMenu(themeMenu(), Math.floor(W / 2) - 16, Math.floor(H / 2) - 8, t("theme.title")) },
+      // §18: Settings (it replaces the Theme menu).
+      { label: `⚙ ${t("settings.title")}`, key: ",", run: () => void local("settings", {}) },
     ]
   }
 
-  function themeMenu(): MenuEntry[] {
-    const tk = fade.target
-    const ratios = [
-      ["text", tk.text],
-      ["text-2", tk.text2],
-      ["text-3", tk.text3],
-    ] as const
-    const contrastOf = (c: number) => {
-      const l = (v: number) => {
-        const x = v / 255
-        return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4
-      }
-      const lum = (c2: number) => 0.2126 * l((c2 >> 16) & 255) + 0.7152 * l((c2 >> 8) & 255) + 0.0722 * l(c2 & 255)
-      const a = lum(c)
-      const b = lum(tk.panel)
-      return ((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)).toFixed(1)
-    }
-    const set = (key: string, value: string) => () => void run("theme", key === "bg" ? { bg: value } : { accent: value })
-    return [
-      ...(["midnight", "black", "deepBlue", "plum", "graphite", "warm"] as const).map((b) => ({ label: `${t("theme.background")}: ${t(`theme.bg.${b}`)}`, run: set("bg", b) })),
-      sep,
-      ...(["neon", "cyan", "magenta", "amber", "album"] as const).map((a) => ({ label: `${t("theme.accent")}: ${t(`theme.accent.${a}`)}`, run: set("accent", a) })),
-      sep,
-      { label: `${t("theme.language")}: ${t(getLang() === "es" ? "lang.en" : "lang.es")}`, run: () => void run("lang", { lang: getLang() === "es" ? "en" : "es" }) },
-      sep,
-      ...ratios.map(([n, c]) => ({ label: t("theme.ratio", { token: n, ratio: contrastOf(c) }), disabled: true })),
-    ]
-  }
+
 
   const panelAllowed = (p: Panel) => panelOn(layout, p, { [p]: true })
 
@@ -1156,6 +1148,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
 
   function overlayKeys(key: Key): boolean {
     const o = s.overlay!
+    if (o.kind === "settings") return settingsKeys(key)
     if (key.name === "escape" || (o.kind === "help" && key.name === "char" && key.text === "?")) {
       s.overlay = null
       s.helpTop = 0
@@ -1288,7 +1281,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       return true
     }
     if (s.focus === "nav") {
-      const n = VIEWS.length + 1 + SIDEBAR_MOODS.length
+      // The views, the moods, then Settings (§18, pinned at the bottom).
+      const n = VIEWS.length + SIDEBAR_MOODS.length + 1
       if (key.name === "down") s.navCursor = Math.min(n - 1, s.navCursor + 1)
       else if (key.name === "up") s.navCursor = Math.max(0, s.navCursor - 1)
       else if (key.name === "home") s.navCursor = 0
@@ -1298,7 +1292,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       else if (key.name === "enter") {
         const i = s.navCursor
         if (i < VIEWS.length) setView(VIEWS[i]!)
-        else if (i > VIEWS.length) pickMood(SIDEBAR_MOODS[i - VIEWS.length - 1]!)
+        else if (i < VIEWS.length + SIDEBAR_MOODS.length) pickMood(SIDEBAR_MOODS[i - VIEWS.length]!)
+        else void local("settings", {})
       } else return false
       return true
     }
@@ -1528,7 +1523,185 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   let menuFns = new WeakSet<Hit["fn"]>()
   const isMenuHit = (h: Hit) => menuFns.has(h.fn)
 
+  // ── Settings (§18) ───────────────────────────────────────────────────────
+  type Entry = SettingsItem & { run?: () => void }
+  const SECTIONS = ["settings.appearance", "settings.language", "settings.icons", "settings.images", "settings.visualizer", "settings.dj", "settings.account", "settings.about"] as const
+  const hexOf = (n: number) => `#${n.toString(16).padStart(6, "0").toUpperCase()}`
+  let installing = false
+
+  function settingsEntries(section: number): Entry[] {
+    const o = s.overlay?.kind === "settings" ? s.overlay : null
+    const set = (key: string, value: string) => () => void run("config.set", { key, value })
+    switch (section) {
+      case 0: {
+        const hexing = o?.hex !== null && o?.hex !== undefined
+        const tk = fade.target
+        const rs = ratios(tk)
+        const pair = (token: string) => rs.filter((x) => x.token === token).map((x) => x.ratio.toFixed(1)).join(" / ")
+        return [
+          { kind: "caption", label: t("settings.background") },
+          ...BG_PRESETS.map((b): Entry => ({ kind: "choice", label: t(`theme.bg.${b.id}` as StringId), swatch: b.hex, on: ui.bg === b.hex, run: () => void run("theme", { bg: b.id }) })),
+          { kind: hexing && o?.hex?.startsWith("bg") ? "input" : "action", label: t("settings.custom", { hex: hexing && o?.hex?.startsWith("bg") ? o.hex.slice(2) : hexOf(ui.bg) }), run: () => startHex("bg") },
+          { kind: "caption", label: t("settings.accent") },
+          ...ACCENT_PRESETS.map((a): Entry => ({ kind: "choice", label: t(`theme.accent.${a.id}` as StringId), swatch: a.hex, on: ui.accent === a.hex, run: () => void run("theme", { accent: a.id }) })),
+          { kind: "choice", label: t("theme.accent.album"), swatch: accentNow, on: ui.accent === "album", run: () => void run("theme", { accent: "album" }) },
+          { kind: hexing && o?.hex?.startsWith("ac") ? "input" : "action", label: t("settings.custom", { hex: hexing && o?.hex?.startsWith("ac") ? o.hex.slice(2) : typeof ui.accent === "number" ? hexOf(ui.accent) : "" }), run: () => startHex("ac") },
+          { kind: "caption", label: t("settings.contrast") },
+          { kind: "info", label: t("settings.ratios1", { a: pair("text"), b: pair("text2"), c: pair("text3") }) },
+          { kind: "info", label: t("settings.ratios2", { a: pair("accentDim"), b: pair("onAccent") }) },
+        ]
+      }
+      case 1:
+        return (["es", "en"] as const).map((l) => ({ kind: "choice", label: t(`lang.${l}`), on: getLang() === l, run: () => void run("lang", { lang: l }) }))
+      case 2:
+        return [
+          { kind: "choice", label: t("settings.unicode"), on: ui.icons !== "nerd", run: set("icons", "unicode") },
+          { kind: "choice", label: t("settings.nerd"), on: ui.icons === "nerd", run: set("icons", "nerd") },
+          { kind: "action", label: installing ? t("settings.installing") : t("settings.installNerd"), disabled: installing, run: installFont },
+        ]
+      case 3: {
+        const thumb = s.remote.track?.thumb ?? ""
+        const opts: [UiSettings["images"], StringId, CellEngine | null][] = [
+          ["auto", "settings.img.auto", "sextant"],
+          ["kitty", "settings.img.kitty", "sextant"],
+          ["sextant", "settings.img.sextant", "sextant"],
+          ["half", "settings.img.half", "half"],
+          ["octant", "settings.img.octant", "octant"],
+          ["off", "settings.img.off", null],
+        ]
+        return opts.map(([value, label, eng]): Entry => ({ kind: "choice", label: t(label), on: ui.images === value, preview: eng && thumb ? coverCells(thumb, 6, 3, eng) : null, run: set("images", value) }))
+      }
+      case 4:
+        return [
+          ...VIZ_NAMES.map((m, i): Entry => ({ kind: "choice", label: t(["viz.terrain", "viz.spectrum", "viz.waves", "viz.scope"][i] as StringId), on: s.viz === i, run: set("viz", m) })),
+          { kind: "toggle", label: t("settings.vizShow"), on: panelOn(layout, "visualizer", s.panels[layout]), disabled: !panelAllowed("visualizer"), run: () => void local("panel", { name: "visualizer" }) },
+        ]
+      case 5:
+        return [
+          { kind: "toggle", label: t("settings.djOn"), on: !!s.remote.dj, run: () => void run("dj", { on: !s.remote.dj }) },
+          { kind: "action", label: t("settings.djUndo"), run: () => void run("queue.undo", {}) },
+        ]
+      case 6:
+        return [
+          { kind: "info", label: s.remote.demo ? t("settings.demo") : s.signedIn ? t("settings.signedIn", { name: s.account || "—" }) : t("settings.signedOut") },
+          { kind: "info", label: t(`tier.${s.remote.tier === "premium" ? "premium" : s.remote.tier === "free" ? "free" : "none"}` as StringId) },
+          s.signedIn
+            ? { kind: "action", label: t("settings.logout"), disabled: !!s.remote.demo, run: logout }
+            : { kind: "action", label: t("settings.login"), run: () => void local("login", {}) },
+        ]
+      default: {
+        const e = imageEngine(ui.images)
+        return [
+          { kind: "info", label: t("settings.version", { version: VERSION }) },
+          { kind: "info", label: t("settings.engine", { engine: t(`engine.${e.engine}` as StringId), why: t(`why.${e.why}` as StringId) }) },
+          { kind: "info", label: t("settings.repo") },
+          { kind: "info", label: t("settings.license") },
+        ]
+      }
+    }
+  }
+  const selectable = (it: Entry) => it.kind !== "info" && it.kind !== "caption" && !it.disabled
+  function firstItem(section: number): number {
+    return Math.max(0, settingsEntries(section).findIndex(selectable))
+  }
+  function startHex(which: "bg" | "ac"): void {
+    const o = s.overlay
+    if (o?.kind === "settings") o.hex = `${which}#`
+  }
+  function installFont(): void {
+    if (installing) return
+    installing = true
+    toast(t("settings.installing"))
+    import("../fonts.ts")
+      .then(({ installNerdSymbols }) => installNerdSymbols())
+      .then(() => run("config.set", { key: "icons", value: "nerd" }))
+      .then(() => toast(t("settings.installed")))
+      .catch(() => toast(t("settings.installFailed"), "error"))
+      .finally(() => {
+        installing = false
+        redraw()
+      })
+  }
+  function logout(): void {
+    import("../auth.ts")
+      .then(({ deleteCookies }) => deleteCookies())
+      .then(() => call("auth.reload"))
+      .then(() => {
+        s.signedIn = false
+        s.account = ""
+        toast(t("settings.loggedOut"))
+      })
+      .catch(fail)
+  }
+  function settingsKeys(key: Key): boolean {
+    const o = s.overlay
+    if (o?.kind !== "settings") return false
+    if (o.hex !== null) {
+      // A custom hex: #RRGGBB, Enter applies, Esc cancels.
+      if (key.name === "escape") o.hex = null
+      else if (key.name === "backspace") o.hex = o.hex.length > 3 ? o.hex.slice(0, -1) : o.hex
+      else if (key.name === "enter") {
+        const hex = o.hex.slice(2)
+        const which = o.hex.startsWith("bg") ? "bg" : "accent"
+        o.hex = null
+        if (/^#[0-9a-fA-F]{6}$/.test(hex)) void run("theme", { [which]: hex })
+        else toast(t("err.generic"), "error")
+      } else if (key.name === "char" && /^[0-9a-fA-F]$/.test(key.text) && o.hex.length < 9) o.hex += key.text.toUpperCase()
+      return true
+    }
+    if (key.name === "escape" || (key.name === "char" && key.text === ",")) {
+      s.overlay = null
+      return true
+    }
+    const entries = settingsEntries(o.section)
+    const moveItem = (d: number) => {
+      let i = o.item
+      for (let k = 0; k < entries.length; k++) {
+        i = (i + d + entries.length) % entries.length
+        if (selectable(entries[i]!)) break
+      }
+      o.item = i
+    }
+    if (o.focus === "sections") {
+      if (key.name === "down") o.section = (o.section + 1) % SECTIONS.length
+      else if (key.name === "up") o.section = (o.section + SECTIONS.length - 1) % SECTIONS.length
+      else if (key.name === "right" || key.name === "enter" || key.name === "tab") {
+        o.focus = "items"
+        o.item = firstItem(o.section)
+        return true
+      } else return true
+      o.item = firstItem(o.section)
+      return true
+    }
+    if (key.name === "down") moveItem(1)
+    else if (key.name === "up") moveItem(-1)
+    else if (key.name === "left" || key.name === "tab") o.focus = "sections"
+    else if (key.name === "enter" || (key.name === "char" && key.text === " ")) {
+      const it = entries[o.item]
+      if (it && selectable(it)) it.run?.()
+    }
+    return true
+  }
+
   const handlers: Handlers = {
+    settingsSection: (i) => (_x, _y, phase) => {
+      const o = s.overlay
+      if (phase !== "down" || o?.kind !== "settings") return
+      o.section = i
+      o.focus = "sections"
+      o.item = firstItem(i)
+      o.hex = null
+      redraw()
+    },
+    settingsItem: (i) => (_x, _y, phase) => {
+      const o = s.overlay
+      if (phase !== "down" || o?.kind !== "settings") return
+      o.focus = "items"
+      o.item = i
+      const it = settingsEntries(o.section)[i]
+      if (it && selectable(it)) it.run?.()
+      redraw()
+    },
     act: (id, args) => (_x, _y, phase) => {
       if (phase === "down") void run(id, args ?? {})
     },
@@ -1768,8 +1941,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     if (!url || !kitty()) return null
     return art.image(url, w * 8, h * 16)
   }
-  function coverCells(url: string, w: number, h: number): CellImage | null {
-    const eng = engine()
+  function coverCells(url: string, w: number, h: number, force?: CellEngine | null): CellImage | null {
+    const eng = force === undefined ? engine() : force
     if (!eng || !url) return null
     const key = `${url}|${w}x${h}|${eng}`
     // Drawn cells first: the RGBA behind them may be gone from memory (it reloads from disk).
@@ -1816,7 +1989,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const panels = s.panels[layout]
     const panel = (p: Panel) => panelOn(layout, p, panels)
     const tk = fade.at(now)
-    const ctx: Ctx = { cv: canvas, tk, icons: ui.icons as IconSet, now, pointer }
+    // §17: pixel icons in sextants, or half blocks when that's the images setting.
+    const ctx: Ctx = { cv: canvas, tk, icons: ui.icons as IconSet, now, pointer, pixels: ui.images === "half" ? "half" : "sextant" }
     const r = s.remote
     const playing = !!r.track && !r.paused && !r.loading
     // C9: on pause the levels release over 400 ms, then stop.
@@ -1893,6 +2067,17 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       date: longDate(new Date()),
       time: shortTime(new Date()),
       on: handlers,
+      settings: () => {
+        const o = s.overlay
+        const section = o?.kind === "settings" ? o.section : 0
+        const hexing = o?.kind === "settings" && o.hex !== null
+        return {
+          title: `⚙ ${t("settings.title")}`,
+          sections: SECTIONS.map((id) => t(id)),
+          items: settingsEntries(section).map(({ run: _, ...it }) => it),
+          hint: hexing ? t("settings.customHint") : undefined,
+        }
+      },
       focused: (what) => (what === "list" ? s.focus === "list" || s.focus === "search" : s.focus === what),
     }
     canvas.begin(W, H)

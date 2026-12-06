@@ -91,12 +91,12 @@ One MCP tool per ytm action (the same actions as the TUI's keys and the CLI). Ag
 
 | MCP tool | CLI | Arguments | TUI key | Who | What it does |
 |---|---|---|---|---|---|
-| `ytm_toggle` | `ytm toggle` | — | Space | userAsked | Play or pause. |
+| `ytm_toggle` | `ytm toggle` | — | Espacio | userAsked | Play or pause. |
 | `ytm_pause` | `ytm pause` | — | — | userAsked | Pause. |
 | `ytm_resume` | `ytm resume` | — | — | userAsked | Resume. After the user paused, agents need userAsked: true. |
 | `ytm_next` | `ytm next` | — | → n | userAsked | Skip to the next song (agents: userAsked: true). |
 | `ytm_prev` | `ytm prev` | — | ← p | userAsked | The previous song; after 3 s, the start of this one. |
-| `ytm_seek` | `ytm seek` | seconds, relative? | Shift+→ Shift+← . , | userAsked | Seek: an absolute position, or +n / -n seconds. |
+| `ytm_seek` | `ytm seek` | seconds, relative? | Shift+→ Shift+← | userAsked | Seek: an absolute position, or +n / -n seconds. |
 | `ytm_volume` | `ytm vol` | level? | + - | userAsked | Set or change the volume (0–100); without a level, report it. |
 | `ytm_stop` | `ytm stop` | — | Q | userAsked | Stop the music and the player daemon. |
 | `ytm_like` | `ytm like` | videoId?, on? | L | userAsked | Like or unlike a song (the playing one by default). |
@@ -105,14 +105,14 @@ One MCP tool per ytm action (the same actions as the TUI's keys and the CLI). Ag
 | `ytm_play` | `ytm play` | query?, videoId?, playlistId?, when?, reason? | Enter | userAsked | Play a query, a videoId or a playlist. when=now replaces what plays (agents: userAsked). |
 | `ytm_shuffle_play` | `ytm shuffle-play` | playlistId | H | userAsked | Play a playlist or album shuffled, from a random song. |
 | `ytm_radio` | `ytm radio` | videoId?, playlistId?, reason? | o | agents, with a reason | Start a radio from a song (the selected or playing one) or a playlist. |
-| `ytm_queue_list` | `ytm queue` | — | — | anyone | The queue: every song, the playing one marked. |
-| `ytm_queue_add` | `ytm queue` | query?, videoId?, playlistId?, reason? | A | agents, with a reason | Add to the queue: after your picks, before autoplay. |
-| `ytm_queue_next` | `ytm queue` | query?, videoId?, reason? | N | agents, with a reason | Play next, right after the current song. |
-| `ytm_queue_remove` | `ytm queue` | index | Del X | userAsked | Remove a row from the queue. |
-| `ytm_queue_move` | `ytm queue` | from, to | Shift+↑ Shift+↓ | userAsked | Move a queue row. |
+| `ytm_queue_list` | `ytm queue list` | — | — | anyone | The queue: every song, the playing one marked. |
+| `ytm_queue_add` | `ytm queue add` | query?, videoId?, playlistId?, reason? | A | agents, with a reason | Add to the queue: after your picks, before autoplay. |
+| `ytm_queue_next` | `ytm queue next` | query?, videoId?, reason? | N | agents, with a reason | Play next, right after the current song. |
+| `ytm_queue_remove` | `ytm queue rm` | index | Supr X | userAsked | Remove a row from the queue. |
+| `ytm_queue_move` | `ytm queue mv` | from, to | Shift+↑ Shift+↓ | userAsked | Move a queue row. |
 | `ytm_queue_undo` | `ytm undo` | — | U Ctrl+Z | userAsked | Undo the last queue add, remove, move or agent mood (within 5 s in the TUI; the last one from the CLI). |
-| `ytm_queue_clear` | `ytm queue` | — | — | userAsked | Clear the upcoming songs. |
-| `ytm_queue_jump` | `ytm queue` | index | — | userAsked | Play the queue from a row. |
+| `ytm_queue_clear` | `ytm queue clear` | — | — | userAsked | Clear the upcoming songs. |
+| `ytm_queue_jump` | `ytm queue jump` | index | — | userAsked | Play the queue from a row. |
 | `ytm_now_playing` | `ytm now` | — | — | anyone | What plays: track, position, volume, mood, who picked it, DJ on/off, tier. |
 | `ytm_search` | `ytm search` | query? | / | anyone | Search songs, albums and artists. |
 | `ytm_open_artist` | `ytm artist` | name?, artistId? | G | anyone | An artist's page: top songs, albums and related artists. |
@@ -124,6 +124,8 @@ One MCP tool per ytm action (the same actions as the TUI's keys and the CLI). Ag
 | `ytm_history` | `ytm history` | limit? | — | anyone | What played lately, newest first. |
 | `ytm_dj` | `ytm dj` | on? | D | userAsked | DJ mode on (agents may queue) or off (agents only read). |
 | `ytm_eq` | `ytm eq` | preset?, band?, delta?, on? | — | userAsked | The equalizer (mpv superequalizer): presets, bands, on/off. |
+| `ytm_settings` | `ytm settings` | — | , | userAsked | Open the Settings panel in the TUI (appearance, language, icons, images, visualizer, DJ, account). |
+| `ytm_config_set` | `ytm config set` | key, value | — | userAsked | Change a saved setting; open players apply it at once. |
 | `ytm_theme` | `ytm theme` | bg?, accent? | — | userAsked | Change the background and/or accent (saved; open TUIs crossfade to it). |
 | `ytm_lang` | `ytm lang` | lang | — | userAsked | The interface language (saved). |
 | `ytm_panel` | `ytm panel` | name, on? | Alt+V Alt+E Alt+B Alt+H Alt+G | userAsked | Show or hide a panel in the open TUI (remembered per size class). |

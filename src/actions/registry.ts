@@ -4,7 +4,7 @@
  * sent to every open TUI through the daemon (`ui.do`).
  */
 import { clock } from "../i18n/index.ts"
-import { setSetting } from "../ui/settings.ts"
+import { SETTING_KEYS, setSetting } from "../ui/settings.ts"
 import type { Track } from "../ytmusic.ts"
 import type { ActionCtx, ActionDef, ArgSpec } from "./types.ts"
 
@@ -128,8 +128,6 @@ export const ACTIONS: ActionDef[] = [
     keys: [
       { key: "S-right", args: { seconds: "+5" } },
       { key: "S-left", args: { seconds: "-5" } },
-      { key: ".", args: { seconds: "+5" } },
-      { key: ",", args: { seconds: "-5" } },
     ],
     mouse: "click or drag the progress bar",
     cli: ["seek"],
@@ -588,6 +586,47 @@ export const ACTIONS: ActionDef[] = [
     format: (r) => `EQ ${r.on ? "on" : "off"} · ${r.preset} · ${r.gains.map((g: number) => (g > 0 ? `+${g}` : g)).join(" ")}`,
   },
   // ── View ──────────────────────────────────────────────────────────────
+  {
+    id: "settings",
+    cls: "settings",
+    label: "action.settings",
+    group: "view",
+    args: [USER_ASKED],
+    keys: [{ key: "," }],
+    mouse: "⚙ Ajustes in the sidebar or rail, Más, or ⚙ in the Mobile status bar",
+    cli: ["settings"],
+    description: "Open the Settings panel in the TUI (appearance, language, icons, images, visualizer, DJ, account).",
+    run: (ctx, a) => ui(ctx, "settings", a),
+  },
+  {
+    id: "config.set",
+    cls: "settings",
+    label: "action.configSet",
+    group: "view",
+    args: [
+      { name: "key", type: "enum", values: SETTING_KEYS, positional: true, description: "The setting: lang, bg, accent, icons, images or viz." },
+      { name: "value", type: "string", positional: true, description: "lang es|en; bg a preset or #RRGGBB; accent a preset, album or #RRGGBB; icons unicode|nerd; images auto|kitty|sextant|half|octant|off; viz terrain|spectrum|waves|scope." },
+      USER_ASKED,
+    ],
+    keys: [],
+    mouse: "the Settings panel",
+    cli: ["config", "set"],
+    description: "Change a saved setting; open players apply it at once.",
+    run: async (ctx, a) => {
+      // The daemon judges the call first (agents need userAsked): a refusal writes nothing.
+      const r = await ui(ctx, "config.set", a)
+      const error = setSetting(String(a.key), String(a.value))
+      if (error) throw new Error(error)
+      return r
+    },
+    format: (_, a) => {
+      const lines = [`${a.key} = ${a.value}`]
+      // §16 #12 / M13: accepted for when the renderer supports them; until then, say what's drawn.
+      if (a.key === "images" && a.value === "kitty" && process.env.TERM !== "xterm-kitty" && process.env.TERM !== "xterm-ghostty") lines.push("Note: kitty images are drawn in kitty and Ghostty (outside tmux/screen); elsewhere covers use sextants.")
+      if (a.key === "images" && (a.value === "sixel" || a.value === "iterm")) lines.push(`Note: ${a.value === "sixel" ? "sixel" : "iTerm2"} images aren't drawn yet (the renderer doesn't send them): covers use sextants until it does.`)
+      return lines.join("\n")
+    },
+  },
   {
     id: "theme",
     cls: "settings",

@@ -6,6 +6,7 @@
 import type { CellImage } from "../image.ts"
 import { BOLD, box, type Ctx, ellipsize, hit, hline, hov, type OnHit, padTo, type State, width } from "./core.ts"
 import { cover } from "./cover.ts"
+import { barsIcon, pixelIcon } from "./pixel.ts"
 
 export interface TrackRowProps {
   index: number
@@ -57,7 +58,8 @@ export interface Columns {
 export function columns(w: number, tall: boolean): Columns {
   const num = 4
   const thumb = tall ? 6 : 1
-  const heart = 2
+  // §18: tall rows carry a pixel heart (3×2, the size that reads as a heart), a cell before it.
+  const heart = tall ? 4 : 2
   const dur = 6
   const ind = 3
   const artist = w >= 48 ? Math.floor(w * 0.28) : 0
@@ -69,6 +71,12 @@ export function columns(w: number, tall: boolean): Columns {
 export function indicatorFrame(now: number, paused: boolean): string {
   if (paused) return "▃▃▃"
   return ["▂▅▃", "▅▃▂", "▃▂▅"][Math.floor(now / 300) % 3]!
+}
+
+/** §18 the indicator's three bar heights (0…1): the same 300 ms steps, frozen when paused. */
+export function indicatorLevels(now: number, paused: boolean): [number, number, number] {
+  if (paused) return [0.5, 0.5, 0.5]
+  return ([[0.3, 0.85, 0.5], [0.85, 0.5, 0.3], [0.5, 0.3, 0.85]] as [number, number, number][])[Math.floor(now / 300) % 3]!
 }
 
 /** Rows a track row takes. */
@@ -118,11 +126,14 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
     cx += c.artist
   }
   const liked = !!p.liked
-  if (!p.noHeart) cv.put(cx, y, liked ? p.glyphs.heart[1] : p.glyphs.heart[0], disabled ? tk.disabled : liked ? tk.accent : tk.accentDim, fill)
+  const heartFg = disabled ? tk.disabled : liked ? tk.accent : tk.accentDim
+  if (!p.noHeart && p.tall) pixelIcon(ctx, cx + 1, y, { name: liked ? "heartFull" : "heart", size: "lg", fg: heartFg, bg: fill })
+  else if (!p.noHeart) cv.put(cx, y, liked ? p.glyphs.heart[1] : p.glyphs.heart[0], heartFg, fill)
   cx += c.heart
   cv.put(cx, y, padTo(p.duration, c.dur - 1, "right"), disabled ? tk.disabled : tk.text2, fill)
   cx += c.dur
-  if (p.playing) cv.put(cx, y, indicatorFrame(ctx.now, !!p.paused), p.paused ? tk.text2 : tk.accent, fill)
+  if (p.playing && p.tall) barsIcon(ctx, cx, y, { heights: indicatorLevels(ctx.now, !!p.paused), fg: p.paused ? tk.text2 : tk.accent, bg: fill })
+  else if (p.playing) cv.put(cx, y, indicatorFrame(ctx.now, !!p.paused), p.paused ? tk.text2 : tk.accent, fill)
   else if (p.agent) cv.put(cx + 1, y, p.glyphs.agent, tk.warn, fill)
 
   if (p.playing && p.tall) {
