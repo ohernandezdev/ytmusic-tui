@@ -4,7 +4,7 @@
  * nothing itself: each frame builds a view model and hands it to src/tui/screens.
  */
 import { EventEmitter } from "node:events"
-import { readFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { type AppOptions, createImage, type Frame, type Image, type Key, runApp } from "tui"
 import { capOf, KeyMap, panelCap } from "../actions/keys.ts"
@@ -40,6 +40,8 @@ const DEMO = /^(1|true|yes)$/i.test(process.env.YTM_DEMO ?? "")
 const DOUBLE_MS = 400
 const UNDO_MS = 5000
 const QUIT_MS = 1500
+const MARKS = process.env.YTM_MARKS ?? ""
+let marksWritten = ""
 /** C15: how long the fullscreen info row stays. */
 const INFO_MS = 4000
 const RELEASE_MS = 400
@@ -2271,6 +2273,18 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     menuFns = new WeakSet()
     visRead = false
     drawScreen(vm)
+    // Screenshot runs (YTM_MARKS): the element rects for the fidelity crops, when they change.
+    if (MARKS) {
+      const json = JSON.stringify({ cols: W, rows: H, marks: Object.fromEntries(canvas.marks) })
+      if (json !== marksWritten) {
+        marksWritten = json
+        try {
+          writeFileSync(MARKS, json)
+        } catch {
+          // The screenshot run's file; nothing to do without it.
+        }
+      }
+    }
     // Lists' visible rows, for PgUp/PgDn and the wheel.
     lastFit = new Map(Object.entries(s.lists).map(([id, l]) => [id, Math.max(1, l.fit ?? 10)]))
     // 16 colors: terminals show bold dark text in its bright variant (black → grey): no bold there.

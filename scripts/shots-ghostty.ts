@@ -102,7 +102,7 @@ try {
       termName: s.termName,
       cols: s.cols,
       rows: s.rows,
-      env: { ...env, ...(s.lang ? { YTM_LANG: s.lang } : {}), ...s.extra },
+      env: { ...env, ...(s.lang ? { YTM_LANG: s.lang } : {}), ...s.extra, YTM_MARKS: join(out, `${s.name}.marks.json`) },
       out: join(out, `${s.name}.png`),
       waitMs: s.name.startsWith("gallery") ? 60_000 : 8000,
       before: s.before ? async () => void s.before!.forEach((a) => ytm(...a)) : undefined,

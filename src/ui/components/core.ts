@@ -234,3 +234,8 @@ export function hit(ctx: Ctx, r: Rect, on: OnHit | undefined, drag = false, menu
 export function region(ctx: Ctx, r: Rect, p: { on?: OnHit; menu?: () => void; wheel?: (dir: number) => void }): void {
   hit(ctx, r, p.on, false, p.menu, p.wheel)
 }
+
+/** Names an element's rect for the fidelity crops (docs/FIDELITY.md); draws nothing. */
+export function mark(ctx: Ctx, name: string, r: Rect): void {
+  if (r.w > 0 && r.h > 0 && !ctx.cv.marks.has(name)) ctx.cv.marks.set(name, { ...r })
+}

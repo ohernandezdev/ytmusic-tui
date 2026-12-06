@@ -44,6 +44,7 @@ import {
   statusBar,
   type IconName,
   ICON_NAMES,
+  mark,
   pixelIcon,
   type State as CState,
   tallTabs,
@@ -75,6 +76,7 @@ const tierOf = (v: VM) => (v.s.remote.tier === "premium" ? "premium" : v.s.remot
 
 /** §8 status bar on row 0, by layout. */
 export function status(v: VM, y = 0, x = 0, w = v.W): void {
+  mark(v.ctx, "E1", { x, y, w, h: 1 })
   const variant = v.layout === "desktop" ? "desktop" : v.layout === "laptop" ? "laptop" : v.layout === "tablet" ? "tablet" : "mobile"
   const r = v.s.remote
   statusBar(v.ctx, x, y, w, {
@@ -121,6 +123,7 @@ export function sidebar(v: VM, r: Rect): void {
     navItem(v.ctx, x, active ? y - 1 : y, w, { icon: icon(v.ctx, n.icon), big: n.icon, label: t(n.label), state: active ? "active" : hover(i) ? "hover" : "normal", on: v.on.view(n.view) })
     y += 2
   })
+  mark(v.ctx, "E2", { x: r.x, y: r.y, w: r.w, h: y - r.y + 1 })
   separator(v.ctx, inner.x, y, inner.w)
   y += 2
   // "+ Nueva playlist" stays hidden until creating playlists works (BACKLOG).
@@ -136,6 +139,7 @@ export function sidebar(v: VM, r: Rect): void {
   navItem(v.ctx, x, sActive ? sy - 1 : sy, w, { icon: icon(v.ctx, "settings"), big: "settings", label: t("settings.title"), state: sActive ? "active" : hover(NAV_SETTINGS) ? "hover" : "normal", on: v.on.act("settings") })
   // E3: a 2-row mini waveform, then "● YT Music" with the tier badge right-aligned on its row, and
   // the connection's state under it.
+  mark(v.ctx, "E3", { x: r.x, y: by - 1, w: r.w, h: r.y + r.h - by + 1 })
   waveform(v.ctx, inner.x, by, inner.w, 2, { levels: v.vis.mini })
   const conn = v.s.daemonDown ? "down" : v.s.offline ? "offline" : "connected"
   connectionDot(v.ctx, inner.x, by + 2, { status: conn, label: t("status.connected") })
@@ -289,8 +293,10 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
   const showTrack = !!tr && !v.fault
   const ir = coverImageRect({ x: 0, y: 0, w: cw, h: ch })
   cover(v.ctx, { x: cx, y, w: cw, h: ch }, { image: showTrack && tr!.thumb ? v.cover(tr!.thumb, ir.w, ir.h) : null, sharp: showTrack && tr!.thumb ? v.sharp(tr!.thumb, ir.w, ir.h) : null, state: showTrack ? "normal" : "disabled" })
+  mark(v.ctx, "E5", { x: cx, y, w: cw, h: ch })
   const tx = cx + cw + 3
   const tw = Math.max(0, inner.x + inner.w - tx)
+  mark(v.ctx, "E6", { x: tx, y, w: tw, h: Math.max(1, ch - 4) })
   if (showTrack) {
     const boxed = size.buttons === "boxed"
     // §17: 7×4 action buttons with 3×2 pixel icons when the cover is tall enough for them.
@@ -301,6 +307,7 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
     const rows = titleBlock(v, tx, y, tw, { album: size.album, room: ch - (boxed ? bh + 1 : 2), spaced })
     const by = Math.max(y + rows, y + ch - (boxed ? bh : 1))
     // M14: + adds to a playlist (not there yet: disabled), never the playing song again.
+    mark(v.ctx, "E7", { x: tx, y: by, w: Math.min(tw, 28), h: bh })
     if (bigButtons) {
       iconButton(v.ctx, tx, by, { icon: "", big: r.liked ? "heartFull" : "heart", toggled: r.liked, on: v.on.act("like", tr ? { videoId: tr.id, track: tr } : {}) })
       iconButton(v.ctx, tx + 9, by, { icon: "", big: "add", state: "disabled" })
@@ -320,6 +327,7 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
   if (size.waveform) {
     const wr = size.wave ?? 2
     waveform(v.ctx, inner.x, y, fullW, wr, { levels: v.vis.bands, state: showTrack ? "normal" : "disabled" })
+    mark(v.ctx, "E8", { x: inner.x, y, w: fullW, h: wr })
     y += wr + 1
   }
   progressBlock(v, inner.x, y, fullW)
@@ -331,6 +339,8 @@ export function progressBlock(v: VM, x: number, y: number, w: number): void {
   const r = v.s.remote
   const dur = v.dur
   label(v.ctx, x, y, { level: "meta", text: r.track ? `${clock(v.pos)} / ${clock(dur)}` : "", w })
+  mark(v.ctx, "E9", { x, y, w: Math.min(w, 16), h: 1 })
+  mark(v.ctx, "E10", { x, y: y + 1, w, h: 1 })
   const value = dur > 0 ? v.pos / dur : 0
   const rect = { x, y: y + 1, w, h: 1 }
   slider(v.ctx, x, y + 1, w, { value, thick: true, state: !r.track ? "disabled" : v.s.scrub !== null ? "active" : "normal", preview: v.s.scrub !== null ? clock(v.s.scrub) : undefined, on: v.on.seek(rect) })
@@ -343,6 +353,7 @@ export function progressBlock(v: VM, x: number, y: number, w: number): void {
  */
 export function transport(v: VM, x: number, y: number, w: number, mode: "lg" | "md" | "sm" = "sm"): void {
   const big = mode === "lg"
+  mark(v.ctx, "E11", { x, y, w, h: big ? 5 : 3 })
   const r = v.s.remote
   // F9: under a fault nothing claims to play: ▶, disabled.
   const playing = !!r.track && !r.paused && !v.fault
@@ -386,6 +397,7 @@ export function transport(v: VM, x: number, y: number, w: number, mode: "lg" | "
 }
 
 export function vizPanel(v: VM, r: Rect, fullscreenHint = false): void {
+  mark(v.ctx, "E18", r)
   const inner = frame(v.ctx, r, { state: v.focused("viz") ? "hover" : "normal" })
   underlineTabs(
     v.ctx,
@@ -452,6 +464,7 @@ export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: b
   const w = r.w - 1
   if (opts.header && r.h > 4) {
     listHeader(v.ctx, r.x, y, w, opts.tall, { num: t("col.number"), title: t("col.title"), artist: t("col.artist"), duration: t("col.duration") })
+    mark(v.ctx, "E13", { x: r.x, y, w, h: 1 })
     y += 1
   }
   if (opts.tall) {
@@ -468,8 +481,10 @@ export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: b
   // The queue counts from the playing song: ▶, then 1 = next (as `ytm queue` and MCP number it).
   let n = id === "queue" && opts.playing === 0 ? 0 : 1
   for (let i = 0; i < ls.top; i++) if (rows[i]!.kind === "song") n++
+  mark(v.ctx, "E14", { x: r.x, y: y + (opts.playing === ls.top ? rowH : 0), w, h: Math.min(r.y + r.h - y, rowH * 6) })
   for (let i = ls.top; i < rows.length && y + rowH <= r.y + r.h; i++) {
     const row = rows[i]!
+    if (i === opts.playing) mark(v.ctx, "E15", { x: r.x, y: y - 1, w, h: rowH + 1 })
     const sel = i === ls.cursor ? (focused ? "focused" : "unfocused") : null
     if (row.kind === "heading") {
       // A heading: its name, then (tall) the rule the next row's frame can sit on.
@@ -627,6 +642,7 @@ export function contentPanel(v: VM, r: Rect, opts: { tabs: "all" | "short" | "no
   }))
   const strip = opts.tabs === "none" ? 0 : 3
   if (strip) tallTabs(v.ctx, area.x, area.y, area.w, tabs)
+  if (strip) mark(v.ctx, "E12", { x: r.x, y: r.y, w: r.w, h: strip + 1 })
   const cur = v.current()
   const body = { ...area, y: area.y + strip, h: area.h - strip }
   if (cur.id === "explore" && s.remote.dj !== undefined && s.agentActed) {
@@ -674,6 +690,7 @@ export function hints(v: VM): Hint[] {
 
 /** §8.1 the hint bar frame (3 rows). */
 export function hintFrame(v: VM, r: Rect): void {
+  mark(v.ctx, "E17", r)
   hintPanel(v.ctx, r, hints(v), f2(v))
 }
 const f2 = (v: VM) => (v.s.focus === "search" ? 1 : 2)

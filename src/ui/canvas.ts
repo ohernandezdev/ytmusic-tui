@@ -96,6 +96,8 @@ export class Canvas {
    * checked against them: nothing else draws in a slot or the cell on each side of it.
    */
   iconSlots: { x: number; y: number; w: number; h: number }[] = []
+  /** Named element rects (FIDELITY.md crops, E1–E22): drawn nowhere. */
+  marks = new Map<string, { x: number; y: number; w: number; h: number }>()
   /** Sharp images (kitty graphics), placed after the cells in flush. */
   images: { x: number; y: number; w: number; h: number; image: Image }[] = []
 
@@ -142,6 +144,7 @@ export class Canvas {
     this.clusters.clear()
     this.images = []
     this.iconSlots = []
+    this.marks.clear()
     this.hits = []
     this.regions = []
     this.noClip()

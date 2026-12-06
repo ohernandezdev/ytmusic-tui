@@ -32,6 +32,7 @@ import {
   toast,
   toastAlive,
   width,
+  mark,
 } from "../../ui/components/index.ts"
 import { coverImageRect } from "../../ui/components/cover.ts"
 import { PRESETS } from "../../eq.ts"
@@ -144,6 +145,7 @@ function coversFor(coverSize: [number, number], w: number): [number, number][] {
 }
 
 function npFrame(v: VM, r: { x: number; y: number; w: number; h: number }, coverSize: [number, number]): void {
+  mark(v.ctx, "E4", { x: r.x, y: r.y, w: r.w, h: 2 })
   const inner = frame(v.ctx, r, { title: t("np.title"), icon: icon(v.ctx, "nowPlaying"), state: v.focused("player") ? "hover" : "normal" })
   // Covers from the layout's own down to 12×6 that leave the title column ≥ 20 wide; the card
   // degrades (§15.2) to the rows there are, then sits in the middle of the spare ones (M8).
