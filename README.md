@@ -1,44 +1,94 @@
 # ytm
 
-YouTube Music in the terminal: a player daemon, a TUI on [`tui`](https://www.npmjs.com/package/tui),
-a CLI, and an MCP server so coding agents can DJ for you. It signs in with your Chrome cookies and
-plays through `mpv`, with real-time visualizers driven by the actual audio.
+YouTube Music in the terminal: a player that looks like a 2000s desktop media player, a CLI, and an
+MCP server so your coding agent can DJ for you. It plays through `mpv`, with real-time
+visualizers and a real equalizer driven by the actual audio, and builds mood queues from your own
+taste.
 
-## Requirements
+![ytm, Now Playing](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/main/docs/screens/now-classic-160x48.png)
 
-- Linux, Node.js 24 or later (`node app.ts` runs TypeScript directly).
-- `mpv`, `ffmpeg`: `sudo apt install mpv ffmpeg`
-- `yt-dlp` with its JavaScript challenge solver and keyring support:
-  `uv tool install yt-dlp --with yt-dlp-ejs --with secretstorage`
-  (or `pipx install yt-dlp && pipx inject yt-dlp yt-dlp-ejs secretstorage`).
-  Without `yt-dlp-ejs`, signed-in playback finds no audio formats; without `secretstorage`,
-  yt-dlp can't decrypt Chrome's cookies.
-- Optional: `clang` to build a native binary with scriptc.
+> **Unofficial.** ytm is not affiliated with, endorsed by or connected to Google or YouTube.
+> It uses YouTube Music's private web API and plays streams outside YouTube's player, so it
+> doesn't play YouTube's ads, which is against YouTube's Terms of Service. You use it at your own
+> risk and are responsible for complying with YouTube's terms in your country.
 
-## Install
+## Install with your agent (one line)
 
 ```console
-$ git clone https://github.com/ohernandezdev/ytmusic-tui && cd ytmusic-tui
-$ npm install
-$ ln -s "$PWD/bin/ytm" ~/.local/bin/ytm
+$ npx skills add ohernandezdev/ytmusic-tui
+```
+
+That installs the `ytm-dj` skill into your coding agents (Claude Code, Codex, Cursor, Amp…).
+Then ask your agent for music: the first time, the skill installs the `ytm` CLI, tells you the
+exact command for any missing system package (it asks before anything that needs `sudo`), runs
+`ytm doctor`, signs you in with `ytm login` and registers the MCP server.
+
+## Install by hand
+
+```console
+$ npm i -g @ohernandezdev/ytm
 $ ytm doctor
-ok  node 26.13.1
+ok  node 24.11.0
 ok  mpv 0.41.0
+ok  ffmpeg 8.0.1
 ok  yt-dlp 2026.11.23
-ok  cookies /home/you/.config/ytm/cookies.txt
-$ ytm login            # reads Chrome's cookies (the profile Chrome last used)
-Signed in as Your Name.
+ok  yt-dlp-ejs 0.8.0
+ok  secretstorage (reads Chrome's cookies)
+--  account signed out — sign in: ytm login (or try YTM_DEMO=1 ytm)
+ok  tier signed out
+$ ytm login
 $ ytm
 ```
 
-`ytm login --browser chrome:"Profile 2"` picks a profile; `--browser firefox` works too. Only
-`youtube.com` and `google.com` cookies are kept, in `~/.config/ytm/cookies.txt` (mode 0600).
-`ytm logout` deletes them.
+`ytm doctor` prints the install command for anything missing on your system. The requirements:
+
+| | Debian / Ubuntu | Fedora | Arch | macOS |
+|---|---|---|---|---|
+| Node.js ≥ 24 | [nodejs.org](https://nodejs.org) or `fnm install 24` | [nodejs.org](https://nodejs.org) or `fnm install 24` | `sudo pacman -S nodejs npm` | `brew install node` |
+| mpv, ffmpeg | `sudo apt install mpv ffmpeg` | `sudo dnf install mpv ffmpeg-free` | `sudo pacman -S mpv ffmpeg` | `brew install mpv ffmpeg` |
+| yt-dlp | `uv tool install yt-dlp --with yt-dlp-ejs --with secretstorage` | same | same | `uv tool install yt-dlp --with yt-dlp-ejs` |
+
+(`pipx install yt-dlp && pipx inject yt-dlp yt-dlp-ejs secretstorage` works too.) yt-dlp needs
+`yt-dlp-ejs` to solve YouTube's JavaScript challenges (without it there are no audio formats) and,
+on Linux, `secretstorage` to decrypt Chrome's cookies. Distribution packages of yt-dlp are often
+too old. Linux is tested; macOS should work but is untested; on Windows, use WSL.
+
+Try it without an account: `YTM_DEMO=1 ytm` shows a made-up library (invented playlists of
+well-known songs) and plays without signing in.
+
+## Sign in and privacy
+
+```console
+$ ytm login                          # the Chrome profile Chrome last used
+$ ytm login --browser chrome:"Profile 2"
+$ ytm login --browser firefox        # also chromium, brave, edge
+Signed in as Your Name (Premium).
+```
+
+`ytm login` reads your YouTube cookies from your browser through yt-dlp and keeps only the
+`youtube.com` and `google.com` ones, in `~/.config/ytm/cookies.txt` (mode 0600). They're sent
+only to YouTube, to act as your signed-in browser would. Your taste profile, history and the DJ's
+measurements stay on your machine (`~/.local/state/ytm/`); ytm has no server and sends nothing
+anywhere else. `ytm logout` deletes the cookies.
+
+## Free, Premium or no account
+
+ytm detects the account tier (cached for 24 h): `ytm doctor`, `ytm now`, the player's badge, and
+`tier` in `ytm now --json` and the MCP status.
+
+| | No account | Free | Premium |
+|---|---|---|---|
+| Search, play, queue, radio, visualizers, EQ | yes | yes | yes |
+| Your library, playlists, likes | no | yes | yes |
+| DJ moods from your taste | no (from your local plays only) | yes | yes |
+| Audio quality | up to ~128 kbps (AAC) | best offered to Free (~128–160 kbps) | 256 kbps when offered (Opus or AAC) |
+
+ytm streams only: there is no download or offline feature.
 
 ## The player
 
 `ytm` opens the player in the **Classic 2026** skin: a 2000s desktop media player, drawn cell for
-cell in the terminal (spec: `odd/tasks/skin-classic-2026.md`, mockup: `docs/mockups/retro.html`).
+cell in the terminal (mockup: `docs/mockups/retro.html`).
 Music plays in the daemon, so it keeps playing when the UI closes.
 
 - **160×48 and up**: the Main window (7-segment clock, live kbps/kHz/stereo from mpv, mini spectrum,
@@ -47,7 +97,9 @@ Music plays in the daemon, so it keeps playing when the UI closes.
   windows: Album Art, Now Playing, Visualization and Playlist.
 - **Smaller (from 80×24)**: windowshade, a one-row player on top of the Media Library (or of a
   compact Now Playing). `w` toggles windowshade at full size.
-- Screenshots: `docs/screens/`.
+- Screenshots (from the demo library): `docs/screens/`.
+- The account badge next to the search field: **Premium** (accent outline), **Free** (dim
+  outline) or *Not signed in*.
 
 | Key | Action |
 |---|---|
@@ -114,9 +166,11 @@ after 10 minutes with nothing playing and no clients.
 $ ytm agent install
 ```
 
-links the `ytm-dj` skill into `~/.claude/skills/` and adds the `ytm` MCP server to Claude Code
-(`claude mcp add --scope user ytm -- …/bin/ytm mcp`). It prints an AGENTS.md snippet for other
-agents. `ytm agent uninstall` reverses it.
+adds the `ytm` MCP server to Claude Code (`claude mcp add --scope user ytm -- <ytm> mcp`) and
+links the `ytm-dj` skill into `~/.claude/skills/` unless `npx skills add` already put it there.
+For other agents it prints the MCP command (`ytm mcp`, stdio) and an AGENTS.md snippet.
+`ytm agent uninstall` reverses it. Then ask your agent for music ("put on something for
+debugging", "skip this", "louder"), or let it set a mood when work starts and ends.
 
 Agents set a mood at natural boundaries (tests fail → `debugging`, a PR merges → `celebrate`…), and
 ytm builds 12 tracks from your taste: your top artists' songs, similar artists (only when they're in
@@ -142,10 +196,18 @@ machine, in `~/.local/state/ytm/`.
 | `~/.config/ytm/cookies.txt` | Cookies (0600) |
 | `~/.config/ytm/state.json` | Volume, visualizer mode, skin, EQ |
 | `~/.cache/ytm/art/` | Cover art, downloaded once and decoded to RGBA |
-| `~/.local/state/ytm/` | `history.jsonl`, `taste.json`, `agent.jsonl`, `daemon.log` |
+| `~/.local/state/ytm/` | `history.jsonl`, `taste.json`, `features.json`, `tier.json`, `agent.jsonl`, `daemon.log` |
 | `$XDG_RUNTIME_DIR/ytm/` | The daemon's socket and pidfile |
 
-## Tests
+## Development
+
+```console
+$ git clone https://github.com/ohernandezdev/ytmusic-tui && cd ytmusic-tui
+$ npm install
+$ ./bin/ytm doctor          # runs src/*.ts directly with Node 24+
+$ npm run build             # dist/, what the npm package ships (Node won't strip types under node_modules)
+$ YTM_DEMO=1 npm run screens   # regenerates docs/screens/ from the demo library
+```
 
 Real end-to-end tests against YouTube Music, mpv and the daemon (no mocks), at volume 0:
 
@@ -153,5 +215,9 @@ Real end-to-end tests against YouTube Music, mpv and the daemon (no mocks), at v
 $ npm test
 ```
 
-They need `ytm login` first. Each test file runs its own daemon (`YTM_RUNTIME_DIR`, a temporary
+They need `ytm login` first (the tier test checks the real account, whatever its tier). Each test file runs its own daemon (`YTM_RUNTIME_DIR`, a temporary
 `XDG_STATE_HOME`), and with `YTM_VOLUME` set the daemon never writes `state.json`.
+
+## License
+
+MIT © 2026 Omar Hernández. See [LICENSE](LICENSE).

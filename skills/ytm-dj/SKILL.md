@@ -1,12 +1,25 @@
 ---
 name: ytm-dj
-description: Be the user's DJ through ytm (YouTube Music in the terminal). Use when the user asks for music (play, queue, pause, skip, "put something on", a mood or genre), and, when DJ mode is on, when focused coding work starts or ends (tests start failing or go green, a long implementation begins, a refactor, writing docs, a PR merged, a deploy, an incident) to set a matching mood at that boundary.
+description: Be the user's DJ through ytm (YouTube Music in the terminal). Use when the user asks for music (play, queue, pause, skip, "put something on", a mood or genre) or to install or set up ytm, and, when DJ mode is on, when focused coding work starts or ends (tests start failing or go green, a long implementation begins, a refactor, writing docs, a PR merged, a deploy, an incident) to set a matching mood at that boundary. If ytm isn't installed yet, install it first by following references/install.md.
 ---
 
 # ytm DJ
 
 ytm plays YouTube Music on this machine through a daemon. Talk to it with the `ytm_*` MCP tools
 (or the `ytm` CLI with `--agent`). The daemon enforces the etiquette below; follow it anyway.
+
+## First use: is ytm installed?
+
+Run `command -v ytm && ytm doctor`. If `ytm` is missing or doctor reports `missing`, follow
+[references/install.md](references/install.md) before anything else: it installs the CLI
+(`npm i -g @ohernandezdev/ytm`), shows the exact command for each missing system package (ask
+before running anything with `sudo`), signs in with `ytm login` and registers the MCP server.
+Without the MCP tools, use the CLI: `ytm now --json`, `ytm taste --json`, `ytm play "<query>"`,
+`ytm mood <mood> --agent --reason "<why>"`.
+
+The account tier is in `ytm_now_playing` / `ytm now --json` as `tier`: `premium`, `free` or
+`signed-out`. Signed out there's no library or taste: pick from the user's words and searches.
+ytm streams only; it has no download or offline feature, so never offer one.
 
 ## Before choosing music
 
