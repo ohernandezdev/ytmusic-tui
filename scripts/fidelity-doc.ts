@@ -109,6 +109,40 @@ if (cover && np) {
   checks.push(`| Cover share of Now Playing's inner width | ref ≈ 46 % | ${(share * 100).toFixed(0)} % ${share >= 0.4 && share <= 0.52 ? "pass" : "check"} |`)
 }
 
+// Nerd glyphs (2-cell symbols shift what follows): every row of the Now Playing frame keeps its
+// right border in the same pixel column, in Ghostty and in Ptyxis.
+for (const [file, label] of [["nerd-ghostty-160x48", "Ghostty"], ["nerd-ptyxis-160x48", "Ptyxis"]] as const) {
+  const png = join(SHOTS, `${file}.png`)
+  const mf = join(SHOTS, `${file}.marks.json`)
+  if (!existsSync(png) || !existsSync(mf)) continue
+  const mk = JSON.parse(readFileSync(mf, "utf8")) as { cols: number; rows: number; marks: Record<string, Rect> }
+  const f = mk.marks.E4
+  if (!f) continue
+  const [w, h] = size(png).w ? [size(png).w, size(png).h] : [0, 0]
+  // Ptyxis draws a header bar above the terminal: the cells start where the dark background does.
+  const raw = execFileSync("ffmpeg", ["-loglevel", "error", "-i", png, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { maxBuffer: 1 << 28 })
+  let top = 0
+  for (let y = 0; y < Math.min(h, 200); y++) {
+    let dark = 0
+    for (let x = 0; x < w; x += 8) if (raw[(y * w + x) * 3]! < 20 && raw[(y * w + x) * 3 + 1]! < 24) dark++
+    if (dark > (w / 8) * 0.6) {
+      top = y
+      break
+    }
+  }
+  const cw2 = w / mk.cols
+  const ch2 = (h - top) / mk.rows
+  const cols: number[] = []
+  for (let row = f.y + 2; row < f.y + 20; row++) {
+    const y = Math.round(top + (row + 0.5) * ch2)
+    let best = -1
+    for (let x = Math.round((f.x + f.w - 2) * cw2); x < Math.round((f.x + f.w + 1) * cw2); x++) if (lum(raw, (y * w + x) * 3) > 60) best = x
+    if (best >= 0) cols.push(best)
+  }
+  const spread = cols.length ? Math.max(...cols) - Math.min(...cols) : 99
+  checks.push(`| Nerd icons, ${label}: Now Playing's right border in one column | ≤ 1 px spread | ${spread} px ${spread <= 1 ? "pass" : "FAIL"} |`)
+}
+
 // ── Element crops ─────────────────────────────────────────────────────────────────────────────
 const rows: string[] = []
 for (const e of ELEMENT_SPEC) {

@@ -79,6 +79,9 @@ SHOTS.push(
   { name: "xterm-256-160x48", cols: 160, rows: 48, terminal: "xterm", termName: "xterm-256color", extra: { COLORTERM: "" } },
   { name: "apple-256-160x48", cols: 160, rows: 48, terminal: "xterm", termName: "xterm-256color", extra: { COLORTERM: "", YTM_TERMINAL: "apple" } },
   { name: "ptyxis-160x48", cols: 160, rows: 48, terminal: "ptyxis" },
+  // Nerd glyphs: every frame's right border must stay in its column (the 2-cell glyph shift).
+  { name: "nerd-ghostty-160x48", cols: 160, rows: 48, before: [["config", "set", "icons", "nerd"]] },
+  { name: "nerd-ptyxis-160x48", cols: 160, rows: 48, terminal: "ptyxis", before: [["config", "set", "icons", "nerd"]] },
   { name: "ptyxis-56x28", cols: 56, rows: 28, terminal: "ptyxis" },
   { name: "ptyxis-256-160x48", cols: 160, rows: 48, terminal: "ptyxis", extra: { YTM_COLORS: "256" } },
   { name: "ptyxis-16-160x48", cols: 160, rows: 48, terminal: "ptyxis", extra: { YTM_COLORS: "16" } },

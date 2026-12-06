@@ -28,6 +28,23 @@ export function builtinNerd(env: NodeJS.ProcessEnv = process.env): boolean {
   return term === "xterm-ghostty" || term === "xterm-kitty" || /^(ghostty|WezTerm)$/i.test(env.TERM_PROGRAM ?? "")
 }
 
+/**
+ * Whether the Nerd glyphs keep to one cell here: built into the terminal (Ghostty, kitty, WezTerm
+ * size them), or the *Mono* symbols font installed (the proportional one draws them 2 cells wide
+ * and shifts everything after them on the row).
+ */
+export function nerdMonoAvailable(env: NodeJS.ProcessEnv = process.env, platform: string = process.platform): boolean {
+  if (env.YTM_NERD_FONT === "0" || env.YTM_NERD_FONT === "1") return env.YTM_NERD_FONT === "1"
+  if (builtinNerd(env)) return true
+  if (platform === "darwin") return [fontsDir(platform), "/Library/Fonts"].some((d) => existsSync(d) && readdirSync(d).some((f) => /^SymbolsNerdFontMono/i.test(f)))
+  if (platform === "win32") return false
+  try {
+    return execFileSync("fc-list", [":", "family"], { env, encoding: "utf8", timeout: 5000 }).includes(`${NERD_FAMILY} Mono`)
+  } catch {
+    return false
+  }
+}
+
 /** Whether the icons can use the Nerd symbols here: built into the terminal, or installed. */
 export function nerdFontInstalled(env: NodeJS.ProcessEnv = process.env, platform: string = process.platform): boolean {
   // Tests pin the answer (the machine's fonts must not decide them).
@@ -68,7 +85,9 @@ export async function installNerdSymbols(url = process.env.YTM_NERD_URL || NERD_
     const archive = join(work, "symbols.tar.xz")
     writeFileSync(archive, Buffer.from(await response.arrayBuffer()))
     await run("tar", ["-xJf", archive, "-C", work])
-    const fonts = readdirSync(work).filter((f) => /\.(ttf|otf)$/i.test(f))
+    // Only the Mono variant: its glyphs keep to one cell (the other draws them 2 cells wide).
+    const all = readdirSync(work).filter((f) => /\.(ttf|otf)$/i.test(f))
+    const fonts = all.some((f) => /Mono/i.test(f)) ? all.filter((f) => /Mono/i.test(f)) : all
     if (!fonts.length) throw new Error("no font in the archive")
     mkdirSync(dir, { recursive: true })
     for (const f of fonts) move(join(work, f), join(dir, f))

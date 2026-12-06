@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process"
+import { type StringId, t } from "./i18n/index.ts"
+import { detectTerminal, fontTipOf } from "./ui/terminal.ts"
 import { accessSync, constants, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { delimiter, dirname, join } from "node:path"
@@ -177,6 +179,11 @@ export function checks(): Check[] {
     if (keys) result.push(check("keys", false, "panels: Ctrl+W then V/E/B/H/G (Alt+V… needs Option to act as Alt)", keys, true))
   }
   result.push(hasCookies() ? check("cookies", true, cookiesPath()) : check("account", false, "signed out", "sign in: ytm login (or try YTM_DEMO=1 ytm)", true))
+  // The text size is the terminal's (ytm can't change it): how to make it bigger in this one.
+  {
+    const term = detectTerminal(process.env)
+    result.push(check("terminal", true, `${term.name} · ${t(`font.${fontTipOf(term.id)}` as StringId)}`))
+  }
   return result
 }
 

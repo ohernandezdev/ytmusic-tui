@@ -13,6 +13,8 @@ are for the judges; nothing here is self-judged.
 | Corner joins (Now Playing frame, top corners) | ink reaches both edges | pass (joins, joins) |
 | Frame weight | ≥ the "l" stem (≈ 2 px at 12 pt) | 2 px pass |
 | Cover share of Now Playing's inner width | ref ≈ 46 % | 43 % pass |
+| Nerd icons, Ghostty: Now Playing's right border in one column | ≤ 1 px spread | 0 px pass |
+| Nerd icons, Ptyxis: Now Playing's right border in one column | ≤ 1 px spread | 0 px pass |
 | §3.2 contrast | every rule, every preset, truecolor / 256 / 16 | `test/tokens.test.ts` |
 | Icon safe area | no glyph or icon in an icon's slot ± 1 cell, after hovering everything | `test/icon-safe-area.test.ts` |
 | Hover keeps icons (xterm.js + sixel) | 0 px changed after hovering every row and tab | `npm run check:xtermjs` |

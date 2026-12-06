@@ -18,7 +18,8 @@ export interface UiSettings {
   /** A hex, or "album" (§9.4). */
   accent: number | "album"
   lang: Lang
-  icons: IconSet
+  /** auto (the default): Nerd glyphs when the Mono symbols font is there, else the Unicode set. */
+  icons: IconSet | "auto"
   images: ImageSetting
   /** 0 Terrain, 1 Spectrum, 2 Waves, 3 Scope. */
   viz: number
@@ -28,7 +29,7 @@ export interface UiSettings {
   panels: Record<string, Record<string, boolean>>
 }
 
-export const UI_DEFAULTS: UiSettings = { bg: MIDNIGHT, accent: NEON, lang: "es", icons: "unicode", images: "auto", viz: 0, frames: "auto", panels: {} }
+export const UI_DEFAULTS: UiSettings = { bg: MIDNIGHT, accent: NEON, lang: "es", icons: "auto", images: "auto", viz: 0, frames: "auto", panels: {} }
 
 function readUi(): Record<string, unknown> {
   try {
@@ -58,7 +59,8 @@ export function loadUi(): UiSettings {
     bg: typeof bg === "number" ? bg : UI_DEFAULTS.bg,
     accent: accent ?? UI_DEFAULTS.accent,
     lang,
-    icons: ui.icons === "nerd" ? "nerd" : "unicode",
+    // v1.4: `auto` is the default; configs from before it (no iconsV) move to it once.
+    icons: ui.iconsV !== 2 ? "auto" : ui.icons === "nerd" || ui.icons === "unicode" ? ui.icons : "auto",
     images: IMAGE_SETTINGS.includes(ui.images as ImageSetting) ? (ui.images as ImageSetting) : "auto",
     viz: typeof ui.viz === "number" && ui.viz >= 0 && ui.viz < VIZ_NAMES.length ? Math.floor(ui.viz) : 0,
     frames: FRAME_SETTINGS.includes(ui.frames as FrameSetting) ? (ui.frames as FrameSetting) : "auto",
@@ -109,8 +111,8 @@ export function setSetting(key: string, value: string): string | null {
       return null
     }
     case "icons":
-      if (value !== "nerd" && value !== "unicode") return "icons must be nerd or unicode"
-      saveUi({ icons: value })
+      if (value !== "nerd" && value !== "unicode" && value !== "auto") return "icons must be auto, nerd or unicode"
+      saveUi({ icons: value, iconsV: 2 } as Partial<UiSettings>)
       return null
     case "images":
       if (!IMAGE_SETTINGS.includes(value as ImageSetting)) return `images must be ${IMAGE_SETTINGS.join(", ")}`

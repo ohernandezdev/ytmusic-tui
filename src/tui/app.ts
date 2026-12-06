@@ -23,8 +23,8 @@ import { colorOf, IMAGE_SETTINGS, loadUi, saveUi, type UiSettings, VIZ_NAMES } f
 import { imageEngine } from "../ui/engine.ts"
 import { IconImages } from "../ui/icons/raster.ts"
 import { ByteLru } from "../art.ts"
-import { nerdFontInstalled } from "../fonts.ts"
-import { colorDepth, detectTerminal, FRAME_SETTINGS, type FrameSetting, frameStyle, parseXtversion } from "../ui/terminal.ts"
+import { nerdFontInstalled, nerdMonoAvailable } from "../fonts.ts"
+import { colorDepth, detectTerminal, fontTipOf, FRAME_SETTINGS, type FrameSetting, frameStyle, parseXtversion } from "../ui/terminal.ts"
 import { encodeSixel, fitPixels } from "../ui/sixel.ts"
 import { ratios, ACCENT_PRESETS, BG_PRESETS } from "../ui/tokens.ts"
 import type { SettingsItem } from "../ui/components/overlay.ts"
@@ -89,11 +89,12 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   let ui: UiSettings = loadUi()
   // Nerd glyphs only with a Nerd symbols font installed: else the setting resolves to the plain
   // Unicode set (no tofu), and says so once.
-  let nerdOk = ui.icons === "nerd" ? nerdFontInstalled() : false
+  // auto (the default): Nerd only where its glyphs keep to one cell (built in, or the Mono font).
+  let nerdOk = ui.icons === "nerd" ? nerdFontInstalled() : ui.icons === "auto" ? nerdMonoAvailable() : false
   // The terminal's profile (odd/tasks/terminal-profiles.md); XTVERSION refines it when it answers.
   let terminal = detectTerminal(process.env)
   const depth = () => colorDepth(process.env, terminal)
-  const iconSet = (): IconSet => (ui.icons === "nerd" && nerdOk ? "nerd" : "unicode")
+  const iconSet = (): IconSet => ((ui.icons === "nerd" || ui.icons === "auto") && nerdOk ? "nerd" : "unicode")
   const s: State = {
     view: "home",
     homeTab: "queue",
@@ -840,7 +841,10 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         // §18: a setting changed (here, from the CLI or MCP): it applies at once.
         const key = String(args.key)
         const value = String(args.value)
-        if (key === "icons" && (value === "nerd" || value === "unicode")) ui = { ...ui, icons: value }
+        if (key === "icons" && (value === "nerd" || value === "unicode" || value === "auto")) {
+          ui = { ...ui, icons: value }
+          if (value === "auto") nerdOk = nerdMonoAvailable()
+        }
         else if (key === "images" && (IMAGE_SETTINGS as string[]).includes(value)) ui = { ...ui, images: value as UiSettings["images"] }
         else if (key === "viz" && (VIZ_NAMES as readonly string[]).includes(value)) s.viz = VIZ_NAMES.indexOf(value as (typeof VIZ_NAMES)[number])
         else if (key === "frames" && (FRAME_SETTINGS as string[]).includes(value)) ui = { ...ui, frames: value as FrameSetting }
@@ -1718,6 +1722,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
           // Bordes: the terminal profile's choice, or a forced style (pixel only where it draws).
           { kind: "caption", label: t("settings.frames") },
           ...FRAME_SETTINGS.map((f): Entry => ({ kind: "choice", label: t(`settings.frames.${f}` as StringId), on: ui.frames === f, disabled: f === "pixel" && !terminal.octants, run: set("frames", f) })),
+          // The terminal's font size is the terminal's: how to make it bigger here.
+          { kind: "info", label: t(`font.${fontTipOf(terminal.id)}` as StringId) },
           { kind: "caption", label: t("settings.contrast") },
           { kind: "info", label: t("settings.ratios1", { a: pair("text"), b: pair("text2"), c: pair("text3") }) },
           { kind: "info", label: t("settings.ratios2", { a: pair("accentDim"), b: pair("onAccent") }) },
@@ -1727,9 +1733,12 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         return (["es", "en"] as const).map((l) => ({ kind: "choice", label: t(`lang.${l}`), on: getLang() === l, run: () => void run("lang", { lang: l }) }))
       case 2:
         return [
-          { kind: "choice", label: t("settings.unicode"), on: iconSet() !== "nerd", run: set("icons", "unicode") },
+          // Auto (the default): images where the terminal shows them, else Nerd glyphs where they keep
+          // to one cell, else bold Unicode glyphs.
+          { kind: "choice", label: t("settings.iconsAuto"), on: ui.icons === "auto", run: set("icons", "auto") },
+          { kind: "choice", label: t("settings.unicode"), on: ui.icons === "unicode", run: set("icons", "unicode") },
           // Nerd only once the font is there: choosing it installs it first.
-          { kind: "choice", label: t("settings.nerd"), on: iconSet() === "nerd", run: () => (nerdOk || (nerdOk = nerdFontInstalled()) ? set("icons", "nerd")() : installFont()) },
+          { kind: "choice", label: t("settings.nerd"), on: ui.icons === "nerd", run: () => (nerdOk || (nerdOk = nerdFontInstalled()) ? set("icons", "nerd")() : installFont()) },
           { kind: "action", label: installing ? t("settings.installing") : t("settings.installNerd"), disabled: installing, run: installFont },
         ]
       case 3: {

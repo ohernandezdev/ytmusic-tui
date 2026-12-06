@@ -132,7 +132,7 @@ async function main(): Promise<number> {
       const { NEON } = await import("./ui/tokens.ts")
       const { runGallery } = await import("./ui/gallery.ts")
       const ui = loadUi()
-      return runGallery(rest.slice(1), { bg: ui.bg, accent: ui.accent === "album" ? NEON : ui.accent, icons: ui.icons })
+      return runGallery(rest.slice(1), { bg: ui.bg, accent: ui.accent === "album" ? NEON : ui.accent, icons: ui.icons === "nerd" ? "nerd" : "unicode" })
     }
     case "help":
     case "--help":

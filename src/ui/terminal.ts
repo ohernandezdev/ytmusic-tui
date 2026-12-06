@@ -125,3 +125,13 @@ export function parseXtversion(text: string): { name: string; match: string } | 
   const m = /\x1bP>\|([^\x1b]*)\x1b\\/.exec(text)
   return m ? { name: m[1]!, match: m[0] } : null
 }
+
+/** Which "make the font bigger" tip fits the terminal (Settings › Appearance, `ytm doctor`). */
+export function fontTipOf(id: ProfileId): "ghostty" | "vte" | "apple" | "xtermjs" | "kitty" | "generic" {
+  if (id === "ghostty") return "ghostty"
+  if (id === "vte") return "vte"
+  if (id === "apple" || id === "iterm") return "apple"
+  if (id === "xtermjs" || id === "windows-terminal") return "xtermjs"
+  if (id === "kitty") return "kitty"
+  return "generic"
+}
