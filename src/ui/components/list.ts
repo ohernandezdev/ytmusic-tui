@@ -35,6 +35,10 @@ export interface TrackRowProps {
   glyphs: { play: string; heart: [string, string]; agent: string }
   on?: OnHit
   onArtist?: OnHit
+  /** Right click: the context menu. */
+  onMenu?: () => void
+  /** Rows that aren't songs (albums, playlists): no heart. */
+  noHeart?: boolean
 }
 
 export interface Columns {
@@ -112,7 +116,7 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
     cx += c.artist
   }
   const liked = !!p.liked
-  cv.put(cx, y, liked ? p.glyphs.heart[1] : p.glyphs.heart[0], disabled ? tk.disabled : liked ? tk.accent : tk.accentDim, fill)
+  if (!p.noHeart) cv.put(cx, y, liked ? p.glyphs.heart[1] : p.glyphs.heart[0], disabled ? tk.disabled : liked ? tk.accent : tk.accentDim, fill)
   cx += c.heart
   cv.put(cx, y, padTo(p.duration, c.dur - 1, "right"), disabled ? tk.disabled : tk.text2, fill)
   cx += c.dur
@@ -127,7 +131,7 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
     cv.cell(x + w - 1, y, 0x2502, tk.accent, fill)
     cv.cell(x + w - 1, y + 1, 0x2502, tk.accent, fill)
   }
-  hit(ctx, { x, y, w, h: rows }, disabled ? undefined : p.on)
+  hit(ctx, { x, y, w, h: rows }, disabled ? undefined : p.on, false, p.onMenu)
 }
 
 function mixFlash(a: number, b: number, t: number): number {
@@ -157,6 +161,7 @@ export interface ItemProps {
   state?: State
   selected?: "focused" | "unfocused" | null
   on?: OnHit
+  onMenu?: () => void
 }
 
 export function listItem(ctx: Ctx, x: number, y: number, w: number, p: ItemProps): void {
@@ -170,7 +175,7 @@ export function listItem(ctx: Ctx, x: number, y: number, w: number, p: ItemProps
   const metaW = p.meta ? Math.min(width(p.meta), Math.floor(w / 3)) : 0
   cv.put(cx, y, ellipsize(p.text, x + w - cx - (metaW ? metaW + 2 : 0)), s === "disabled" ? tk.disabled : tk.text, fill, p.selected === "focused" || s === "active" ? BOLD : 0)
   if (p.meta) cv.put(x + w - metaW, y, ellipsize(p.meta, metaW), s === "disabled" ? tk.disabled : tk.text2, fill)
-  hit(ctx, { x, y, w, h: 1 }, s === "disabled" ? undefined : p.on)
+  hit(ctx, { x, y, w, h: 1 }, s === "disabled" ? undefined : p.on, false, p.onMenu)
 }
 
 export interface ScrollProps {

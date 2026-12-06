@@ -174,7 +174,12 @@ export function hline(ctx: Ctx, x: number, y: number, w: number, ch: number, fg:
   for (let i = 0; i < w; i++) ctx.cv.cell(x + i, y, ch, fg, bg)
 }
 
-/** Registers a click target. */
-export function hit(ctx: Ctx, r: Rect, on: OnHit | undefined, drag = false): void {
-  if (on && r.w > 0 && r.h > 0) ctx.cv.hit(r.x, r.y, r.w, r.h, on, drag)
+/** Registers a click target (and optionally its right-click menu and wheel). */
+export function hit(ctx: Ctx, r: Rect, on: OnHit | undefined, drag = false, menu?: () => void, wheel?: (dir: number) => void): void {
+  if ((on || menu || wheel) && r.w > 0 && r.h > 0) ctx.cv.hit(r.x, r.y, r.w, r.h, on ?? (() => undefined), drag, menu, wheel)
+}
+
+/** An invisible mouse region: a list's wheel, a panel's right click, a click that focuses it. */
+export function region(ctx: Ctx, r: Rect, p: { on?: OnHit; menu?: () => void; wheel?: (dir: number) => void }): void {
+  hit(ctx, r, p.on, false, p.menu, p.wheel)
 }

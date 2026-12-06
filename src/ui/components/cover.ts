@@ -3,12 +3,15 @@
  * overdrawn with a quadrant in `panel`) and, from 12 cols, a 1-cell `text-2` rounded outline.
  * Without art (or disabled): an empty rounded outline in `disabled` (§11.4, §11.5).
  */
+import type { Image } from "tui"
 import type { CellImage } from "../image.ts"
 import { box, type Ctx, hit, type OnHit, type Rect, type State } from "./core.ts"
 
 export interface CoverProps {
   /** The rendered cells, sized to the image area (see coverImageRect). */
   image?: CellImage | null
+  /** §9.1 a sharp image (kitty graphics protocol), drawn by the terminal itself. */
+  sharp?: Image | null
   state?: State
   on?: OnHit
 }
@@ -22,6 +25,14 @@ export function cover(ctx: Ctx, r: Rect, p: CoverProps): void {
   const { cv, tk } = ctx
   const state = p.state ?? "normal"
   const outlined = r.w >= 12 && r.h >= 3
+  if (p.sharp && state !== "disabled") {
+    const inner = coverImageRect(r)
+    cv.fill(inner.x, inner.y, inner.w, inner.h, 0x20, tk.text, tk.panel)
+    cv.images.push({ x: inner.x, y: inner.y, w: inner.w, h: inner.h, image: p.sharp })
+    if (r.w >= 12 && r.h >= 3) box(ctx, r, state === "hover" || state === "active" ? tk.accent : tk.text2, tk.panel)
+    hit(ctx, r, p.on)
+    return
+  }
   if (!p.image || state === "disabled") {
     cv.fill(r.x, r.y, r.w, r.h, 0x20, tk.text, tk.panel)
     if (r.w >= 2 && r.h >= 2) box(ctx, r, tk.disabled, tk.panel)

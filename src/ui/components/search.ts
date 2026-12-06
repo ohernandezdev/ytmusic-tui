@@ -15,6 +15,7 @@ export interface SearchProps {
 /** Whether the caret shows at `now`. */
 export function caretOn(now: number, lastKey = -Infinity): boolean {
   const since = now - lastKey
+  if (!Number.isFinite(since)) return Math.floor(now / 500) % 2 === 0
   if (since < 600) return true
   return Math.floor((since - 600) / 500) % 2 === 0
 }

@@ -1,4 +1,4 @@
-import { type Frame, setCell, truncate, widthOf, write } from "tui"
+import { drawImage, type Frame, type Image, setCell, truncate, widthOf, write } from "tui"
 
 export const BOLD = 1
 /** A half-block pixel cell, its colors kept packed (32 levels a channel): art, plasma. */
@@ -91,9 +91,13 @@ export class Canvas {
     }
   }
 
+  /** Sharp images (kitty graphics), placed after the cells in flush. */
+  images: { x: number; y: number; w: number; h: number; image: Image }[] = []
+
   begin(cols: number, rows: number): void {
     this.resize(cols, rows)
     this.clusters.clear()
+    this.images = []
     this.hits = []
     this.regions = []
     this.noClip()
@@ -230,6 +234,7 @@ export class Canvas {
         else setCell(cells, x, y, ch, style)
       }
     }
+    for (const im of this.images) drawImage(frame, { x: im.x, y: im.y, columns: im.w, rows: im.h }, im.image)
   }
 }
 

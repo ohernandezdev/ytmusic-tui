@@ -1,11 +1,14 @@
 /**
  * The views' i18n and theming rules, as a check the tests run: no raw hex color and no
- * user-facing string literal outside t() in src/app.ts and src/ui/windows.ts.
+ * user-facing string literal outside t() in the TUI (src/tui).
  */
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
-export const VIEWS = ["src/app.ts", "src/ui/windows.ts"]
+import { readdirSync } from "node:fs"
+
+/** The TUI's files: the controller and the screens. */
+export const VIEWS = ["src/tui/app.ts", "src/tui/layout.ts", "src/tui/state.ts", ...readdirSync(join(import.meta.dirname, "..", "src", "tui", "screens")).map((f) => `src/tui/screens/${f}`)]
 
 /** Strips comments, keeping line numbers. */
 function code(src: string): string {
@@ -17,6 +20,9 @@ export function isText(s: string): boolean {
   if (!/[A-Za-z]{2}/.test(s)) return false
   if (/^[.a-z][a-zA-Z0-9._:+-]*$/.test(s)) return false // ids, keys, RPC methods, shortcuts, id suffixes
   if (/^https?:\/\//.test(s)) return false
+  if (/^[A-Z0-9_]+$/.test(s)) return false // ids like VLLM
+  if (/\.ts$/.test(s)) return false // module paths
+  if (/^[CMS]-[a-z]+$/.test(s)) return false // key specs (S-up, C-l)
   if (/^#[0-9a-fA-F]{6}$/.test(s)) return false // caught by the hex rule
   if (/^SIG[A-Z]+$/.test(s)) return false // process signals
   return true

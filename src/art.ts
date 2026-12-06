@@ -83,6 +83,28 @@ export class Art {
     return null
   }
 
+  private raws = new Map<string, { width: number; height: number; data: Uint8Array }>()
+
+  /**
+   * The pixels of `url` `width` wide at its own aspect (not cropped), or null while they load: the
+   * UI trims dark bars and crops to square itself (DESIGN.md C16).
+   */
+  raw(url: string, width: number): { width: number; height: number; data: Uint8Array } | null {
+    if (!url) return null
+    const key = `${url}|${width}|raw`
+    const found = this.raws.get(key)
+    if (found) {
+      this.raws.delete(key)
+      this.raws.set(key, found)
+      return found
+    }
+    this.load(url, width, 0, key, (rgba) => {
+      this.raws.set(key, { width, height: Math.floor(rgba.length / (width * 4)), data: rgba })
+      while (this.raws.size > LRU_SIZE) this.raws.delete(this.raws.keys().next().value!)
+    })
+    return null
+  }
+
   private load(url: string, width: number, height: number, key: string, done: (rgba: Uint8Array) => void): void {
     if (this.pending.has(key) || this.failed.has(key) || !this.ffmpeg) return
     this.pending.add(key)
@@ -117,14 +139,15 @@ export class Art {
 
   private async decode(url: string, width: number, height: number): Promise<Uint8Array> {
     const dir = cacheDir()
-    const file = join(dir, `${sha1(url)}-${width}x${height}.rgba`)
+    const raw = height === 0
+    const file = join(dir, `${sha1(url)}-${width}x${raw ? "raw" : height}.rgba`)
     try {
       const cached = readFileSync(file)
-      if (cached.length === width * height * 4) return new Uint8Array(cached.buffer, cached.byteOffset, cached.length)
+      if (raw ? cached.length > 0 && cached.length % (width * 4) === 0 : cached.length === width * height * 4) return new Uint8Array(cached.buffer, cached.byteOffset, cached.length)
     } catch {
       // Not cached yet.
     }
-    const source = await this.source(url, Math.max(width, height))
+    const source = await this.source(url, Math.max(width, height || width))
     const rgba = await new Promise<Buffer>((resolve, reject) => {
       const child = spawn(
         this.ffmpeg!,
@@ -132,7 +155,7 @@ export class Art {
           "-loglevel", "error",
           "-i", source,
           // Video thumbnails are 16:9: the square in their middle, then the size.
-          "-vf", `crop='min(iw,ih)':'min(iw,ih)',scale=${width}:${height}:flags=lanczos`,
+          "-vf", raw ? `scale=${width}:-2:flags=lanczos` : `crop='min(iw,ih)':'min(iw,ih)',scale=${width}:${height}:flags=lanczos`,
           "-frames:v", "1",
           "-f", "rawvideo", "-pix_fmt", "rgba", "-",
         ],
@@ -148,7 +171,7 @@ export class Art {
         else reject(new Error(`ffmpeg exited ${code}`))
       })
     })
-    if (rgba.length !== width * height * 4) throw new Error("bad decode")
+    if (raw ? rgba.length === 0 || rgba.length % (width * 4) !== 0 : rgba.length !== width * height * 4) throw new Error("bad decode")
     mkdirSync(dir, { recursive: true })
     const tmp = `${file}.${process.pid}.tmp`
     writeFileSync(tmp, rgba)

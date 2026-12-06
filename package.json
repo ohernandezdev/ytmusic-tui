@@ -48,8 +48,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-concurrency=1 --test-force-exit test/*.test.ts",
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
-    "screens": "YTM_DEMO=1 node scripts/screens.ts docs/screens",
-    "measure": "node scripts/measure.ts",
+    "shots": "node scripts/shots.ts docs/screens",
     "build:native": "scriptc build src/tui-native.ts -o ytm",
     "prepack": "npm run build",
     "audit:public": "node scripts/audit-public.ts"

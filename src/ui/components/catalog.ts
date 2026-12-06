@@ -18,6 +18,7 @@ import { slider, vslider, waveform } from "./slider.ts"
 import { statusBar } from "./status.ts"
 import { compactTabs, tallTabs, underlineTabs } from "./tabs.ts"
 import { label } from "./text.ts"
+import { miniSpectrum, noSignal, scope, ScopeMotion, spectrum, terrain, TerrainMotion, waves } from "./viz.ts"
 
 export interface Entry {
   /** Stable id (tests, gallery). */
@@ -52,6 +53,14 @@ const sample = sampleArt()
 const thumb = renderCells(sample, 4, 2, "half")
 const coverCells = renderCells(sample, 10, 5, "half")
 const levels = Array.from({ length: 40 }, (_, i) => Math.abs(Math.sin(i * 0.45)) * (0.3 + (i % 7) / 10))
+
+const vbands = Array.from({ length: 48 }, (_, i) => 0.25 + 0.6 * Math.abs(Math.sin(i * 0.3)))
+const vpeaks = vbands.map((b) => Math.min(1, b + 0.2))
+const vwave = Array.from({ length: 256 }, (_, i) => Math.sin(i * 0.15) * 0.6)
+const terrainSample = new TerrainMotion()
+terrainSample.step(vbands, 0.5, 0.1)
+const scopeSample = new ScopeMotion()
+scopeSample.step(vwave, 0.05)
 
 const glyphs = (ctx: Ctx) => ({ play: icon(ctx, "play"), heart: [icon(ctx, "heart"), icon(ctx, "heartFull")] as [string, string], agent: icon(ctx, "agent") })
 
@@ -183,6 +192,12 @@ export const CATALOG: Entry[] = [
         state: s,
       }),
   },
+  { id: "viz.terrain", section: "§10", w: 40, h: 10, draw: (ctx, x, y) => terrain(ctx, { x, y, w: 40, h: 10 }, { motion: terrainSample }) },
+  { id: "viz.spectrum", section: "§10", w: 40, h: 8, draw: (ctx, x, y) => spectrum(ctx, { x, y, w: 40, h: 8 }, { bands: vbands, peaks: vpeaks }) },
+  { id: "viz.waves", section: "§10", w: 40, h: 6, draw: (ctx, x, y) => waves(ctx, { x, y, w: 40, h: 6 }, { samples: vwave }) },
+  { id: "viz.scope", section: "§10", w: 40, h: 6, draw: (ctx, x, y) => scope(ctx, { x, y, w: 40, h: 6 }, { motion: scopeSample, beat: 0.5 }) },
+  { id: "viz.mini", section: "§8.1", w: 20, h: 1, draw: (ctx, x, y) => miniSpectrum(ctx, x, y, 20, { bands: vbands.slice(0, 16) }) },
+  { id: "viz.noSignal", section: "C1", w: 30, h: 3, draw: (ctx, x, y) => noSignal(ctx, { x, y, w: 30, h: 3 }, t("viz.noSignal")) },
   { id: "fault", section: "§11.4", w: 40, h: 4, draw: (ctx, x, y, s) => void faultBlock(ctx, x, y, 40, { title: t("fault.offline.title"), help: t("fault.offline.help"), key: "R", color: "warn", state: s }) },
   { id: "empty", section: "§11.5", w: 40, h: 2, draw: (ctx, x, y, s) => emptyState(ctx, { x, y, w: 40, h: 2 }, { text: t("empty.queue"), state: s }) },
 ]

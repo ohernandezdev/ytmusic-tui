@@ -1,36 +1,47 @@
+/**
+ * The TUI end to end: real YouTube Music, the real daemon and mpv (volume 0), the screen as a
+ * terminal would show it (tui's test app). DESIGN.md §8 layouts, §11 keys and mouse, QA section A.
+ */
 import assert from "node:assert/strict"
-import { existsSync } from "node:fs"
 import { after, before, test } from "node:test"
 import { createTestApp } from "tui"
-import { createYtm, type Ytm } from "../src/app.ts"
 import { Client } from "../src/client.ts"
-import { socketPath } from "../src/paths.ts"
+import { createYtm, type Ytm } from "../src/tui/app.ts"
+import { pickLayout } from "../src/tui/layout.ts"
 import { isolate, sleep, waitFor } from "./helpers.ts"
 
 const env = isolate("tui")
 let ytm: Ytm
 let app: ReturnType<typeof createTestApp>
 let client: Client
+let quit = 0
 
-const screen = () => app.screen()
-const dump = (label: string) => console.log(`\n--- ${label} (${app.screen().length} rows) ---\n${app.screen().join("\n")}\n---`)
-/** The windowshade bar: row 0 at 81×22 (the small layout). */
-const shade = () => screen()[0] ?? ""
-/** An mpv property, or null while mpv has none (idle, loading). */
+const screen = () => app.screen().join("\n")
 const mpv = (property: string) => client.call("debug.mpv", { property }).catch(() => null)
-/** mpv's audio filter chain, as text. */
-const af = async () => JSON.stringify(await mpv("af"))
-/** Draws the next frame of what's animating (a crossfade): the test app's clock only moves on advance. */
-const tick = async (ms: number) => {
+const rightClick = (x: number, y: number) => app.input(`\x1b[<2;${x + 1};${y + 1}M\x1b[<2;${x + 1};${y + 1}m`)
+const doubleClick = (x: number, y: number) => {
+  app.click(x, y)
+  app.click(x, y)
+}
+/** Where `text` is on the screen, right of column `minX` (the content panel). */
+const findRight = (text: string, minX = 88) => {
+  const lines = app.screen()
+  for (let y = 0; y < lines.length; y++) {
+    const x = lines[y]!.indexOf(text, minX)
+    if (x >= 0) return { x: [...lines[y]!.slice(0, x)].length, y }
+  }
+  return null
+}
+const tick = async (ms = 50) => {
   await sleep(ms)
   app.advance(16)
 }
 
 before(async () => {
-  ytm = createYtm()
-  app = createTestApp({ ...ytm.options, columns: 81, rows: 22 })
+  ytm = createYtm({ onQuit: () => quit++ })
+  app = createTestApp({ ...ytm.options, columns: 160, rows: 48 })
   client = await Client.connect()
-  await waitFor(() => ytm.state.connected, 10_000, "the TUI to reach the daemon")
+  await waitFor(() => ytm.state.connected && !ytm.state.home.loading, 30_000, "the TUI to reach the daemon and load Home")
 })
 
 after(async () => {
@@ -39,188 +50,178 @@ after(async () => {
   await env.cleanup()
 })
 
-test("0. idle (nothing playing): no frames for 1 s; 81×22 opens in windowshade", async () => {
-  // Everything the UI loads at start (home, account, library, taste) has arrived and been drawn.
-  await waitFor(() => !ytm.state.home.loading && ytm.state.accountKnown && (ytm.state.library.loaded || !ytm.state.signedIn) && ytm.state.taste.artists.length > 0, 90_000, "the start-up data")
-  await sleep(500)
-  screen()
-  assert.match(shade(), /◆ ■\s+00:00/)
-  assert.ok(screen().some((l) => l.includes("M E D I A   L I B R A R Y")))
-  const count = ytm.frames()
-  for (let i = 0; i < 10; i++) {
-    await sleep(100)
-    screen()
-  }
-  assert.equal(ytm.frames(), count, "frames drawn while idle")
-})
-
-test("1. search 'Daft Punk Get Lucky' → a Get Lucky row within 10 s", async () => {
+test("§15.8 first run opens on Search, focused; A1: typing never fires hotkeys", async () => {
+  await waitFor(() => ytm.state.firstRun, 5000, "first run")
+  assert.equal(ytm.state.view, "search")
+  assert.equal(ytm.state.search.focused, true)
+  const shuffle = ytm.state.remote.shuffle
+  // "queen" has q (quit), "shakira" s (shuffle), r (repeat), a (queue).
+  app.type("queen shakira")
+  await tick()
+  assert.equal(ytm.state.search.value, "queen shakira")
+  assert.equal(quit, 0, "q didn't quit")
+  assert.equal(ytm.state.remote.shuffle, shuffle, "s didn't toggle shuffle")
+  // A20: reopening the input selects the text: the first key replaces it.
+  app.press("escape")
   app.press("/")
-  app.type("Daft Punk Get Lucky")
-  const started = performance.now()
-  app.press("enter")
-  await waitFor(() => ytm.state.search.results.length > 0 && screen().some((l) => /\d\s+Get Lucky/.test(l)), 10_000, "a Get Lucky row")
-  console.log(`search: results on screen ${Math.round(performance.now() - started)} ms after Enter (daemon reply ${Math.round(ytm.state.search.lastMs)} ms)`)
-  dump("Search 81×22")
+  app.type("d")
+  assert.equal(ytm.state.search.value, "d")
+  app.press("backspace")
 })
 
-test("2. Enter → mpv time-pos > 1 s within 10 s; ▶ and the track in the windowshade", async () => {
+test("A32 search shows Artists, Songs and Albums; Enter plays the song (mpv time-pos > 1 s)", async () => {
+  app.type("daft punk get lucky")
+  app.press("enter")
+  await waitFor(() => ytm.state.search.songs.length > 0 && screen().includes("Get Lucky"), 15_000, "results")
+  assert.match(screen(), /Songs/)
+  assert.equal(ytm.state.focus, "list", "the results take the keys")
   const started = performance.now()
   app.press("enter")
-  await waitFor(async () => ((await mpv("time-pos")) as number) > 0, 10_000, "audio")
-  const audio = performance.now() - started
-  await waitFor(async () => ((await mpv("time-pos")) as number) > 1, 10_000, "time-pos > 1 s")
-  console.log(`Enter→audio (mpv time-pos > 0): ${Math.round(audio)} ms`)
-  await waitFor(() => /◆ ▶\s+00:0\d/.test(shade()) && shade().includes("Daft Punk"), 5000, "▶ and the track in the shade bar")
+  await waitFor(async () => ((await mpv("time-pos")) as number) > 1, 20_000, "audio")
+  console.log(`Enter→audio: ${Math.round(performance.now() - started)} ms`)
+  await waitFor(() => /Get Lucky/.test(ytm.state.remote.track?.title ?? ""), 5000, `the track in the state (${ytm.state.remote.track?.title})`)
+  await tick(200)
+  assert.match(screen(), /Now playing/)
 })
 
-test("3. space → mpv pause and ❚❚; space again → playing", async () => {
+test("space pauses (mpv) and a paused screen draws 0 frames; space plays again", async () => {
+  app.press("escape")
+  ytm.state.focus = "player"
   app.press("space")
   await waitFor(async () => (await mpv("pause")) === true, 5000, "mpv pause")
-  await waitFor(() => / ❚❚ /.test(shade().slice(0, 8)), 5000, "❚❚")
-  app.press("space")
-  await waitFor(async () => (await mpv("pause")) === false, 5000, "mpv playing")
-  await waitFor(() => /◆ ▶/.test(shade()), 5000, "▶ again")
-})
-
-test("4. n → a different video plays within 10 s", async () => {
-  const first = ytm.state.remote.track!.id
-  await waitFor(() => ytm.state.queue.length > 1, 10_000, "the automix")
-  const started = performance.now()
-  app.press("n")
-  await waitFor(() => ytm.state.remote.track && ytm.state.remote.track.id !== first, 10_000, "the next track")
-  await waitFor(async () => ytm.state.remote.playing && ((await mpv("time-pos")) as number) > 0, 10_000, "its audio", 20)
-  console.log(`n→audio: ${Math.round(performance.now() - started)} ms (no 50 % prefetch yet)`)
-})
-
-test("5. + from 0 → VOL 5% in the marquee and mpv volume 5", async () => {
-  assert.equal(ytm.state.remote.volume, 0)
-  app.type("+") // press("+") would split the shortcut on "+"
-  await waitFor(async () => (await mpv("volume")) === 5, 5000, "mpv volume 5")
-  await waitFor(() => shade().includes("VOL 5%"), 2000, "VOL 5% on screen")
-  app.press("-")
-  await waitFor(async () => (await mpv("volume")) === 0, 5000, "mpv volume 0")
-})
-
-test("stream info: live kbps, kHz and channels from mpv", async () => {
-  const s = await waitFor(async () => {
-    const st = await client.call("status")
-    return st.kbps > 0 && st.khz > 0 && st.channels > 0 ? st : null
-  }, 10_000, "audio-bitrate, samplerate and channel count")
-  console.log(`stream: ${s.kbps} kbps · ${s.khz} kHz · ${s.channels} ch`)
-  app.press("5")
-  await waitFor(() => screen().some((l) => /\d+ kbps · \d+ kHz/.test(l)), 3000, "kbps · kHz in Now Playing")
-  dump("Now Playing 81×22")
-  app.press("5")
-})
-
-test("t → remaining time (−m:ss); s → the next skin, crossfaded; w toggles the windowshade at 160×48", async () => {
-  app.press("t")
-  await waitFor(() => /◆ ▶\s+-\d\d:\d\d/.test(shade()), 2000, "remaining time")
-  app.press("t")
-  const timeCell = () => app.cell(7, 0).fg
-  const classic = timeCell()
-  app.press("s")
-  assert.equal(ytm.state.skin, 1)
-  await tick(450)
-  assert.equal(timeCell(), "#ffb000", `Amber lit after the crossfade (was ${classic})`)
-  for (let i = 0; i < 3; i++) app.press("s")
-  assert.equal(ytm.state.skin, 0)
-  await tick(450)
-  assert.equal(timeCell(), classic)
-  app.resize(160, 48)
-  assert.ok(screen()[0]!.includes("Y T M"), "the main window at 160×48")
-  app.press("w")
-  assert.match(shade(), /◆ ▶/)
-  app.press("w")
-  assert.ok(screen()[0]!.includes("Y T M"))
-  app.resize(81, 22)
-})
-
-test("EQ: a real mpv superequalizer, from the EQ window's keys", async () => {
-  // The daemon starts from the real state.json, where the EQ may be off.
-  await client.call("eq.set", { on: true, preset: "Flat" })
-  app.resize(160, 48)
-  while (ytm.state.focus !== "eq") app.press("tab")
-  app.press("right")
-  app.press("up")
-  app.press("up")
-  await waitFor(async () => (await af()).includes("superequalizer"), 5000, "af with superequalizer")
-  const eq = (await client.call("status")).eq
-  assert.equal(eq.gains[1], 2)
-  assert.equal(eq.preset, "Custom")
-  app.press("o")
-  await waitFor(async () => !(await af()).includes("superequalizer"), 5000, "EQ off")
-  app.press("o")
-  await waitFor(async () => (await af()).includes("superequalizer"), 5000, "EQ on")
-  await client.call("eq.set", { preset: "Flat" })
-  app.resize(81, 22)
-})
-
-test("6. resize to 60×20 → the small layout, no size message; 11×1 → the short message", () => {
-  app.resize(60, 20)
-  const s = screen()
-  assert.ok(!s.some((l) => l.includes("Terminal too small")), s.join("\n"))
-  assert.match(s[0]!, /◆ [▶■❚]/)
-  dump("small 60×20")
-  app.resize(11, 1)
-  assert.equal(screen()[0]!.trim(), "too small")
-  app.resize(81, 22)
-})
-
-test("7. signed in: Library shows ≥ 1 playlist; opening one shows ≥ 1 track", async () => {
-  await waitFor(() => ytm.state.accountKnown, 10_000, "the account")
-  if (!ytm.state.signedIn) {
-    console.log("SKIP: Chrome has no YouTube session (ytm login says not signed in)")
-    return
-  }
-  app.resize(160, 48)
-  app.press("3")
-  await waitFor(() => ytm.state.library.loaded, 15_000, "the library")
-  assert.ok(ytm.state.library.playlists.length >= 1)
-  dump("Library 160×48")
-  app.press("down")
-  app.press("enter")
-  await waitFor(() => ytm.state.playlist?.data, 20_000, "the playlist")
-  assert.ok(ytm.state.playlist!.data!.tracks.length >= 1)
-  const first = ytm.state.playlist!.data!.tracks[0]!.title.slice(0, 12)
-  await waitFor(() => screen().some((l) => l.includes(first)), 5000, "the first track")
-  dump("Playlist 160×48")
-  app.press("escape")
-  app.press("4")
-  dump("Queue 160×48")
-  app.resize(81, 22)
-})
-
-test("14. pause freezes the analysis: no visualizer frames, only the clock's 1 Hz blink", async () => {
-  app.press("2")
-  await waitFor(() => ytm.state.vis !== null, 5000, "a visualizer frame")
-  app.press("space")
-  await waitFor(() => ytm.state.remote.paused, 5000, "paused")
-  await sleep(300)
-  screen()
-  const vis = ytm.state.vis
-  const count = ytm.frames()
+  await waitFor(() => ytm.state.remote.paused, 5000, "paused in the state")
+  await sleep(700) // past the 400 ms release
+  app.settle()
+  const frames = ytm.frames()
   for (let i = 0; i < 10; i++) {
     await sleep(100)
-    screen()
+    app.settle()
   }
-  const drawn = ytm.frames() - count
-  assert.equal(ytm.state.vis, vis, "the analysis didn't move")
-  assert.ok(drawn <= 3, `${drawn} frames in 1 s while paused (the blink is 2 a second)`)
+  assert.equal(ytm.frames(), frames, "frames drawn while paused")
   app.press("space")
-  await waitFor(() => ytm.state.remote.playing, 5000, "playing again")
+  await waitFor(async () => (await mpv("pause")) === false, 5000, "mpv playing")
 })
 
-test("18. closing the TUI keeps the music playing; Q stops it", async () => {
+test("frame p95 ≤ 8 ms at 160×48 while playing (visualizer on)", async () => {
+  const from = ytm.frameTimes.length
+  for (let i = 0; i < 120; i++) await tick(16)
+  const times = ytm.frameTimes.slice(from).sort((a, b) => a - b)
+  const p95 = times[Math.floor(times.length * 0.95)]!
+  console.log(`frames ${times.length}, p50 ${times[Math.floor(times.length / 2)]!.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms`)
+  assert.ok(p95 <= 8, `p95 ${p95} ms`)
+})
+
+test("a queues after your picks with ✓ toast, flash and Qn; u undoes", async () => {
+  ytm.run("search", { query: "tycho awake" })
+  await waitFor(() => !ytm.state.search.loading && ytm.state.search.submitted === "tycho awake" && ytm.state.search.songs.some((t) => t.title === "Awake"), 15_000, "results")
+  ytm.state.search.focused = false
+  ytm.state.focus = "list"
+  const before = ytm.state.queue.length
+  app.press("a")
+  await waitFor(() => ytm.state.queue.length === before + 1, 5000, "queued")
+  await tick()
+  assert.match(ytm.state.toast?.text ?? "", /^✓ Queued #1 · /)
+  assert.ok(ytm.state.flashes.size > 0, "the row flashes")
+  await tick(100)
+  assert.match(screen(), /Q1/, screen())
+  app.press("u")
+  await waitFor(() => ytm.state.queue.length === before, 5000, "undone")
+})
+
+test("§11 mouse: double click plays a row; right click opens the song menu; the menu starts a radio", async () => {
+  await tick(100)
+  const at = findRight("Awake")
+  assert.ok(at, "a result row on screen")
+  doubleClick(at.x, at.y)
+  await waitFor(() => ytm.state.remote.track?.title === "Awake", 15_000, "the double-clicked song plays")
+  await tick(100)
+  const row = findRight("Awake")!
+  rightClick(row.x, row.y)
+  await tick()
+  assert.equal(ytm.state.overlay?.kind, "menu")
+  assert.match(screen(), /Start radio/)
+  const radio = app.find("Start radio")!
+  app.click(radio.x, radio.y)
+  await waitFor(() => /Radio from/.test(ytm.state.toast?.text ?? ""), 15_000, "the radio toast")
+  assert.equal(ytm.state.overlay, null)
+})
+
+test("artist and album pages: a click on the artist's name, Enter on an album, Esc back", async () => {
+  ytm.run("view", { name: "home" })
+  await tick(200)
+  const tr = ytm.state.remote.track!
+  const name = app.find(tr.artists.split(",")[0]!.trim())
+  assert.ok(name)
+  app.click(name.x, name.y)
+  await waitFor(() => ytm.state.page?.kind === "artist" && !ytm.state.page.loading, 20_000, "the artist page")
+  assert.ok(ytm.state.page!.tracks.length > 3)
+  await tick()
+  assert.match(screen(), /Artist/)
+  ytm.state.page!.tab = "albums"
+  ytm.state.focus = "list"
+  await tick()
+  if (ytm.state.page!.albums.length) {
+    app.press("enter")
+    await waitFor(() => ytm.state.page?.kind === "album" && !ytm.state.page.loading, 20_000, "the album page")
+    assert.ok(ytm.state.page!.tracks.length > 0)
+    app.press("escape")
+    assert.equal(ytm.state.page?.kind, "artist")
+  }
+  app.press("escape")
+  assert.equal(ytm.state.view, "home")
+})
+
+test("§8.8 Alt+V hides the visualizer (remembered per size class); Alt+V shows it", async () => {
+  ytm.state.focus = "player"
+  app.press("alt+v")
+  await tick()
+  assert.equal(ytm.state.panels.desktop?.visualizer, false)
+  assert.ok(!screen().includes("Oscilloscope"))
+  app.press("alt+v")
+  await tick()
+  assert.match(screen(), /Oscilloscope/)
+})
+
+test("§3.1 theme: the accent crossfades to cyan in 300 ms; §12 lang es", async () => {
+  await ytm.run("theme", { accent: "#3DE7FF" })
+  await sleep(350)
+  app.advance(16)
+  assert.equal(ytm.debug.tokens().accent, 0x3de7ff)
+  await ytm.run("theme", { accent: "#39FF6A" })
+  await ytm.run("lang", { lang: "es" })
+  await tick()
+  assert.match(screen(), /Reproduciendo ahora/)
+  await ytm.run("lang", { lang: "en" })
+})
+
+test("§8 every size from 12×1 to 300×100 draws its layout without throwing; below 12 cols nothing", async () => {
+  const sizes: [number, number][] = []
+  for (const w of [300, 200, 160, 150, 149, 128, 110, 109, 96, 81, 80, 79, 56, 40, 36, 35, 30, 20, 19, 12, 11, 5, 1]) for (const h of [100, 48, 40, 39, 30, 29, 22, 20, 19, 14, 13, 8, 7, 6, 5, 3, 2, 1]) sizes.push([w, h])
+  const slow: string[] = []
+  for (const [w, h] of sizes) {
+    app.resize(w, h)
+    const t0 = performance.now()
+    app.settle()
+    const ms = performance.now() - t0
+    const layout = ytm.debug.layout()
+    assert.equal(layout, pickLayout(w, h).name, `${w}×${h}`)
+    const text = screen()
+    if (w < 12) assert.equal(text.trim(), "", `${w}×${h} draws nothing`)
+    else assert.ok(!/too small/i.test(text), `${w}×${h}`)
+    if (w >= 12 && layout !== "none") assert.ok(text.trim().length > 0, `${w}×${h} draws something`)
+    if (ms > 50) slow.push(`${w}×${h} ${ms.toFixed(1)} ms`)
+  }
+  assert.deepEqual(slow, [])
+  app.resize(160, 48)
+})
+
+test("A15 q asks again, q q closes and says the music keeps playing", async () => {
+  ytm.state.focus = "player"
   app.press("q")
-  await sleep(500)
-  const s = await client.call("status")
-  assert.equal(s.playing, true, "still playing after q")
-  const again = createYtm()
-  const second = createTestApp({ ...again.options, columns: 80, rows: 24 })
-  await waitFor(() => again.state.connected, 10_000, "the second TUI")
-  second.press("Q")
-  await waitFor(() => !existsSync(socketPath()), 10_000, "the daemon to stop")
-  again.dispose()
+  await tick()
+  assert.equal(quit, 0)
+  assert.match(ytm.state.toast?.text ?? "", /Press q again/)
+  app.press("q")
+  assert.equal(quit, 1)
+  assert.match(ytm.exitMessage(), /still playing .* ytm stop/)
 })

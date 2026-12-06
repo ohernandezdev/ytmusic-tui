@@ -414,6 +414,39 @@ const CHECKS: Record<string, Check> = {
     color(p.at(0, 1).fg, tk.text2, "help text-2")
     assert.equal(p.row(3), "▐R▌")
   },
+  "viz.terrain": (p) => {
+    // A braille wireframe in the accent ramp and a horizon glow row in `rule`.
+    let braille = 0
+    for (let y = 0; y < 10; y++) for (let x = 0; x < 40; x++) if (/[\u2800-\u28ff]/.test(p.at(x, y).ch)) braille++
+    assert.ok(braille > 40, `${braille} braille cells`)
+    const glow = [0, 1, 2, 3].find((y) => p.at(20, y).bg === tk.rule)
+    assert.ok(glow !== undefined, "the horizon glow row")
+  },
+  "viz.spectrum": (p) => {
+    // C14: a bar's bottom cell is ramp(0.43), never bg; peaks ▔ at the top of the ramp.
+    const bottom = p.at(0, 7)
+    assert.ok(/[▁-█]/.test(bottom.ch))
+    assert.notEqual(bottom.fg, tk.bg)
+    assert.ok(p.find("▔"), "a falling peak")
+  },
+  "viz.waves": (p) => {
+    const full = p.find("█") ?? p.find("▇")
+    assert.ok(full, "filled under the line")
+  },
+  "viz.scope": (p) => {
+    let braille = 0
+    for (let y = 0; y < 6; y++) for (let x = 0; x < 40; x++) if (/[\u2800-\u28ff]/.test(p.at(x, y).ch)) braille++
+    assert.ok(braille >= 30, `${braille} braille cells`)
+  },
+  "viz.mini": (p) => {
+    assert.equal(width(p.row(0)), 20)
+    color(p.at(5, 0).fg, tk.accent, "accent")
+  },
+  "viz.noSignal": (p) => {
+    const n = p.find("S")!
+    assert.equal(n.y, 1)
+    color(p.at(n.x, 1).fg, tk.text3, "text-3")
+  },
   empty: (p, s) => {
     const l = p.find("L")!
     color(p.at(l.x, l.y).fg, s === "disabled" ? tk.disabled : tk.text2, "text-2")

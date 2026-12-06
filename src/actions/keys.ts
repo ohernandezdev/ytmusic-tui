@@ -79,6 +79,15 @@ export const NAV_KEYS: { keys: string; label: StringId }[] = [
   { keys: "Esc", label: "key.back" },
 ]
 
+/** Two caps with one modifier read as one: `Shift+→` `Shift+←` → `Shift+→←`. */
+export function joinCaps(caps: string[]): string {
+  const [a, b] = caps
+  if (!b) return a ?? ""
+  const m = /^(.*\+)(.)$/.exec(a!)
+  if (m && b.startsWith(m[1]!) && b.length === m[1]!.length + 1) return `${a}${b.slice(-1)}`
+  return `${a} ${b}`
+}
+
 /** The `?` overlay: per group, each action with keys as (keycap, label). */
 export function helpGroups(): { group: HelpGroup; title: string; rows: { key: string; label: string }[] }[] {
   const titles: Record<HelpGroup, StringId> = { playback: "help.playback", browse: "help.browse", queue: "help.queue", view: "help.view" }
@@ -87,14 +96,7 @@ export function helpGroups(): { group: HelpGroup; title: string; rows: { key: st
     title: t(titles[group]),
     rows: [
       ...(group === "browse" ? NAV_KEYS.map((n) => ({ key: n.keys, label: t(n.label) })) : []),
-      ...ACTIONS.filter((a) => a.group === group && a.keys.length).map((a) => ({
-        key: a.keys
-          .filter((k, i, all) => all.findIndex((o) => o.args === undefined || JSON.stringify(o.args) === JSON.stringify(k.args)) === i || i < 2)
-          .slice(0, 2)
-          .map((k) => capOf(k.key))
-          .join(" "),
-        label: t(a.label),
-      })),
+      ...ACTIONS.filter((a) => a.group === group && a.keys.length).map((a) => ({ key: joinCaps(a.keys.slice(0, 2).map((k) => capOf(k.key))), label: t(a.label) })),
     ],
   }))
 }

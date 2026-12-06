@@ -79,7 +79,7 @@ async function main(): Promise<number> {
   const [command, ...rest] = process.argv.slice(2)
   switch (command) {
     case undefined: {
-      const { start } = await import("./app.ts")
+      const { start } = await import("./tui/app.ts")
       return start()
     }
     case "login":

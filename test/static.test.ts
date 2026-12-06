@@ -1,5 +1,7 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
+import { readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
 import { test } from "node:test"
 import { ROOT, YTM } from "./helpers.ts"
 
@@ -16,7 +18,7 @@ test("tsc --noEmit is clean", () => {
   assert.equal(r.status, 0, r.stdout + r.stderr)
 })
 
-test("views: no raw hex color and no UI string outside t() (src/app.ts, src/ui/windows.ts)", async () => {
+test("views: no raw hex color and no UI string outside t() (src/tui)", async () => {
   const { lintViews, isText } = await import("./lint-views.ts")
   // The check itself catches what it should.
   assert.ok(isText("Play now") && isText("✓ QUEUED") && !isText("queue.add") && !isText("main") && !isText("https://x"))
@@ -24,17 +26,45 @@ test("views: no raw hex color and no UI string outside t() (src/app.ts, src/ui/w
   assert.deepEqual(found.map((f) => `${f.file}:${f.line} [${f.rule}] ${f.text}`), [])
 })
 
-test("i18n: Spanish is the default; the Classic strings (c.*) exist in both tables", async () => {
-  const { en } = await import("../src/i18n/en.ts")
-  const { es } = await import("../src/i18n/es.ts")
-  const i18n = await import("../src/i18n/index.ts")
-  const classic = Object.keys(en).filter((k) => k.startsWith("c."))
-  assert.ok(classic.length > 150)
-  assert.deepEqual(classic.filter((k) => !(k in es)), [])
-  i18n.setLang("es")
-  assert.equal(i18n.t("c.ml.title"), "BIBLIOTECA")
-  assert.equal(i18n.t("c.toast.queued", { a: 3, b: "Get Lucky" }), "✓ EN COLA #3 · Get Lucky")
-  i18n.setLang("en")
-  assert.equal(i18n.t("c.toast.queued", { a: 3, b: "Get Lucky" }), "✓ QUEUED #3 · Get Lucky")
+test("screens compose components only: no raw draw call in src/tui/screens", () => {
+  const dir = join(ROOT, "src", "tui", "screens")
+  const raw = /\bcv\.|\.(put|cell|fill|pix|hit|rput|cput|setClip)\(|\bsetCell\(|\bcanvas\b|ui\/canvas\.ts|\bbox\(|\bhline\(/
+  const found: string[] = []
+  for (const f of readdirSync(dir)) {
+    readFileSync(join(dir, f), "utf8")
+      .split("\n")
+      .forEach((line, i) => {
+        if (raw.test(line.replace(/\/\/.*$|\/\*.*?\*\//g, ""))) found.push(`${f}:${i + 1} ${line.trim()}`)
+      })
+  }
+  assert.deepEqual(found, [])
+  // The lint itself bites.
+  assert.ok(raw.test("ctx.cv.put(0, 0, x)") && raw.test("box(ctx, r)") && !raw.test("frame(v.ctx, r)"))
 })
 
+test("code, identifiers and comments are English: other languages only in the string tables", () => {
+  const files: string[] = []
+  const walk = (d: string) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      if (e.isDirectory()) walk(join(d, e.name))
+      else if (e.name.endsWith(".ts")) files.push(join(d, e.name))
+    }
+  }
+  walk(join(ROOT, "src"))
+  walk(join(ROOT, "test"))
+  walk(join(ROOT, "scripts"))
+  // Spanish-only letters and words, outside src/i18n/es.ts (moods' search seeds and test data may name Spanish songs).
+  const spanish = /[ñ¿¡]|\b(canción|canciones|reproducir|siguiente|anterior|pulsa|añadir|quitar)\b/i
+  const found = files
+    .filter((f) => !f.endsWith(join("i18n", "es.ts")))
+    .flatMap((f) =>
+      readFileSync(f, "utf8")
+        .split("\n")
+        .map((l, i) => [f, i + 1, l] as const)
+        .filter(([, , l]) => spanish.test(l) && !/acústico|ac\[uú\]stic|canciones\?|desenchufado|álbumes|sencillo|lista|reproducciones|Españ|español|Ñ|search: "|seed|regexp|RegExp|\/.*\/[gimsu]*/i.test(l)),
+    )
+  assert.deepEqual(
+    found.map(([f, i, l]) => `${f.replace(ROOT + "/", "")}:${i} ${l.trim()}`),
+    [],
+  )
+})

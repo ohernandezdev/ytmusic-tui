@@ -416,6 +416,18 @@ class Daemon {
         if (!id) throw new RpcError(-32004, "no such album", { error: "no-results" })
         return { id, ...(await this.music.playlist(id, "album")) }
       }
+      case "auth.reload": {
+        // After a sign-in from the TUI (Ctrl+L): the new cookies, the account and the tier.
+        if (source === "agent") throw new RpcError(-32010, "only the user signs in", { error: "user-only" })
+        if (!DEMO) {
+          this.cookies = hasCookies() ? cookiesPath() : null
+          this.music = new YTMusic(cookieHeader())
+          this.music.warmPlayer().catch(() => undefined)
+          this.likedLoaded = false
+          this.checkTier(true)
+        }
+        return { signedIn: this.music.signedIn }
+      }
       case "ui.do":
         this.emit("ui", { action: String(params.action ?? ""), args: params.args ?? {}, source })
         return { delivered: this.subscribers.size }
