@@ -94,6 +94,11 @@ export class Canvas {
   /** Sharp images (kitty graphics), placed after the cells in flush. */
   images: { x: number; y: number; w: number; h: number; image: Image }[] = []
 
+  /** An overlay covers `r`: the images drawn under it so far go (they'd show on top of it). */
+  coverImages(r: { x: number; y: number; w: number; h: number }): void {
+    this.images = this.images.filter((im) => im.x + im.w <= r.x || im.x >= r.x + r.w || im.y + im.h <= r.y || im.y >= r.y + r.h)
+  }
+
   begin(cols: number, rows: number): void {
     this.resize(cols, rows)
     this.clusters.clear()

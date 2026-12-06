@@ -63,37 +63,63 @@ export function squareCrop(img: RGBA): RGBA {
   return { width: side, height: side, data: out }
 }
 
-/** Box-filter resample to `pw`×`ph` pixels, as float RGB. */
+const toLinear = new Float32Array(256).map((_, v) => {
+  const x = v / 255
+  return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4
+})
+const toSrgb = (l: number) => 255 * (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.max(0, l) ** (1 / 2.4) - 0.055)
+
+/**
+ * Area resample to `pw`×`ph` pixels on the exact sub-pixel grid (fractional source coverage), the
+ * average taken in linear light, as float sRGB.
+ */
 function resample(img: RGBA, pw: number, ph: number): Float32Array {
   const out = new Float32Array(pw * ph * 3)
   const sx = img.width / pw
   const sy = img.height / ph
   for (let y = 0; y < ph; y++) {
-    const y0 = Math.floor(y * sy)
-    const y1 = Math.max(y0 + 1, Math.floor((y + 1) * sy))
+    const fy0 = y * sy
+    const fy1 = (y + 1) * sy
     for (let x = 0; x < pw; x++) {
-      const x0 = Math.floor(x * sx)
-      const x1 = Math.max(x0 + 1, Math.floor((x + 1) * sx))
+      const fx0 = x * sx
+      const fx1 = (x + 1) * sx
       let r = 0
       let g = 0
       let b = 0
-      let n = 0
-      for (let yy = y0; yy < y1 && yy < img.height; yy++) {
-        for (let xx = x0; xx < x1 && xx < img.width; xx++) {
+      let wsum = 0
+      for (let yy = Math.floor(fy0); yy < Math.min(img.height, Math.ceil(fy1)); yy++) {
+        const wy = Math.min(yy + 1, fy1) - Math.max(yy, fy0)
+        if (wy <= 0) continue
+        for (let xx = Math.floor(fx0); xx < Math.min(img.width, Math.ceil(fx1)); xx++) {
+          const wx = Math.min(xx + 1, fx1) - Math.max(xx, fx0)
+          if (wx <= 0) continue
+          const wgt = wx * wy
           const i = (yy * img.width + xx) * 4
-          r += img.data[i]!
-          g += img.data[i + 1]!
-          b += img.data[i + 2]!
-          n++
+          r += toLinear[img.data[i]!]! * wgt
+          g += toLinear[img.data[i + 1]!]! * wgt
+          b += toLinear[img.data[i + 2]!]! * wgt
+          wsum += wgt
         }
       }
       const o = (y * pw + x) * 3
-      out[o] = r / Math.max(1, n)
-      out[o + 1] = g / Math.max(1, n)
-      out[o + 2] = b / Math.max(1, n)
+      const k = Math.max(1e-9, wsum)
+      out[o] = toSrgb(r / k)
+      out[o + 1] = toSrgb(g / k)
+      out[o + 2] = toSrgb(b / k)
     }
   }
   return out
+}
+
+/** OKLab of a float sRGB pixel (for the perceptual k=2 split). */
+function oklab(r: number, g: number, b: number): [number, number, number] {
+  const lr = toLinear[Math.max(0, Math.min(255, Math.round(r)))]!
+  const lg = toLinear[Math.max(0, Math.min(255, Math.round(g)))]!
+  const lb = toLinear[Math.max(0, Math.min(255, Math.round(b)))]!
+  const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb)
+  const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb)
+  const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb)
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s]
 }
 
 const pack = (r: number, g: number, b: number) =>
@@ -125,7 +151,7 @@ export function octantGlyph(mask: number): number {
  * Renders `img` (any size; cropped to square by the caller or not) into `w`×`h` cells. Returns per
  * cell the glyph, fg and bg.
  */
-export function renderCells(img: RGBA, w: number, h: number, engine: CellEngine, dither = 0.6): CellImage {
+export function renderCells(img: RGBA, w: number, h: number, engine: CellEngine, dither = w < 6 ? 0 : 0.6): CellImage {
   const [gx, gy] = GRID[engine]
   const pw = w * gx
   const ph = h * gy
@@ -135,6 +161,8 @@ export function renderCells(img: RGBA, w: number, h: number, engine: CellEngine,
   const fg = new Int32Array(w * h)
   const bg = new Int32Array(w * h)
   const cell = new Float32Array(n * 3)
+  // The same pixels in OKLab: the k=2 split is perceptual (dithering stays off for thumbnails, < 6 cols).
+  const lab = new Float32Array(n * 3)
   const assign = new Uint8Array(n)
   for (let cy = 0; cy < h; cy++) {
     for (let cx = 0; cx < w; cx++) {
@@ -147,13 +175,19 @@ export function renderCells(img: RGBA, w: number, h: number, engine: CellEngine,
           cell[k + 2] = px[o + 2]!
         }
       }
-      // k=2: start from the two farthest pixels, then two Lloyd steps.
+      for (let p = 0; p < n; p++) {
+        const [L, A, B] = oklab(cell[p * 3]!, cell[p * 3 + 1]!, cell[p * 3 + 2]!)
+        lab[p * 3] = L
+        lab[p * 3 + 1] = A
+        lab[p * 3 + 2] = B
+      }
+      // k=2 in OKLab: start from the two farthest pixels, then two Lloyd steps.
       let a = 0
       let b = 0
       let far = -1
       for (let p = 0; p < n; p++) {
         for (let q = p + 1; q < n; q++) {
-          const d = (cell[p * 3]! - cell[q * 3]!) ** 2 + (cell[p * 3 + 1]! - cell[q * 3 + 1]!) ** 2 + (cell[p * 3 + 2]! - cell[q * 3 + 2]!) ** 2
+          const d = (lab[p * 3]! - lab[q * 3]!) ** 2 + (lab[p * 3 + 1]! - lab[q * 3 + 1]!) ** 2 + (lab[p * 3 + 2]! - lab[q * 3 + 2]!) ** 2
           if (d > far) {
             far = d
             a = p
@@ -161,28 +195,44 @@ export function renderCells(img: RGBA, w: number, h: number, engine: CellEngine,
           }
         }
       }
-      const c0 = [cell[a * 3]!, cell[a * 3 + 1]!, cell[a * 3 + 2]!]
-      const c1 = [cell[b * 3]!, cell[b * 3 + 1]!, cell[b * 3 + 2]!]
+      // Centroids in OKLab for the split; the two colors are the members' means in linear light.
+      const l0 = [lab[a * 3]!, lab[a * 3 + 1]!, lab[a * 3 + 2]!]
+      const l1 = [lab[b * 3]!, lab[b * 3 + 1]!, lab[b * 3 + 2]!]
       for (let it = 0; it < 2; it++) {
         const s0 = [0, 0, 0, 0]
         const s1 = [0, 0, 0, 0]
         for (let p = 0; p < n; p++) {
-          const r = cell[p * 3]!
-          const g = cell[p * 3 + 1]!
-          const bl = cell[p * 3 + 2]!
-          const d0 = (r - c0[0]!) ** 2 + (g - c0[1]!) ** 2 + (bl - c0[2]!) ** 2
-          const d1 = (r - c1[0]!) ** 2 + (g - c1[1]!) ** 2 + (bl - c1[2]!) ** 2
+          const d0 = (lab[p * 3]! - l0[0]!) ** 2 + (lab[p * 3 + 1]! - l0[1]!) ** 2 + (lab[p * 3 + 2]! - l0[2]!) ** 2
+          const d1 = (lab[p * 3]! - l1[0]!) ** 2 + (lab[p * 3 + 1]! - l1[1]!) ** 2 + (lab[p * 3 + 2]! - l1[2]!) ** 2
           const to1 = d1 < d0
           assign[p] = to1 ? 1 : 0
           const s = to1 ? s1 : s0
-          s[0]! += r
-          s[1]! += g
-          s[2]! += bl
+          s[0]! += lab[p * 3]!
+          s[1]! += lab[p * 3 + 1]!
+          s[2]! += lab[p * 3 + 2]!
           s[3]!++
         }
-        if (s0[3]) for (let c = 0; c < 3; c++) c0[c] = s0[c]! / s0[3]!
-        if (s1[3]) for (let c = 0; c < 3; c++) c1[c] = s1[c]! / s1[3]!
+        if (s0[3]) for (let c = 0; c < 3; c++) l0[c] = s0[c]! / s0[3]!
+        if (s1[3]) for (let c = 0; c < 3; c++) l1[c] = s1[c]! / s1[3]!
       }
+      const mean = (want: number) => {
+        let r = 0
+        let g = 0
+        let bl = 0
+        let k = 0
+        for (let p = 0; p < n; p++) {
+          if (assign[p] !== want) continue
+          r += toLinear[Math.max(0, Math.min(255, Math.round(cell[p * 3]!)))]!
+          g += toLinear[Math.max(0, Math.min(255, Math.round(cell[p * 3 + 1]!)))]!
+          bl += toLinear[Math.max(0, Math.min(255, Math.round(cell[p * 3 + 2]!)))]!
+          k++
+        }
+        return k ? [toSrgb(r / k), toSrgb(g / k), toSrgb(bl / k)] : null
+      }
+      const m0 = mean(0)
+      const m1 = mean(1)
+      const c0 = m0 ?? m1!
+      const c1 = m1 ?? m0!
       let mask = 0
       for (let p = 0; p < n; p++) if (assign[p]) mask |= 1 << p
       const idx = cy * w + cx

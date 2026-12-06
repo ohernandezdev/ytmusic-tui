@@ -12,24 +12,6 @@ export interface NavProps {
 }
 
 /**
- * §17 nav item, 2 rows: the 3×2 pixel icon, 2 cells, the label on the icon's lower row. Active:
- * a rounded `accent` outline from the row above to the row below (the slot's gaps), icon and label
- * `accent` bold. Rows used: 2 (lay items out 3 apart, starting one row down).
- */
-export function navItemBig(ctx: Ctx, x: number, y: number, w: number, p: NavProps): number {
-  const { cv, tk } = ctx
-  const bg = tk.panel
-  const s = hov(ctx, { x, y, w, h: 2 }, p.state)
-  if (s === "active") box(ctx, { x, y: y - 1, w, h: 4 }, tk.accent, bg)
-  const iconFg = s === "disabled" ? tk.disabled : s === "hover" || s === "active" ? tk.accent : tk.text
-  const fg = s === "disabled" ? tk.disabled : s === "active" ? tk.accent : tk.text
-  pixelIcon(ctx, x + 2, y, { name: p.big!, size: "lg", fg: iconFg, bg })
-  cv.put(x + 7, y + 1, ellipsize(p.label, w - 9), fg, bg, s === "active" ? BOLD : 0)
-  hit(ctx, { x, y, w, h: 2 }, s === "disabled" ? undefined : p.on)
-  return 2
-}
-
-/**
  * §6.5 nav item: icon (2 cells) + 2 spaces + label. Active: inside a rounded `accent` outline over
  * 3 rows, icon and label `accent`. Inactive: `text`; hover: icon `accent`. Returns rows used.
  */
@@ -37,16 +19,18 @@ export function navItem(ctx: Ctx, x: number, y: number, w: number, p: NavProps):
   const { cv, tk } = ctx
   const bg = tk.panel
   const s = hov(ctx, { x, y, w, h: 1 }, p.state)
+  // §17: a 2×1 icon (an image where the terminal shows them) in place of the glyph.
+  const glyph = (gx: number, gy: number, fg: number, bold: boolean) => (p.big ? pixelIcon(ctx, gx, gy, { name: p.big, size: "sm", fg, bg }) : cv.put(gx, gy, p.icon, fg, bg, bold ? BOLD : 0))
   if (s === "active") {
     box(ctx, { x, y, w, h: 3 }, tk.accent, bg)
-    cv.put(x + 2, y + 1, p.icon, tk.accent, bg, BOLD)
+    glyph(x + 2, y + 1, tk.accent, true)
     cv.put(x + 6, y + 1, ellipsize(p.label, w - 8), tk.accent, bg, BOLD)
     hit(ctx, { x, y, w, h: 3 }, p.on)
     return 3
   }
   const iconFg = s === "disabled" ? tk.disabled : s === "hover" ? tk.accent : tk.text
   const fg = s === "disabled" ? tk.disabled : tk.text
-  cv.put(x + 2, y, p.icon, iconFg, bg)
+  glyph(x + 2, y, iconFg, false)
   cv.put(x + 6, y, ellipsize(p.label, w - 8), fg, bg)
   hit(ctx, { x, y, w, h: 1 }, s === "disabled" ? undefined : p.on)
   return 1
@@ -57,12 +41,12 @@ export function railItem(ctx: Ctx, x: number, y: number, p: Omit<NavProps, "labe
   const { cv, tk } = ctx
   const bg = tk.panel
   if (p.big) {
-    // §17: a 7×4 box around a 3×2 pixel icon; every item boxed (accent-dim), the active one accent.
-    const s = hov(ctx, { x, y, w: 7, h: 4 }, p.state)
-    box(ctx, { x, y, w: 7, h: 4 }, s === "active" || s === "hover" ? tk.accent : s === "disabled" ? tk.disabled : tk.accentDim, bg)
+    // §17: a 6×3 box around a 2×1 icon; every item boxed (accent-dim), the active one accent.
+    const s = hov(ctx, { x, y, w: 6, h: 3 }, p.state)
+    box(ctx, { x, y, w: 6, h: 3 }, s === "active" || s === "hover" ? tk.accent : s === "disabled" ? tk.disabled : tk.accentDim, bg)
     const fg = s === "disabled" ? tk.disabled : s === "active" || s === "hover" ? tk.accent : tk.text
-    pixelIcon(ctx, x + 2, y + 1, { name: p.big, size: "lg", fg, bg })
-    hit(ctx, { x, y, w: 7, h: 4 }, s === "disabled" ? undefined : p.on)
+    pixelIcon(ctx, x + 2, y + 1, { name: p.big, size: "sm", fg, bg })
+    hit(ctx, { x, y, w: 6, h: 3 }, s === "disabled" ? undefined : p.on)
     return
   }
   const s = hov(ctx, { x, y, w: 5, h: 3 }, p.state)
@@ -82,37 +66,21 @@ export function bottomNav(ctx: Ctx, x: number, y: number, w: number, items: NavP
   const bg = tk.panel
   const n = items.length
   if (!n) return
-  if (!iconsOnly && !items.every((it) => it.big)) hline(ctx, x, y, w, 0x2500, tk.rule, bg)
+  if (!iconsOnly) hline(ctx, x, y, w, 0x2500, tk.rule, bg)
   const slot = Math.floor(w / n)
-  if (items.every((it) => it.big)) {
-    // §17: the 3×2 pixel icon above the label (Tablet), or alone on its lower rows (Mobile).
-    items.forEach((item, i) => {
-      const s = hov(ctx, { x: x + i * slot, y, w: slot, h: 3 }, item.state)
-      const sx = x + i * slot
-      const fg = s === "disabled" ? tk.disabled : s === "active" || s === "hover" ? tk.accent : tk.text
-      const ix = sx + Math.floor((slot - 3) / 2)
-      if (iconsOnly) {
-        const fill = s === "active" ? tk.raise : bg
-        cv.fill(ix - 1, y + 1, 5, 2, 0x20, fg, fill)
-        pixelIcon(ctx, ix, y + 1, { name: item.big!, size: "lg", fg, bg: fill })
-      } else {
-        pixelIcon(ctx, ix, y, { name: item.big!, size: "lg", fg, bg })
-        const label = ellipsize(item.label, slot - 1)
-        cv.put(sx + Math.max(0, Math.floor((slot - width(label)) / 2)), y + 2, label, fg, bg, s === "active" ? BOLD : 0)
-      }
-      hit(ctx, { x: sx, y, w: slot, h: 3 }, s === "disabled" ? undefined : item.on)
-    })
-    return
-  }
   items.forEach((item, i) => {
     const s = item.state ?? "normal"
     const sx = x + i * slot
-    const text = iconsOnly ? item.icon : ellipsize(`${item.icon} ${item.label}`, slot - 1)
-    const tw = width(text)
+    // §17: a 2×1 icon (an image where shown) before the label, or alone (Mobile).
+    const iconW = item.big ? 2 : width(item.icon)
+    const label = iconsOnly ? "" : ellipsize(item.label, slot - iconW - 2)
+    const tw = iconW + (label ? 1 + width(label) : 0)
     const cx = sx + Math.max(0, Math.floor((slot - tw) / 2))
     const fg = s === "disabled" ? tk.disabled : s === "active" || s === "hover" ? tk.accent : tk.text
     if (iconsOnly && s === "active") box(ctx, { x: cx - 2, y, w: tw + 4, h: 3 }, tk.accent, bg)
-    cv.put(cx, y + 1, text, fg, bg, s === "active" ? BOLD : 0)
+    if (item.big) pixelIcon(ctx, cx, y + 1, { name: item.big, size: "sm", fg, bg })
+    else cv.put(cx, y + 1, item.icon, fg, bg, s === "active" ? BOLD : 0)
+    if (label) cv.put(cx + iconW + 1, y + 1, label, fg, bg, s === "active" ? BOLD : 0)
     if (!iconsOnly && s === "active") hline(ctx, cx, y + 2, tw, 0x2594, tk.accent, bg)
     hit(ctx, { x: sx, y, w: slot, h: 3 }, s === "disabled" ? undefined : item.on)
   })

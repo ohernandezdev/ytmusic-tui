@@ -35,9 +35,9 @@ export interface StatusProps {
   settings?: OnHit
 }
 
-/** §17 the logo: the play triangle in a rounded accent square, 3×2 cells. */
+/** §17 the logo: the play triangle in a rounded accent square, 2×1 cells (an image where shown). */
 export function logoBig(ctx: Ctx, x: number, y: number, bg?: number): number {
-  return pixelIcon(ctx, x, y, { name: "logo", size: "lg", fg: ctx.tk.accent, bg: bg ?? ctx.tk.bg })
+  return pixelIcon(ctx, x, y, { name: "logo", size: "sm", fg: ctx.tk.accent, bg: bg ?? ctx.tk.bg })
 }
 
 /** The logo `▐▶▌` in accent: a filled rounded box with ▶. */

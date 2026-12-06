@@ -26,7 +26,6 @@ import {
   listItem,
   miniSpectrum,
   navItem,
-  navItemBig,
   noSignal,
   pill,
   pillWidth,
@@ -101,42 +100,36 @@ export function status(v: VM, y = 0): void {
 export const NAV_SETTINGS = NAV.length + SIDEBAR_MOODS.length
 
 /**
- * §8.1 sidebar (§17/§18): nav items and moods with 3×2 pixel icons, 3 rows apart (the active
- * one's outline takes the gaps); the DJ row; `⚙ Ajustes` pinned above the mini spectrum,
- * connection and tier. Moods that don't fit in 3-row slots fall back to 1-row glyph items.
+ * §8.1 sidebar (§17/§18 at the ref's size): nav items and moods with 2×1 icons, 2 rows apart (the
+ * active one's 3-row outline takes the blank rows around it); the DJ row; `⚙ Ajustes` pinned above
+ * the mini spectrum, connection and tier.
  */
 export function sidebar(v: VM, r: Rect): void {
   const inner = frame(v.ctx, r, { state: v.focused("nav") ? "hover" : "normal" })
   const x = inner.x - 1
   const w = inner.w + 2
   const by = r.y + r.h - 4
-  const sy = by - 3
+  const sy = by - 2
   const hover = (i: number) => v.focused("nav") && v.s.navCursor === i
   let y = inner.y + 1
   NAV.forEach((n, i) => {
     const active = v.s.view === n.view || (n.view === "home" && v.s.view === "page" && v.s.back === "home")
-    navItemBig(v.ctx, x, y, w, { icon: icon(v.ctx, n.icon), big: n.icon, label: t(n.label), state: active ? "active" : hover(i) ? "hover" : "normal", on: v.on.view(n.view) })
-    y += 3
+    navItem(v.ctx, x, active ? y - 1 : y, w, { icon: icon(v.ctx, n.icon), big: n.icon, label: t(n.label), state: active ? "active" : hover(i) ? "hover" : "normal", on: v.on.view(n.view) })
+    y += 2
   })
-  separator(v.ctx, inner.x, y - 1, inner.w)
-  y += 1
+  separator(v.ctx, inner.x, y, inner.w)
+  y += 2
   // "+ Nueva playlist" stays hidden until creating playlists works (BACKLOG).
-  const big = y + SIDEBAR_MOODS.length * 3 <= sy - 1
   SIDEBAR_MOODS.forEach((m, i) => {
+    if (y > sy - 3) return
     const active = v.s.remote.mood === m || v.s.moodPending === m
-    const st: CState = active ? "active" : hover(NAV.length + i) ? "hover" : "normal"
     const name = `mood.${m}` as Parameters<typeof icon>[1]
-    if (big) {
-      navItemBig(v.ctx, x, y, w, { icon: icon(v.ctx, name), big: name, label: moodLabelOf(v, m), state: st, on: v.on.mood(m) })
-      y += 3
-    } else if (y <= sy - 2) {
-      navItem(v.ctx, x, y, w, { icon: icon(v.ctx, name), label: moodLabelOf(v, m), state: st === "active" ? "hover" : st, on: v.on.mood(m) })
-      y += 1
-    }
+    navItem(v.ctx, x, active ? y - 1 : y, w, { icon: icon(v.ctx, name), big: name, label: moodLabelOf(v, m), state: active ? "active" : hover(NAV.length + i) ? "hover" : "normal", on: v.on.mood(m) })
+    y += 2
   })
-  if (v.s.agentActed && y <= sy - 2) djLine(v, inner.x, y - (big ? 1 : 0), inner.w)
+  if (v.s.agentActed && y <= sy - 2) djLine(v, inner.x, y, inner.w)
   const sActive = v.s.overlay?.kind === "settings"
-  navItemBig(v.ctx, x, sy, w, { icon: icon(v.ctx, "settings"), big: "settings", label: t("settings.title"), state: sActive ? "active" : hover(NAV_SETTINGS) ? "hover" : "normal", on: v.on.act("settings") })
+  navItem(v.ctx, x, sActive ? sy - 1 : sy, w, { icon: icon(v.ctx, "settings"), big: "settings", label: t("settings.title"), state: sActive ? "active" : hover(NAV_SETTINGS) ? "hover" : "normal", on: v.on.act("settings") })
   // Bottom: mini spectrum, connection, tier.
   miniSpectrum(v.ctx, inner.x, by, inner.w, { bands: v.vis.mini })
   connectionDot(v.ctx, inner.x, by + 1, { status: v.s.daemonDown ? "down" : v.s.offline ? "offline" : "connected", label: t("status.connected") })
@@ -164,18 +157,18 @@ export function djLine(v: VM, x: number, y: number, w: number): void {
   djRow(v.ctx, x, y, w, { mode: "queued", text: `◆ ${t("dj.idle", { n: v.s.taste.length })}`, on: v.on.act("dj") })
 }
 
-/** §6.5 / §17 rail (Laptop): a 7×4 box per nav item around its 3×2 pixel icon; Settings last (§18). */
+/** §6.5 / §17 rail (Laptop): a 6×3 box per nav item around its 2×1 icon; Settings last (§18). */
 export function rail(v: VM, r: Rect): void {
   frame(v.ctx, r, { state: v.focused("nav") ? "hover" : "normal" })
   let y = r.y + 1
   NAV.forEach((n, i) => {
-    if (y + 4 > r.y + r.h - 5) return
+    if (y + 3 > r.y + r.h - 4) return
     const active = v.s.view === n.view
-    railItem(v.ctx, r.x, y, { icon: icon(v.ctx, n.icon), big: n.icon, state: active ? "active" : v.focused("nav") && v.s.navCursor === i ? "hover" : "normal", on: v.on.view(n.view) })
-    y += 4
+    railItem(v.ctx, r.x + 1, y, { icon: icon(v.ctx, n.icon), big: n.icon, state: active ? "active" : v.focused("nav") && v.s.navCursor === i ? "hover" : "normal", on: v.on.view(n.view) })
+    y += 3
   })
-  const sy = r.y + r.h - 5
-  if (sy >= y) railItem(v.ctx, r.x, sy, { icon: icon(v.ctx, "settings"), big: "settings", state: v.s.overlay?.kind === "settings" ? "active" : v.focused("nav") && v.s.navCursor === NAV_SETTINGS ? "hover" : "normal", on: v.on.act("settings") })
+  const sy = r.y + r.h - 4
+  if (sy >= y) railItem(v.ctx, r.x + 1, sy, { icon: icon(v.ctx, "settings"), big: "settings", state: v.s.overlay?.kind === "settings" ? "active" : v.focused("nav") && v.s.navCursor === NAV_SETTINGS ? "hover" : "normal", on: v.on.act("settings") })
 }
 
 /** The lines of the title block (title, artist, album, agent pick), for a width. */
@@ -293,8 +286,8 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
     // M14: + adds to a playlist (not there yet: disabled), never the playing song again.
     if (bigButtons) {
       iconButton(v.ctx, tx, by, { icon: "", big: r.liked ? "heartFull" : "heart", state: r.liked ? "active" : "normal", on: v.on.act("like", tr ? { videoId: tr.id, track: tr } : {}) })
-      iconButton(v.ctx, tx + 9, by, { icon: "", big: "add", state: "disabled" })
-      iconButton(v.ctx, tx + 18, by, { icon: "", big: "more", on: v.on.rowMenu("player", 0) })
+      iconButton(v.ctx, tx + 10, by, { icon: "", big: "add", state: "disabled" })
+      iconButton(v.ctx, tx + 20, by, { icon: "", big: "more", on: v.on.rowMenu("player", 0) })
     } else if (boxed) {
       iconButton(v.ctx, tx, by, { icon: r.liked ? icon(v.ctx, "heartFull") : icon(v.ctx, "heart"), state: r.liked ? "active" : "normal", on: v.on.act("like", tr ? { videoId: tr.id, track: tr } : {}) })
       iconButton(v.ctx, tx + 6, by, { icon: icon(v.ctx, "add"), state: "disabled" })
@@ -340,18 +333,18 @@ export function transport(v: VM, x: number, y: number, w: number, mode: "lg" | "
   const primary = { icon: playing ? icon(v.ctx, "pause") : icon(v.ctx, "play"), state: (usable ? (playing ? "active" : "normal") : "disabled") as CState, loading: !v.fault && !!r.track && r.loading, on: v.on.act("toggle") }
   let cx: number
   if (big) {
-    const total = 3 + 2 + 3 + 3 + 9 + 3 + 3 + 2 + 3
+    const total = 4 + 2 + 4 + 3 + 10 + 3 + 4 + 2 + 4
     cx = x + Math.max(0, Math.floor((w - total) / 2))
     const iy = y + 1
     cx += toggleIcon(v.ctx, cx, iy, { icon: "", big: "shuffle", state: r.shuffle ? "active" : "normal", on: v.on.act("shuffle") }) + 2
     cx += bareIcon(v.ctx, cx, iy, { icon: "", big: "prev", state: r.track ? "normal" : "disabled", on: v.on.act("prev") }) + 3
     primaryButton(v.ctx, cx, y, { ...primary, big: playing ? "pause" : "play" })
-    cx += 9 + 3
+    cx += 10 + 3
     cx += bareIcon(v.ctx, cx, iy, { icon: "", big: "next", state: r.track ? "normal" : "disabled", on: v.on.act("next") }) + 2
     cx += toggleIcon(v.ctx, cx, iy, { icon: "", big: "repeat", state: r.repeat ? "active" : "normal", on: v.on.act("repeat") })
   } else if (mode === "md") {
     // Tablet under 26 rows: the 7×3 primary between 3×2 pixel secondaries.
-    const total = 3 + 2 + 3 + 2 + 7 + 2 + 3 + 2 + 3
+    const total = 4 + 2 + 4 + 2 + 7 + 2 + 4 + 2 + 4
     cx = x + Math.max(0, Math.floor((w - total) / 2))
     cx += toggleIcon(v.ctx, cx, y, { icon: "", big: "shuffle", state: r.shuffle ? "active" : "normal", on: v.on.act("shuffle") }) + 2
     cx += bareIcon(v.ctx, cx, y, { icon: "", big: "prev", state: r.track ? "normal" : "disabled", on: v.on.act("prev") }) + 2
@@ -492,6 +485,7 @@ export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: b
         reason: tr.reason ? localReason(tr.reason) : undefined,
         flash: v.flash(tr.id),
         thumb: opts.tall && tr.thumb ? v.cover(tr.thumb, 4, 2) : null,
+        sharp: opts.tall && tr.thumb ? v.sharp(tr.thumb, 4, 2) : null,
         tall: opts.tall,
         glyphs: glyphs(v),
         on: v.on.row(id, i),
@@ -510,6 +504,7 @@ export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: b
         kindIcon: icon(v.ctx, row.kind === "album" ? "album" : row.kind === "playlist" ? "playlists" : "explore"),
         selected: sel,
         thumb: opts.tall && row.thumb ? v.cover(row.thumb, 4, 2) : null,
+        sharp: opts.tall && row.thumb ? v.sharp(row.thumb, 4, 2) : null,
         tall: opts.tall,
         glyphs: glyphs(v),
         on: v.on.row(id, i),

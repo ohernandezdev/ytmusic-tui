@@ -45,14 +45,14 @@ function boxedPixel(ctx: Ctx, x: number, y: number, w: number, h: number, p: But
   box(ctx, { x, y, w, h }, s.line, bg)
   ctx.cv.fill(x + 1, y + 1, w - 2, h - 2, 0x20, s.fg, s.fill)
   const size = primary ? "xl" : "lg"
-  const [iw, ih] = size === "xl" ? [5, 3] : [3, 2]
+  const [iw, ih] = size === "xl" ? [6, 3] : [4, 2]
   if (!p.blank) pixelIcon(ctx, x + Math.floor((w - iw) / 2), y + Math.floor((h - ih) / 2), { name: p.big!, size, fg: s.fg, bg: s.fill })
   hit(ctx, { x, y, w, h }, state === "disabled" ? undefined : p.on)
 }
 
-/** §6.1: 5×3, `╭───╮ │ ▶ │ ╰───╯`; with `big`, §17's 7×4 around a 3×2 pixel icon. */
+/** §6.1: 5×3, `╭───╮ │ ▶ │ ╰───╯`; with `big`, 8×4 around a 4×2 icon (§17 at the ref's size). */
 export function iconButton(ctx: Ctx, x: number, y: number, p: ButtonProps): void {
-  if (p.big) boxedPixel(ctx, x, y, 7, 4, p, false)
+  if (p.big) boxedPixel(ctx, x, y, 8, 4, p, false)
   else boxed(ctx, x, y, 5, p, false)
 }
 
@@ -61,10 +61,10 @@ export interface PrimaryProps extends ButtonProps {
   loading?: boolean
 }
 
-/** §6.1 primary (play/pause): 7×3, its Normal outline in `accent`; with `big`, §17's 9×5 around a 5×3 pixel icon. */
+/** §6.1 primary (play/pause): 7×3, its Normal outline in `accent`; with `big`, 10×5 around a 6×3 icon. */
 export function primaryButton(ctx: Ctx, x: number, y: number, p: PrimaryProps): void {
   const blinkOff = p.loading && Math.floor(ctx.now / 125) % 2 === 1
-  if (p.big) boxedPixel(ctx, x, y, 9, 5, { ...p, blank: blinkOff }, true)
+  if (p.big) boxedPixel(ctx, x, y, 10, 5, { ...p, blank: blinkOff }, true)
   else boxed(ctx, x, y, 7, blinkOff ? { ...p, icon: " " } : p, true)
 }
 
@@ -77,17 +77,17 @@ export interface BareProps {
   bg?: number
 }
 
-/** A bare 3×2 pixel icon in `fg`; its width. */
+/** A bare 4×2 icon in `fg`; its width. */
 function barePixel(ctx: Ctx, x: number, y: number, p: BareProps, state: State, fg: number): number {
   pixelIcon(ctx, x, y, { name: p.big!, size: "lg", fg, bg: p.bg ?? ctx.tk.panel })
-  hit(ctx, { x, y, w: 3, h: 2 }, state === "disabled" ? undefined : p.on)
-  return 3
+  hit(ctx, { x, y, w: 4, h: 2 }, state === "disabled" ? undefined : p.on)
+  return 4
 }
 
 /** §6.2 bare icon (⏮ ⏭): the glyph, Normal `text`, Hover `accent`; 1 cell of padding each side. */
 export function bareIcon(ctx: Ctx, x: number, y: number, p: BareProps): number {
   const tk = ctx.tk
-  const state = hov(ctx, p.big ? { x, y, w: 3, h: 2 } : { x, y, w: width(p.icon) + 2, h: 1 }, p.state)
+  const state = hov(ctx, p.big ? { x, y, w: 4, h: 2 } : { x, y, w: width(p.icon) + 2, h: 1 }, p.state)
   const fg = state === "disabled" ? tk.disabled : state === "normal" ? tk.text : tk.accent
   if (p.big) return barePixel(ctx, x, y, p, state, fg)
   const bg = p.bg ?? tk.panel
@@ -102,7 +102,7 @@ export function bareIcon(ctx: Ctx, x: number, y: number, p: BareProps): number {
 /** §6.2 toggle (shuffle, repeat): on (`active`) = accent, off = text-2, hover = accent. */
 export function toggleIcon(ctx: Ctx, x: number, y: number, p: BareProps): number {
   const tk = ctx.tk
-  const state = hov(ctx, p.big ? { x, y, w: 3, h: 2 } : { x, y, w: width(p.icon) + 2, h: 1 }, p.state)
+  const state = hov(ctx, p.big ? { x, y, w: 4, h: 2 } : { x, y, w: width(p.icon) + 2, h: 1 }, p.state)
   const fg = state === "disabled" ? tk.disabled : state === "normal" ? tk.text2 : tk.accent
   if (p.big) return barePixel(ctx, x, y, p, state, fg)
   const bg = p.bg ?? tk.panel
@@ -121,7 +121,7 @@ export interface HeartProps {
   bg?: number
   /** The two glyphs (♡ ♥ or the Nerd Font ones). */
   glyphs: [string, string]
-  /** §18: a 2×2-cell pixel heart (tall list rows). */
+  /** §18: a 2×1 icon heart (tall list rows). */
   big?: boolean
 }
 
@@ -132,8 +132,8 @@ export function heart(ctx: Ctx, x: number, y: number, p: HeartProps): number {
   const liked = p.liked || state === "active"
   const fg = state === "disabled" ? tk.disabled : liked || state === "hover" ? tk.accent : tk.accentDim
   if (p.big) {
-    pixelIcon(ctx, x, y, { name: liked ? "heartFull" : "heart", size: "row", fg, bg: p.bg ?? tk.panel })
-    hit(ctx, { x, y, w: 2, h: 2 }, state === "disabled" ? undefined : p.on)
+    pixelIcon(ctx, x, y, { name: liked ? "heartFull" : "heart", size: "sm", fg, bg: p.bg ?? tk.panel })
+    hit(ctx, { x, y, w: 2, h: 1 }, state === "disabled" ? undefined : p.on)
     return 2
   }
   ctx.cv.put(x, y, liked ? p.glyphs[1] : p.glyphs[0], fg, p.bg ?? tk.panel, state === "hover" ? BOLD : 0)

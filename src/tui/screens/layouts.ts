@@ -24,6 +24,7 @@ import {
   label,
   menu,
   menuSize,
+  overlayArea,
   separator,
   settingsPanel,
   slider,
@@ -153,8 +154,8 @@ function laptop(v: VM): void {
   const top = 2
   let x = 0
   if (v.panel("sidebar")) {
-    rail(v, { x: 0, y: top, w: 7, h: bottom - top })
-    x = 8
+    rail(v, { x: 0, y: top, w: 8, h: bottom - top })
+    x = 9
   }
   const queueOn = v.panel("queue")
   const rightW = queueOn ? Math.max(40, W - x - 61) : 0
@@ -401,6 +402,7 @@ function vizOverlay(v: VM): void {
   const w = Math.min(v.W - 4, 80)
   const h = Math.min(v.H - 4, 18)
   if (w < 20 || h < 6) return
+  overlayArea(v.ctx, { x: Math.floor((v.W - w) / 2), y: Math.floor((v.H - h) / 2), w, h })
   vizPanel(v, { x: Math.floor((v.W - w) / 2), y: Math.floor((v.H - h) / 2), w, h })
 }
 
@@ -452,6 +454,7 @@ function helpOverlay(v: VM): void {
   const w = small ? v.W : 76
   const h = small ? v.H : Math.min(v.H, 22)
   const r = { x: Math.floor((v.W - w) / 2), y: Math.floor((v.H - h) / 2), w, h }
+  overlayArea(v.ctx, r)
   const inner = frame(v.ctx, r, { title: t("help.title"), icon: "?", state: "hover" })
   region(v.ctx, r, { wheel: v.on.helpWheel })
   const groups = helpGroups()

@@ -174,7 +174,7 @@ export class Art {
   private async decode(url: string, width: number, height: number): Promise<Uint8Array> {
     const dir = cacheDir()
     const raw = height === 0
-    const file = join(dir, `${sha1(url)}-${width}x${raw ? "raw" : height}.rgba`)
+    const file = join(dir, `${sha1(url)}-${width}x${raw ? "raw" : height}.v2.rgba`)
     try {
       const cached = readFileSync(file)
       if (raw ? cached.length > 0 && cached.length % (width * 4) === 0 : cached.length === width * height * 4) return new Uint8Array(cached.buffer, cached.byteOffset, cached.length)
@@ -189,7 +189,8 @@ export class Art {
           "-loglevel", "error",
           "-i", source,
           // Video thumbnails are 16:9: the square in their middle, then the size.
-          "-vf", raw ? `scale=${width}:-2:flags=lanczos` : `crop='min(iw,ih)':'min(iw,ih)',scale=${width}:${height}:flags=lanczos`,
+          // Lanczos down to the size, and for small targets a light unsharp mask (≈ radius 0.6, 0.5).
+          "-vf", (raw ? `scale=${width}:-2:flags=lanczos` : `crop='min(iw,ih)':'min(iw,ih)',scale=${width}:${height}:flags=lanczos`) + (width <= 160 ? ",unsharp=3:3:0.5:3:3:0" : ""),
           "-frames:v", "1",
           "-f", "rawvideo", "-pix_fmt", "rgba", "-",
         ],

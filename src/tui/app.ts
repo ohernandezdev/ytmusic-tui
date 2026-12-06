@@ -21,6 +21,7 @@ import { type Ctx, type IconName, type IconSet, ScopeMotion, TerrainMotion, toas
 import { CellCache, type CellEngine, type CellImage, renderCells, squareCrop } from "../ui/image.ts"
 import { colorOf, IMAGE_SETTINGS, loadUi, saveUi, type UiSettings, VIZ_NAMES } from "../ui/settings.ts"
 import { imageEngine } from "../ui/engine.ts"
+import { IconImages } from "../ui/icons/raster.ts"
 import { ratios, ACCENT_PRESETS, BG_PRESETS } from "../ui/tokens.ts"
 import type { SettingsItem } from "../ui/components/overlay.ts"
 import { albumAccent, derive, NEON, ThemeFade, type Tokens } from "../ui/tokens.ts"
@@ -64,6 +65,8 @@ export interface Ytm {
   exitMessage: () => string
   /** The terminal window gained or lost the focus (focus reporting, ?1004h): C11's throttle. */
   focusChanged: (focused: boolean) => void
+  /** The terminal's cell size in pixels (its answer to CSI 16t). */
+  cellPixels: (w: number, h: number) => void
 }
 
 export interface YtmOptions {
@@ -135,6 +138,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     redraw()
   }, createImage)
   const cells = new CellCache()
+  const iconImages = new IconImages(redraw, createImage)
   const keymap = new KeyMap()
   const terrainMotion = new TerrainMotion()
   const scopeMotion = new ScopeMotion()
@@ -1962,9 +1966,14 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   }
   // sixel and iTerm2 aren't drawable through tui: they fall back to sextants (DESIGN-ISSUES #12).
   const engine = (): CellEngine | null => (ui.images === "off" ? null : ui.images === "half" ? "half" : ui.images === "octant" ? "octant" : "sextant")
+  /**
+   * A kitty image for `w`×`h` cells, decoded at 2× the cell's pixel size (CSI 16t; 10×20 until the
+   * terminal answers) so it stays sharp on HiDPI; thumbnails, mini covers and the big cover alike.
+   */
   function sharpImage(url: string, w: number, h: number): Image | null {
     if (!url || !kitty()) return null
-    return art.image(url, w * 8, h * 16)
+    const side = Math.min(1024, Math.round(Math.max(w * cellPx.w, h * cellPx.h) * 2))
+    return art.image(url, side, side)
   }
   function coverCells(url: string, w: number, h: number, force?: CellEngine | null): CellImage | null {
     const eng = force === undefined ? engine() : force
@@ -1997,6 +2006,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
 
   let lastFit = new Map<string, number>()
   let visibleViz = false
+  /** The terminal's cell size in pixels (CSI 16t), for images. */
+  const cellPx = { w: 10, h: 20 }
   let terrainWasOn = false
   let lastView = performance.now()
 
@@ -2015,7 +2026,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const panel = (p: Panel) => panelOn(layout, p, panels)
     const tk = fade.at(now)
     // §17: pixel icons in sextants, or half blocks when that's the images setting.
-    const ctx: Ctx = { cv: canvas, tk, icons: ui.icons as IconSet, now, pointer, pixels: ui.images === "half" ? "half" : "sextant" }
+    // §17: icons as images where the terminal shows them (kitty graphics), glyphs elsewhere.
+    const ctx: Ctx = { cv: canvas, tk, icons: ui.icons as IconSet, now, pointer, iconImage: kitty() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined }
     const r = s.remote
     const playing = !!r.track && !r.paused && !r.loading
     // C9: on pause the levels release over 400 ms, then stop.
@@ -2188,6 +2200,12 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     debug: { layout: () => layout, hits: () => canvas.hits, tokens: () => fade.at(performance.now()), canvas },
     exitMessage,
     focusChanged,
+    cellPixels: (w: number, h: number) => {
+      if (w > 0 && h > 0) {
+        cellPx.w = w
+        cellPx.h = h
+      }
+    },
   }
 }
 
@@ -2199,7 +2217,7 @@ const FOCUS_IN = "\x1b[I"
 const FOCUS_OUT = "\x1b[O"
 
 /** stdin for tui, minus the focus reports, which go to `onFocus` (C11: blurred ≤ 20 fps). */
-export function focusInput(stdin: NodeJS.ReadStream, onFocus: (focused: boolean) => void): NodeJS.ReadStream {
+export function focusInput(stdin: NodeJS.ReadStream, onFocus: (focused: boolean) => void, onCellSize?: (w: number, h: number) => void): NodeJS.ReadStream {
   const wrapped = new Map<(chunk: Uint8Array) => void, (chunk: Buffer) => void>()
   const proxy = {
     isTTY: stdin.isTTY,
@@ -2211,6 +2229,14 @@ export function focusInput(stdin: NodeJS.ReadStream, onFocus: (focused: boolean)
       if (event !== "data") return stdin.on(event, listener as never)
       const wrapper = (chunk: Buffer) => {
         let text = chunk.toString("latin1")
+        // The answer to CSI 16t: ESC [ 6 ; height ; width t (the cell's size in pixels).
+        const size = /\x1b\[6;(\d+);(\d+)t/.exec(text)
+        if (size) {
+          onCellSize?.(Number(size[2]), Number(size[1]))
+          text = text.replace(size[0], "")
+          if (!text) return
+          chunk = Buffer.from(text, "latin1")
+        }
         if (!text.includes(FOCUS_IN) && !text.includes(FOCUS_OUT)) return listener(chunk)
         // The last report in the chunk wins.
         const inAt = text.lastIndexOf(FOCUS_IN)
@@ -2279,9 +2305,10 @@ export async function start(): Promise<number> {
   if (!hasCookies() && !DEMO) process.stdout.write(t("exit.signedOut") + "\n")
   let app: ReturnType<typeof runApp> | null = null
   const ytm = createYtm({ onQuit: () => app?.exit(0) })
-  app = runApp({ ...ytm.options, output: throttledOutput(process.stdout) as never, input: focusInput(process.stdin, (f) => ytm.focusChanged(f)) as never })
+  app = runApp({ ...ytm.options, output: throttledOutput(process.stdout) as never, input: focusInput(process.stdin, (f) => ytm.focusChanged(f), (w, h) => ytm.cellPixels(w, h)) as never })
   // Focus reporting on (C11: a window in the background draws at ≤ 20 fps).
-  if (process.stdout.isTTY) process.stdout.write("\x1b[?1004h")
+  // …and ask for the cell's size in pixels (images are decoded to fit it).
+  if (process.stdout.isTTY) process.stdout.write("\x1b[?1004h\x1b[16t")
   const end = () => {
     ytm.dispose()
     app?.exit(0)

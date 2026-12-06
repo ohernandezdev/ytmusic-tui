@@ -52,7 +52,8 @@
     "bench": "node scripts/bench.ts",
     "build:native": "scriptc build src/tui-native.ts -o ytm",
     "prepack": "npm run build",
-    "audit:public": "node scripts/audit-public.ts"
+    "audit:public": "node scripts/audit-public.ts",
+    "shots:ghostty": "node scripts/shots-ghostty.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

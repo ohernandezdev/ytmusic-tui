@@ -3,10 +3,11 @@
  * Columns: `#` 4 right-aligned · thumbnail 4×2 · gap 2 · Title (flex) · Artist (28 %) · heart 2 ·
  * Duration 6 right · indicator 3. 3 rows (2 content + a `rule` row), or 1 without thumbnails.
  */
+import type { Image } from "tui"
 import type { CellImage } from "../image.ts"
 import { BOLD, box, type Ctx, ellipsize, hit, hline, hov, type OnHit, padTo, type State, width } from "./core.ts"
 import { cover } from "./cover.ts"
-import { barsIcon, pixelIcon } from "./pixel.ts"
+import { pixelIcon } from "./pixel.ts"
 
 export interface TrackRowProps {
   index: number
@@ -31,6 +32,8 @@ export interface TrackRowProps {
   /** 0–1 left of the 600 ms queue flash (1 = just queued). */
   flash?: number
   thumb?: CellImage | null
+  /** The thumbnail as a kitty image (the same engine as the main cover): sharp, scrolls with the row. */
+  sharp?: Image | null
   /** With thumbnails: 3 rows; else 1. */
   tall: boolean
   glyphs: { play: string; heart: [string, string]; agent: string }
@@ -58,8 +61,8 @@ export interface Columns {
 export function columns(w: number, tall: boolean): Columns {
   const num = 4
   const thumb = tall ? 6 : 1
-  // §18: tall rows carry a pixel heart (3×2, the size that reads as a heart), a cell before it.
-  const heart = tall ? 4 : 2
+  // §18: tall rows carry a 2×1 icon heart, a cell before it (the artist never touches it).
+  const heart = tall ? 3 : 2
   const dur = 6
   const ind = 3
   const artist = w >= 48 ? Math.floor(w * 0.28) : 0
@@ -110,7 +113,7 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
 
   let cx = x + c.num
   if (p.tall) {
-    cover(ctx, { x: cx + 1, y, w: 4, h: 2 }, { image: p.thumb ?? null, state: disabled ? "disabled" : "normal" })
+    cover(ctx, { x: cx + 1, y, w: 4, h: 2 }, { image: p.thumb ?? null, sharp: p.sharp ?? null, state: disabled ? "disabled" : "normal" })
     cx += c.thumb
   } else cx += c.thumb
   const titleBold = p.playing || p.selected === "focused" || state === "active"
@@ -127,13 +130,12 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
   }
   const liked = !!p.liked
   const heartFg = disabled ? tk.disabled : liked ? tk.accent : tk.accentDim
-  if (!p.noHeart && p.tall) pixelIcon(ctx, cx + 1, y, { name: liked ? "heartFull" : "heart", size: "lg", fg: heartFg, bg: fill })
+  if (!p.noHeart && p.tall) pixelIcon(ctx, cx + 1, y, { name: liked ? "heartFull" : "heart", size: "sm", fg: heartFg, bg: fill })
   else if (!p.noHeart) cv.put(cx, y, liked ? p.glyphs.heart[1] : p.glyphs.heart[0], heartFg, fill)
   cx += c.heart
   cv.put(cx, y, padTo(p.duration, c.dur - 1, "right"), disabled ? tk.disabled : tk.text2, fill)
   cx += c.dur
-  if (p.playing && p.tall) barsIcon(ctx, cx, y, { heights: indicatorLevels(ctx.now, !!p.paused), fg: p.paused ? tk.text2 : tk.accent, bg: fill })
-  else if (p.playing) cv.put(cx, y, indicatorFrame(ctx.now, !!p.paused), p.paused ? tk.text2 : tk.accent, fill)
+  if (p.playing) cv.put(cx, y, indicatorFrame(ctx.now, !!p.paused), p.paused ? tk.text2 : tk.accent, fill)
   else if (p.agent) cv.put(cx + 1, y, p.glyphs.agent, tk.warn, fill)
 
   if (p.playing && p.tall) {

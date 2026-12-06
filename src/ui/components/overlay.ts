@@ -74,6 +74,7 @@ export function menuSize(items: MenuItem[], title?: string): { w: number; h: num
  */
 export function menu(ctx: Ctx, r: Rect, items: MenuItem[], p: { selected: number; title?: string; state?: State }): void {
   const { cv, tk } = ctx
+  cv.coverImages(r)
   cv.fill(r.x, r.y, r.w, r.h, 0x20, tk.text, tk.panel)
   box(ctx, r, p.state === "disabled" ? tk.disabled : tk.accent, tk.panel)
   if (p.title) cv.put(r.x + 2, r.y, ` ${ellipsize(p.title, r.w - 6)} `, tk.accent, tk.panel, BOLD)
@@ -156,6 +157,11 @@ export function emptyState(ctx: Ctx, r: Rect, p: { text: string; hint?: string; 
   if (p.hint && r.h > 1) cv.put(r.x, y + 1, padTo(p.hint, r.w, "center"), tk.text3, tk.panel)
 }
 
+/** An overlay's area: images drawn under it go (terminals would show them on top). */
+export function overlayArea(ctx: Ctx, r: Rect): void {
+  ctx.cv.coverImages(r)
+}
+
 /** One row of the Settings panel (§18). */
 export interface SettingsItem {
   label: string
@@ -191,6 +197,7 @@ export const settingsItemRows = (it: SettingsItem) => (it.preview !== undefined 
  */
 export function settingsPanel(ctx: Ctx, r: Rect, p: SettingsPanelProps): void {
   const { cv, tk } = ctx
+  cv.coverImages(r)
   cv.fill(r.x, r.y, r.w, r.h, 0x20, tk.text, tk.panel)
   box(ctx, r, tk.accent, tk.panel)
   cv.put(r.x + 2, r.y, ` ${ellipsize(p.title, r.w - 6)} `, tk.accent, tk.panel, BOLD)

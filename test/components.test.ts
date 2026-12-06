@@ -225,10 +225,7 @@ const CHECKS: Record<string, Check> = {
       const play = p.find("▶")!
       color(p.at(play.x, 1).fg, tk.accent, "▶ accent")
       assert.equal(p.at(t.x, 1).bold, true, "title bold")
-      // §18: a tall row's indicator is a 2×2 pixel icon (bars) in accent at the row's right end.
-      const ind = [...p.row(1)].findLastIndex((c) => c !== " " && c !== "│")
-      assert.ok(ind > 0 && /[\u{1FB00}-\u{1FB3B}▌▐█▀▄]/u.test([...p.row(1)][ind]!), "indicator bars")
-      color(p.at(ind, 1).fg, tk.accent, "indicator accent")
+      assert.ok(p.row(1).includes("▂▅▃"), "indicator first frame")
     } else {
       assert.ok(p.row(2).includes("Endless Summer"), "album on row 2 (§15.4)")
       color(p.at(p.row(2).indexOf("Endless"), 2).fg, s === "disabled" ? tk.disabled : tk.text3, "album text-3")
@@ -528,9 +525,8 @@ describe("component details", () => {
     color(p.at(diamond, 3).fg, tk.warn, "agent ◆")
     assert.ok(p.row(4).includes("taste: Tycho"))
     color(p.at(cellsOf(4).indexOf("t"), 4).fg, tk.text3, "reason text-3")
-    // §18: the paused indicator is the frozen 2×2 bars in text-2.
-    const ind = cellsOf(7).findLastIndex((c) => c !== " " && c !== "│")
-    color(p.at(ind, 7).fg, tk.text2, "frozen indicator text-2")
+    assert.ok(p.row(7).includes("▃▃▃"))
+    color(p.at(cellsOf(7).indexOf("▃"), 7).fg, tk.text2, "frozen indicator text-2")
     assert.notEqual(p.at(10, 10).bg, tk.panel, "flash tints the row")
   })
   test("§6.1 primary button blinks at 4 Hz while loading (C10)", () => {

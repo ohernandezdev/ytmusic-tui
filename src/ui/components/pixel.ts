@@ -1,44 +1,32 @@
 /**
- * §17 / §18 pixel icons through the cell image engine: two colors (the icon's on its fill), no
- * dithering; sextants by default, half blocks as the fallback (`ctx.pixels`).
+ * §17 / §18 icons at their sizes, matched to the reference: a line icon drawn as an image where the
+ * terminal shows images (`ctx.iconImage`: kitty graphics), square in pixels and centered in its
+ * cells; elsewhere the single-cell §7 glyph centered in the same cells (the layout doesn't move).
  */
-import { barsBitmap, glyphsOf, PIXEL_CELLS, pixelGlyphs, type PixelSize } from "../icons/pixel.ts"
-import { type Ctx, hit, icon, type IconName, type OnHit } from "./core.ts"
+import { type Ctx, hit, icon, type IconName, type OnHit, width } from "./core.ts"
+
+/** Sizes in cells (square in pixels: a cell is about twice as tall as wide). */
+export type IconSize = "sm" | "lg" | "xl"
+export const ICON_CELLS: Record<IconSize, [number, number]> = { sm: [2, 1], lg: [4, 2], xl: [6, 3] }
 
 export interface PixelProps {
   name: IconName | "logo"
-  size: PixelSize
+  size: IconSize
   fg: number
   bg: number
   on?: OnHit
 }
 
-/** Cells a pixel icon takes. */
-export const pixelSize = (size: PixelSize): [number, number] => PIXEL_CELLS[size]
-
-/** Draws a pixel icon at (x, y); its width in cells. */
+/** Draws an icon at (x, y); its width in cells. */
 export function pixelIcon(ctx: Ctx, x: number, y: number, p: PixelProps): number {
-  const engine = ctx.pixels ?? "sextant"
-  const [w, h] = PIXEL_CELLS[p.size]
-  // Tab and status icons in half blocks (2×2 px) lose their shape: the single-cell glyph instead.
-  const glyphs = engine === "half" && p.size === "sm" ? null : pixelGlyphs(p.name, p.size, engine)
-  if (!glyphs) {
+  const [w, h] = ICON_CELLS[p.size]
+  ctx.cv.fill(x, y, w, h, 0x20, p.fg, p.bg)
+  const image = ctx.iconImage?.(p.name, w, h, p.fg, p.bg) ?? null
+  if (image) ctx.cv.images.push({ x, y, w, h, image })
+  else {
     const g = p.name === "logo" ? "▶" : icon(ctx, p.name)
-    ctx.cv.fill(x, y, w, h, 0x20, p.fg, p.bg)
-    ctx.cv.put(x, y + Math.floor((h - 1) / 2), g, p.fg, p.bg)
-  } else draw(ctx, x, y, glyphs, p.fg, p.bg)
+    ctx.cv.put(x + Math.max(0, Math.floor((w - width(g)) / 2)), y + Math.floor((h - 1) / 2), g, p.fg, p.bg)
+  }
   hit(ctx, { x, y, w, h }, p.on)
   return w
-}
-
-/** §18 the playing indicator as a 3×2-cell icon: three bars, heights 0…1. */
-export function barsIcon(ctx: Ctx, x: number, y: number, p: { heights: [number, number, number]; fg: number; bg: number }): number {
-  const engine = ctx.pixels ?? "sextant"
-  const bits = barsBitmap(p.heights, engine === "half" ? 3 : 6, engine === "half" ? 4 : 6)
-  draw(ctx, x, y, glyphsOf(bits, engine), p.fg, p.bg)
-  return 3
-}
-
-function draw(ctx: Ctx, x: number, y: number, glyphs: number[][], fg: number, bg: number): void {
-  glyphs.forEach((row, cy) => row.forEach((g, cx) => ctx.cv.cell(x + cx, y + cy, g, fg, bg)))
 }

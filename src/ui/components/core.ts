@@ -6,7 +6,7 @@
 import { widthOf } from "tui"
 import { BOLD, type Canvas, type Hit } from "../canvas.ts"
 import type { Tokens } from "../tokens.ts"
-import type { PixelEngine } from "../icons/pixel.ts"
+import type { Image } from "tui"
 
 export { BOLD }
 
@@ -24,8 +24,8 @@ export interface Ctx {
   now: number
   /** Where the pointer is, for hover. */
   pointer?: { x: number; y: number } | null
-  /** §17: the engine pixel icons draw with (sextants unless the images setting is half blocks). */
-  pixels?: PixelEngine
+  /** §17: an icon as an image (kitty graphics), `cols`×`rows` cells in `color`; null to draw the glyph. */
+  iconImage?: (name: string, cols: number, rows: number, color: number, bg: number) => Image | null
 }
 
 export type OnHit = Hit["fn"]

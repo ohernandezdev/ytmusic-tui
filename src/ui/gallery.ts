@@ -7,8 +7,10 @@ import { type Frame, runApp } from "tui"
 import { getLang, setLang, t } from "../i18n/index.ts"
 import { Canvas } from "./canvas.ts"
 import { CATALOG } from "./components/catalog.ts"
-import { barsIcon, type Ctx, frame, type IconName, type IconSet, iconButtonStyle, label, pixelIcon, STATES, type State } from "./components/index.ts"
-import { LG, type PixelSize } from "./icons/pixel.ts"
+import { createImage, type Image } from "tui"
+import { type Ctx, frame, ICON_NAMES, type IconName, type IconSet, iconButtonStyle, type IconSize, label, pixelIcon, STATES, type State } from "./components/index.ts"
+import { kittyAvailable } from "./engine.ts"
+import { IconImages } from "./icons/raster.ts"
 import { ACCENT_PRESETS, BG_PRESETS, derive, type Tokens } from "./tokens.ts"
 
 const STATE_LABEL: Record<State, Parameters<typeof t>[0]> = {
@@ -19,9 +21,9 @@ const STATE_LABEL: Record<State, Parameters<typeof t>[0]> = {
 }
 
 /** Draws the gallery on `cv` (cols × rows), scrolled by `top` rows; returns the content height. */
-export function drawGallery(cv: Canvas, tk: Tokens, icons: IconSet, cols: number, rows: number, top: number, now = 0): number {
+export function drawGallery(cv: Canvas, tk: Tokens, icons: IconSet, cols: number, rows: number, top: number, now = 0, iconImage?: Ctx["iconImage"]): number {
   cv.begin(cols, rows)
-  const ctx: Ctx = { cv, tk, icons, now }
+  const ctx: Ctx = { cv, tk, icons, now, iconImage }
   const inner = frame(ctx, { x: 0, y: 0, w: cols, h: rows }, { title: t("gallery.title"), state: "hover" })
   cv.setClip(inner.x, inner.y, inner.x + inner.w, inner.y + inner.h - 1)
   let y = inner.y - top
@@ -45,41 +47,36 @@ export function drawGallery(cv: Canvas, tk: Tokens, icons: IconSet, cols: number
 }
 
 /**
- * §17 / §18: every pixel icon at 3×2 (sextants, then the half-block fallback) and 2×1, and the
- * 5×3 play/pause and 2×2 row heart and indicator, in the four states (the icon button's colors).
+ * §17 / §18: every icon at its three sizes (2×1, 4×2, 6×3 cells) in the four states (the icon
+ * button's colors): line images where the terminal shows them, the §7 glyph elsewhere.
  */
 function drawIcons(ctx: Ctx, x: number, y0: number, w: number): number {
-  const names = Object.keys(LG) as (IconName | "logo")[]
+  const names: (IconName | "logo")[] = [...ICON_NAMES, "logo"]
   let y = y0
-  const grid = (title: string, size: PixelSize, list: (IconName | "logo")[], engine: "sextant" | "half") => {
+  const grid = (title: string, size: IconSize) => {
     label(ctx, x, y, { level: "caption", text: title, w })
     y += 1
-    const [cw, ch] = size === "lg" ? [3, 2] : size === "xl" ? [5, 3] : size === "row" ? [2, 2] : [2, 1]
-    const slot = Math.max(cw + 2, 9)
+    const [cw, ch] = size === "sm" ? [2, 1] : size === "lg" ? [4, 2] : [6, 3]
+    const slot = Math.max(cw + 2, size === "sm" ? 10 : 12)
     const per = Math.max(1, Math.floor((w - 12) / slot))
     for (const st of STATES) {
       const style = iconButtonStyle(ctx, st)
       label(ctx, x, y, { level: "meta", text: t(STATE_LABEL[st]), w: 11 })
-      const c: Ctx = { ...ctx, pixels: engine }
-      list.forEach((name, i) => {
+      names.forEach((name, i) => {
         const gx = x + 12 + (i % per) * slot
         const gy = y + Math.floor(i / per) * (ch + 1)
         ctx.cv.fill(gx - 1, gy, cw + 2, ch, 0x20, style.fg, style.fill)
-        pixelIcon(c, gx, gy, { name, size, fg: style.fg, bg: style.fill })
-        if (st === "normal" && size === "lg" && engine === "sextant") label(ctx, gx + cw + 1, gy + ch - 1, { level: "caption", text: name.replace("mood.", ""), w: slot - cw - 2 })
+        pixelIcon(ctx, gx, gy, { name, size, fg: style.fg, bg: style.fill })
+        if (st === "normal" && size === "sm") label(ctx, gx + cw + 2, gy, { level: "caption", text: name.replace("mood.", ""), w: slot - cw - 3 })
       })
-      y += Math.ceil(list.length / per) * (ch + 1)
+      y += Math.ceil(names.length / per) * (ch + 1)
     }
     y += 1
   }
-  grid("§17  3×2 · 6×6 px · sextants", "lg", names, "sextant")
-  grid("§17  3×2 · 3×4 px · half blocks (fallback)", "lg", names, "half")
-  grid("§17  5×3 · 10×9 px · primary", "xl", ["play", "pause"], "sextant")
-  grid("§18  2×1 · 4×3 px · tabs, status bar", "sm", names, "sextant")
-  grid("§18  2×2 · 4×6 px · list-row heart", "row", ["heart", "heartFull"], "sextant")
-  label(ctx, x, y, { level: "caption", text: "§18  2×2 · playing indicator", w })
-  for (let i = 0; i < 3; i++) barsIcon(ctx, x + 12 + i * 4, y + 1, { heights: ([[0.3, 0.85, 0.5], [0.85, 0.5, 0.3], [0.5, 0.3, 0.85]] as [number, number, number][])[i]!, fg: ctx.tk.accent, bg: ctx.tk.panel })
-  return y + 4 - y0
+  grid("§17 / §18  2×1 · sidebar, tabs, status bar, hearts, bottom nav", "sm")
+  grid("§17  4×2 · transport, actions", "lg")
+  grid("§17  6×3 · primary", "xl")
+  return y + 1 - y0
 }
 
 /** The canvas as ANSI truecolor text, one line a row. */
@@ -121,13 +118,17 @@ export async function runGallery(args: string[], theme: { bg: number; accent: nu
   }
   let top = 0
   let height = 0
+  let redraw = () => undefined as void
+  const images = new IconImages(() => redraw(), createImage as (p: Uint8Array, w: number, h: number) => Image)
+  const iconImage: Ctx["iconImage"] = kittyAvailable().ok ? (name, c, r, color, bg) => images.get(name, c, r, color, bg, { w: 10, h: 20 }) : undefined
   let themeAt = THEMES.findIndex((x) => x.bg.hex === theme.bg && x.accent.hex === theme.accent)
   const app = runApp({
     mouse: false,
     view(f: Frame) {
       const cols = f.cells.columns
       const rows = f.cells.rows
-      height = drawGallery(cv, tk, icons, cols, rows, top, Date.now())
+      redraw = () => f.redraw()
+      height = drawGallery(cv, tk, icons, cols, rows, top, Date.now(), iconImage)
       cv.flush(f)
     },
     keys(key) {
