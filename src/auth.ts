@@ -47,12 +47,10 @@ export function cookieHeader(): string {
   return pairs.join("; ")
 }
 
-const CHROMIUM_DIRS: Record<string, string> = {
-  chrome: "google-chrome",
-  chromium: "chromium",
-  brave: "BraveSoftware/Brave-Browser",
-  edge: "microsoft-edge",
-}
+const CHROMIUM_DIRS: Record<string, string> =
+  process.platform === "darwin"
+    ? { chrome: "Google/Chrome", chromium: "Chromium", brave: "BraveSoftware/Brave-Browser", edge: "Microsoft Edge" }
+    : { chrome: "google-chrome", chromium: "chromium", brave: "BraveSoftware/Brave-Browser", edge: "microsoft-edge" }
 
 /**
  * yt-dlp reads Chrome's `Default` profile unless told otherwise: a bare `chrome` means the profile
@@ -63,7 +61,8 @@ export function resolveBrowser(browser: string): string {
   const dir = CHROMIUM_DIRS[browser]
   if (!dir) return browser
   try {
-    const base = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), dir)
+    const root = process.platform === "darwin" ? join(homedir(), "Library", "Application Support") : process.env.XDG_CONFIG_HOME || join(homedir(), ".config")
+    const base = join(root, dir)
     const local = JSON.parse(readFileSync(join(base, "Local State"), "utf8")) as { profile?: { last_used?: string } }
     const last = local.profile?.last_used
     if (last) return `${browser}:${last}`

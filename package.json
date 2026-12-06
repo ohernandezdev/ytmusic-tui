@@ -1,18 +1,57 @@
 {
-  "name": "ytmusic-tui",
-  "version": "0.1.0",
-  "private": true,
+  "name": "@ohernandezdev/ytm",
+  "version": "0.3.0",
+  "description": "YouTube Music in the terminal: a player daemon, a TUI, a CLI and an MCP server so coding agents can DJ for you.",
+  "keywords": [
+    "youtube-music",
+    "music",
+    "player",
+    "terminal",
+    "tui",
+    "cli",
+    "mpv",
+    "mcp",
+    "agent",
+    "claude",
+    "dj"
+  ],
+  "homepage": "https://github.com/ohernandezdev/ytmusic-tui#readme",
+  "bugs": {
+    "url": "https://github.com/ohernandezdev/ytmusic-tui/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ohernandezdev/ytmusic-tui.git"
+  },
+  "license": "MIT",
+  "author": "Omar Hernández",
   "type": "module",
   "bin": {
-    "ytm": "./bin/ytm"
+    "ytm": "bin/ytm"
   },
+  "files": [
+    "bin/",
+    "dist/",
+    "skills/",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "os": [
+    "linux",
+    "darwin"
+  ],
   "scripts": {
     "start": "node src/main.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-concurrency=1 --test-force-exit test/*.test.ts",
-    "build": "scriptc build src/tui-native.ts -o ytm",
-    "screens": "node scripts/screens.ts screens",
-    "measure": "node scripts/measure.ts"
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "screens": "YTM_DEMO=1 node scripts/screens.ts docs/screens",
+    "measure": "node scripts/measure.ts",
+    "build:native": "scriptc build src/tui-native.ts -o ytm",
+    "prepack": "npm run build"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

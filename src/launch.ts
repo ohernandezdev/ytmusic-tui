@@ -21,7 +21,8 @@ export function daemonAlive(path = socketPath()): Promise<boolean> {
 /** Starts the daemon in the background and waits until it answers. */
 export async function startDetached(): Promise<void> {
   if (await daemonAlive()) return
-  const main = join(import.meta.dirname, "main.ts")
+  // main.ts from a checkout, main.js from the npm package's dist/.
+  const main = join(import.meta.dirname, import.meta.filename.endsWith(".ts") ? "main.ts" : "main.js")
   // From a native build, process.execPath is the build itself: the daemon runs on Node.
   const node = /(^|\/)node$/.test(process.execPath) ? process.execPath : (findExecutable("node") ?? "node")
   const child = spawn(node, [main, "daemon"], { detached: true, stdio: "ignore", env: process.env })

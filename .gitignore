@@ -4,3 +4,4 @@ cookies.txt
 /ytm
 .tmp/
 *.ll
+dist/

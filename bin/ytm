@@ -1,4 +1,12 @@
-#!/usr/bin/env bash
-# ytm launcher: runs the TypeScript entry with Node (24+), wherever the link lives.
-SELF="$(readlink -f "${BASH_SOURCE[0]}")"
-exec node "$(dirname "$SELF")/../src/main.ts" "$@"
+#!/usr/bin/env node
+// ytm launcher: checks Node, then runs the TypeScript sources in a checkout (Node strips the types)
+// or the compiled JavaScript in an npm install (Node won't strip types under node_modules).
+import { existsSync } from "node:fs"
+
+const major = Number(process.versions.node.split(".")[0])
+if (major < 24) {
+  process.stderr.write(`ytm needs Node.js 24 or later; this is Node.js ${process.versions.node}.\n`)
+  process.exit(1)
+}
+const source = new URL("../src/main.ts", import.meta.url)
+await import(existsSync(source) ? source.href : new URL("../dist/main.js", import.meta.url).href)
