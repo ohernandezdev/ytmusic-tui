@@ -20,7 +20,7 @@ import { killDaemon, processTable, ptyCommand, ROOT, rssMb, sleep, waitFor } fro
 const BUDGET = { daemon: 150, tui: 120, mpv: 90, playing: 330, dj: 380 }
 const SECONDS = Number(process.env.YTM_MEMORY_SECONDS ?? 60)
 
-const dirs = ["runtime", "state", "config", "cache", "audio"].map((n) => mkdtempSync(join(n === "runtime" ? process.env.XDG_RUNTIME_DIR || tmpdir() : tmpdir(), `ytm-mem-${n}-`)))
+const dirs = ["runtime", "state", "config", "cache", "audio"].map((n) => mkdtempSync(join(tmpdir(), `ytm-mem-${n}-`)))
 const [runtime, state, config, cache, audio] = dirs as [string, string, string, string, string]
 let server: Server | null = null
 let tui: ChildProcess | null = null

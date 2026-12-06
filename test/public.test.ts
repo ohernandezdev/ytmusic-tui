@@ -12,7 +12,7 @@ import { killDaemon, ROOT, sleep, waitFor, YTM } from "./helpers.ts"
 
 const dirs: string[] = []
 function temp(name: string): string {
-  const dir = mkdtempSync(join(process.env.XDG_RUNTIME_DIR || tmpdir(), `ytm-${name}-`))
+  const dir = mkdtempSync(join(tmpdir(), `ytm-${name}-`))
   dirs.push(dir)
   return dir
 }

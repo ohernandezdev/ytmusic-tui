@@ -12,10 +12,14 @@ export const YTM = join(ROOT, "bin", "ytm")
  * Cookies come from the real config (ytm login).
  */
 export function isolate(name: string): { cleanup: () => Promise<void> } {
-  const runtime = mkdtempSync(join(process.env.XDG_RUNTIME_DIR || tmpdir(), `ytm-${name}-`))
+  const runtime = mkdtempSync(join(tmpdir(), `ytm-${name}-`))
   const state = mkdtempSync(join(tmpdir(), `ytm-state-${name}-`))
+  const cache = mkdtempSync(join(tmpdir(), `ytm-cache-${name}-`))
+  // Nothing of a test lands beside the user's daemon: its socket, pidfile and mpv's IPC socket in
+  // the runtime root (src/paths.ts), its history, taste and caches in roots of its own.
   process.env.YTM_RUNTIME_DIR = runtime
   process.env.XDG_STATE_HOME = state
+  process.env.XDG_CACHE_HOME = cache
   // The UI settings (theme, icons, images) of a fresh install, never the owner's state.json.
   process.env.YTM_STATE ??= join(state, "state.json")
   // The terminal the tests run in (Orca, a CI shell) must not decide frames or colors.
@@ -27,7 +31,10 @@ export function isolate(name: string): { cleanup: () => Promise<void> } {
   // The tests read the English strings (the UI defaults to Spanish).
   process.env.YTM_LANG ??= "en"
   // Even when the test process ends without its after() hooks: nothing it started keeps running.
-  process.on("exit", () => killDaemon(runtime))
+  process.on("exit", () => {
+    killDaemon(runtime)
+    for (const dir of [runtime, state, cache]) rmSync(dir, { recursive: true, force: true })
+  })
   return {
     cleanup: async () => {
       // Stops the test's daemon if it still runs, without starting one.
@@ -45,8 +52,7 @@ export function isolate(name: string): { cleanup: () => Promise<void> } {
         // Not running.
       }
       killDaemon(runtime)
-      rmSync(runtime, { recursive: true, force: true })
-      rmSync(state, { recursive: true, force: true })
+      for (const dir of [runtime, state, cache]) rmSync(dir, { recursive: true, force: true })
     },
   }
 }

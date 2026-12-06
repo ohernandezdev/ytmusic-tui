@@ -54,7 +54,7 @@ test("A5 + C1: the daemon dies → 'The player stopped' with R; R starts it agai
 
 test("A4 + C1: mpv missing is a fault in the status, the Now Playing frame and the hint bar", async () => {
   // A daemon of its own whose PATH has no mpv.
-  const runtime = mkdtempSync(join(process.env.XDG_RUNTIME_DIR || tmpdir(), "ytm-nompv-"))
+  const runtime = mkdtempSync(join(tmpdir(), "ytm-nompv-"))
   const bin = mkdtempSync(join(tmpdir(), "ytm-bin-"))
   const { findExecutable, installHint } = await import("../src/doctor.ts")
   // The package manager is looked up once per process, with the user's PATH (before it's emptied).

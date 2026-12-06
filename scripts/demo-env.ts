@@ -26,7 +26,7 @@ export async function demoEnv(): Promise<{ env: Record<string, string | undefine
   })
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r))
   const port = (server.address() as { port: number }).port
-  const dirs = ["runtime", "state", "config", "cache"].map((n) => mkdtempSync(join(n === "runtime" ? process.env.XDG_RUNTIME_DIR || tmpdir() : tmpdir(), `ytm-gh-${n}-`)))
+  const dirs = ["runtime", "state", "config", "cache"].map((n) => mkdtempSync(join(tmpdir(), `ytm-gh-${n}-`)))
   const [runtime, state, config, cache] = dirs as [string, string, string, string]
   const env = {
     ...process.env,

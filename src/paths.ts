@@ -57,11 +57,13 @@ export function pidPath(): string {
 }
 
 /**
- * Where mpv's IPC socket goes: `$XDG_RUNTIME_DIR`, else `$TMPDIR` (macOS: per user, and the daemon
- * keeps its connection open, so dirhelper deleting the file later doesn't matter), else `/tmp` when
- * the socket name wouldn't fit.
+ * Where mpv's IPC socket goes: `$YTM_RUNTIME_DIR` (a test's or a second daemon's own root: nothing
+ * of it lands beside the user's daemon), `$XDG_RUNTIME_DIR`, else `$TMPDIR` (macOS: per user, and
+ * the daemon keeps its connection open, so dirhelper deleting the file later doesn't matter), else
+ * `/tmp` when the socket name wouldn't fit.
  */
 export function ipcDir(name: string, env: NodeJS.ProcessEnv = process.env): string {
+  if (env.YTM_RUNTIME_DIR && socketFits(join(env.YTM_RUNTIME_DIR, name))) return env.YTM_RUNTIME_DIR
   const dir = env.XDG_RUNTIME_DIR || tmpdir()
   if (socketFits(join(dir, name)) || process.platform === "win32") return dir
   return "/tmp"

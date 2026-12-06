@@ -30,7 +30,7 @@ await new Promise<void>((r) => server.listen(0, "127.0.0.1", r))
 const port = (server.address() as { port: number }).port
 
 async function capture(name: string, root: string): Promise<void> {
-  const dirs = ["runtime", "state", "config", "cache"].map((n) => mkdtempSync(join(n === "runtime" ? process.env.XDG_RUNTIME_DIR || tmpdir() : tmpdir(), `ytm-thumbs-${n}-`)))
+  const dirs = ["runtime", "state", "config", "cache"].map((n) => mkdtempSync(join(tmpdir(), `ytm-thumbs-${n}-`)))
   const [runtime, state, config, cache] = dirs as [string, string, string, string]
   const env = { ...process.env, YTM_RUNTIME_DIR: runtime, XDG_STATE_HOME: state, XDG_CONFIG_HOME: config, XDG_CACHE_HOME: cache, YTM_VOLUME: "0", YTM_TEST_CLOCK: "1", YTM_DEMO: "1", YTM_LANG: "es", YTM_TEST_STREAM_URL: `http://127.0.0.1:${port}/song.webm`, COLORTERM: "truecolor" }
   const main = join(root, "dist", "main.js")

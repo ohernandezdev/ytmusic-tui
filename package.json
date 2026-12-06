@@ -55,7 +55,8 @@
     "audit:public": "node scripts/audit-public.ts",
     "check:macos": "node scripts/check-platform.ts",
     "shots:ghostty": "node scripts/shots-ghostty.ts",
-    "check:xtermjs": "node scripts/hover-xtermjs.ts"
+    "check:xtermjs": "node scripts/hover-xtermjs.ts",
+    "guard:isolation": "node scripts/isolation-guard.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

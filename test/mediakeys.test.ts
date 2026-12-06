@@ -17,6 +17,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { after, test } from "node:test"
 import { isolate, sleep, waitFor } from "./helpers.ts"
+import { ipcDir } from "../src/paths.ts"
 
 const busctl = spawnSync("busctl", ["--version"]).status === 0
 const skip = process.platform !== "linux" || !process.env.DBUS_SESSION_BUS_ADDRESS || !busctl ? "needs Linux, a D-Bus session bus and busctl" : false
@@ -178,7 +179,7 @@ test("media keys: MPRIS on the session bus drives the daemon as the user; mpv's 
 
   // macOS / Windows path: mpv receives the key (here pressed over its IPC) and the daemon acts.
   const pid = readFileSync(join(process.env.YTM_RUNTIME_DIR!, "ytm.pid"), "utf8").trim()
-  const mpvSocket = join(process.env.XDG_RUNTIME_DIR || tmpdir(), `ytm-${pid}.sock`)
+  const mpvSocket = join(ipcDir(`ytm-${pid}.sock`), `ytm-${pid}.sock`)
   const keypress = (key: string) =>
     new Promise<void>((resolve, reject) => {
       const s = connect(mpvSocket)
