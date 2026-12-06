@@ -147,6 +147,7 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
   const pool = new Map<string, Candidate>()
   const seen = new Set<string>()
   const relatedOk = new Map<string, string>() // normalized related name → the seed it's like
+  const relatedNames: string[] = []
   const add = (t: Track, reason: string, match: Candidate["match"], base: number, rank: number) => {
     if (ctx.exclude.has(t.id) || pool.has(t.id) || blocked(t, taste)) return
     const key = dedupeKey(t)
@@ -199,7 +200,15 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
         continue
       }
       relatedOk.set(key, r.seed)
-      page.songs.forEach((t, rank) => add(t, his ? `taste: ${r.name}` : `similar to ${r.seed}`, his ? "taste" : "related", his ? 0.95 : 0.8, rank))
+      relatedNames.push(page.name || r.name)
+      page.songs.forEach((t, rank) => {
+        const own = artistsOf(t.artists).some((a) => normalizeName(a) === key || normalizeName(a) === normalizeName(page.name))
+        if (!own) {
+          if (matchOf(t) === "taste") add(t, `taste: ${artistsOf(t.artists)[0]}`, "taste", 0.9, rank)
+          return
+        }
+        add(t, his ? `taste: ${page.name || r.name}` : `similar to ${r.seed}`, his ? "taste" : "related", his ? 0.95 : 0.8, rank)
+      })
     }
   }
 
@@ -283,7 +292,7 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
   const quiet = (list: Candidate[]) => list.filter((c) => ctx.features.known(c.track.id)?.vocals === false).length
   if (mood.vocals !== "yes" && (chosen.length < WANT || quiet(chosen) < WANT / 2)) {
     log(`${quiet(chosen)} tracks without vocals: adding instrumental and acoustic versions`)
-    const names = [...usedSeeds, ...[...relatedOk.keys()].map((k) => k)].slice(0, 6)
+    const names = [...usedSeeds, ...relatedNames].slice(0, 6)
     await limited(names, 4, async (name) => {
       const hits = await music.search(`${name} ${mood.vocals === "no" ? "instrumental" : "acústico"}`).catch(() => [] as Track[])
       hits.slice(0, 6).forEach((t, rank) => {
