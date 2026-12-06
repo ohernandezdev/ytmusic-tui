@@ -5,8 +5,22 @@ import { basename, join } from "node:path"
 import { findExecutable } from "./doctor.ts"
 import { socketPath } from "./paths.ts"
 
-/** The daemon's V8 semi-space cap, in MB. */
+/** The daemon's (and the TUI's) V8 semi-space cap, in MB. */
 export const DAEMON_SEMI_SPACE_MB = 4
+
+/**
+ * The TUI runs again under the same caps as the daemon (memory budget, test/memory.test.ts): a
+ * frame's garbage grew V8's young generation to ~47 MB of heap for ~20 MB used, the TUI at
+ * 122–126 MB RSS; capped, 27 MB of heap and ~105 MB. Node can't change the cap once running, so the
+ * process replaces itself (process.execve, Node ≥ 23.11) before anything loads. Returns only when it
+ * doesn't (already capped, Windows, YTM_NO_REEXEC).
+ */
+export function capTui(): void {
+  const flag = `--max-semi-space-size=${DAEMON_SEMI_SPACE_MB}`
+  const execve = (process as { execve?: (file: string, args: string[], env: NodeJS.ProcessEnv) => never }).execve
+  if (!execve || process.platform === "win32" || process.env.YTM_NO_REEXEC || process.execArgv.some((a) => a.startsWith("--max-semi-space-size"))) return
+  execve(process.execPath, [process.execPath, flag, ...process.execArgv, ...process.argv.slice(1)], { ...DAEMON_MALLOC, ...process.env, YTM_NO_REEXEC: "1" })
+}
 
 /**
  * glibc keeps freed memory in its arenas: after a DJ mood (pipes' 64 kB chunks, network buffers)

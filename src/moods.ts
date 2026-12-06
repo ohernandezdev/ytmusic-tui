@@ -180,7 +180,9 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
     for (const s of seeds) usedSeeds.add(s)
     log(`seeds: ${seeds.join(", ")}`)
     // 1. His artists: their songs, and who's like them.
-    const pages = await limited(seeds, 4, async (name) => {
+    // Two artist pages at a time: each parsed page is several MB of youtubei.js nodes in the
+    // daemon (four at once spiked its heap by ~30 MB, over its memory budget).
+    const pages = await limited(seeds, 2, async (name) => {
       const id = await music.artistId(name).catch(() => null)
       return id ? await music.artist(id, 25).catch(() => null) : null
     })
@@ -201,7 +203,7 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
       }
     })
     // Similar artists count only when they're his too, or their own similar artists overlap his.
-    const relatedPages = await limited(relatedTodo.slice(0, 12), 4, async (r) => ({ r, page: await music.artist(r.id, 10).catch(() => null) }))
+    const relatedPages = await limited(relatedTodo.slice(0, 12), 2, async (r) => ({ r, page: await music.artist(r.id, 10).catch(() => null) }))
     for (const { r, page } of relatedPages) {
       if (!page) continue
       const key = normalizeName(r.name)
@@ -255,7 +257,8 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
       shortlist.push(c)
       if (shortlist.length >= size) break
     }
-    await limited(shortlist, 6, async (c) => {
+    // Four at a time: each one a decoder and its PCM in the daemon (the memory budget).
+    await limited(shortlist, 4, async (c) => {
       const f = await ctx.features.audio(c.track.id)
       if (f) c.energy = f.energy
       if (f) {

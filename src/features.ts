@@ -100,14 +100,18 @@ export class FeatureStore {
       const child = spawn(this.ffmpeg!, ["-loglevel", "error", "-t", String(SECONDS), "-i", url, "-ac", "1", "-ar", String(RATE), "-f", "s16le", "-"], {
         stdio: ["ignore", "pipe", "ignore"],
       })
-      const chunks: Buffer[] = []
+      // One buffer of the clip's size, filled in place (the daemon's memory budget: six decodes'
+      // chunks plus their concatenated copies made a ~35 MB spike during a DJ mood).
+      const buf = Buffer.allocUnsafe(SECONDS * RATE * 2)
+      let at = 0
       const timer = setTimeout(() => child.kill("SIGKILL"), 15_000)
-      child.stdout!.on("data", (c: Buffer) => chunks.push(c))
+      child.stdout!.on("data", (c: Buffer) => {
+        at += c.copy(buf, at)
+      })
       child.on("error", reject)
       child.on("close", () => {
         clearTimeout(timer)
-        const buf = Buffer.concat(chunks)
-        resolve(new Int16Array(buf.buffer, buf.byteOffset, buf.length >> 1))
+        resolve(new Int16Array(buf.buffer, buf.byteOffset, at >> 1))
       })
     })
     if (pcm.length < RATE * 3) return null

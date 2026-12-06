@@ -157,6 +157,7 @@ async function main(): Promise<number> {
   if (path !== undefined) process.env.PATH = path
   switch (command) {
     case undefined: {
+      ;(await import("./launch.ts")).capTui()
       const { start } = await import("./tui/app.ts")
       return start()
     }
