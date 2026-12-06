@@ -69,7 +69,8 @@ export function menuSize(items: MenuItem[], title?: string): { w: number; h: num
 
 /**
  * §6.12 menu: rounded `accent` frame on `panel`; 1-row items (icon, label `text`, keycap right in
- * `text-3`); the hovered/selected item an `accent` fill with on-accent text; separators `rule`;
+ * `text-3`); the hovered/selected item an active-fill tint with bold accent text (owner rule: no
+ * solid accent block outside the active tab pill); separators `rule`;
  * disabled items in `disabled`.
  */
 export function menu(ctx: Ctx, r: Rect, items: MenuItem[], p: { selected: number; title?: string; state?: State }): void {
@@ -88,16 +89,16 @@ export function menu(ctx: Ctx, r: Rect, items: MenuItem[], p: { selected: number
     const pt = ctx.pointer
     const pointed = !!pt && pt.y === y && pt.x > r.x && pt.x < r.x + r.w - 1
     const sel = (pointed || (i === p.selected && !(pt && pt.y >= r.y && pt.y < r.y + r.h && pt.x >= r.x && pt.x < r.x + r.w))) && !it.disabled
-    const fill = sel ? tk.accent : tk.panel
-    const fg = it.disabled ? tk.disabled : sel ? tk.onAccent : tk.text
+    const fill = sel ? tk.activeFill : tk.panel
+    const fg = it.disabled ? tk.disabled : sel ? tk.accent : tk.text
     cv.fill(r.x + 1, y, r.w - 2, 1, 0x20, fg, fill)
     let cx = r.x + 2
-    if (it.icon) cx = cv.put(cx, y, it.icon + " ", it.disabled ? tk.disabled : sel ? tk.onAccent : tk.accent, fill)
+    if (it.icon) cx = cv.put(cx, y, it.icon + " ", it.disabled ? tk.disabled : tk.accent, fill)
     const keyW = it.key ? keycapWidth(it.key) : 0
     cv.put(cx, y, ellipsize(it.label, r.x + r.w - 2 - cx - (keyW ? keyW + 1 : 0)), fg, fill, sel ? BOLD : 0)
     if (it.key) {
       const kx = r.x + r.w - 2 - keyW
-      if (sel) cv.put(kx, y, ` ${it.key} `, tk.onAccent, fill)
+      if (sel) cv.put(kx, y, ` ${it.key} `, tk.accent, fill)
       else cv.put(kx, y, ` ${it.key} `, it.disabled ? tk.disabled : tk.text3, fill)
     }
     hit(ctx, { x: r.x + 1, y, w: r.w - 2, h: 1 }, it.disabled ? undefined : it.on)

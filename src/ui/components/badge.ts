@@ -17,7 +17,7 @@ export interface BadgeProps {
 
 /**
  * §6.10 as resolved in §15.7: no caps, a leading glyph. `✦ Premium` accent bold, `◇ Free` text-2,
- * `! Sin cuenta · ytm login` warn. Hover: raise fill; Active: the badge's color as fill.
+ * `! Sin cuenta · ytm login` warn. Hover and Active: raise fill (never a solid color block).
  */
 export function badge(ctx: Ctx, x: number, y: number, p: BadgeProps): number {
   const { cv, tk } = ctx
@@ -27,14 +27,13 @@ export function badge(ctx: Ctx, x: number, y: number, p: BadgeProps): number {
   let fg = p.tier === "premium" ? tk.accent : p.tier === "free" ? tk.text2 : tk.warn
   if (s === "disabled") fg = tk.disabled
   // E3: the badge as a tinted cap (active-fill, rounded half-block ends) with its text in color.
-  const fill = s === "hover" ? tk.raise : s === "active" ? fg : tk.activeFill
-  if (s === "active") fg = tk.onAccent
+  const fill = s === "hover" || s === "active" ? tk.raise : tk.activeFill
   const bold = p.tier === "premium" || s === "active" || s === "hover" ? BOLD : 0
   const max = p.w ?? Infinity
   const head = ellipsize(`${glyph} ${p.label}`, Math.max(1, max))
   let cx = cv.put(x, y, head, fg, fill, bold)
   const room = max - width(head)
-  if (p.hint && room > 3) cx = cv.put(cx, y, ellipsize(` · ${p.hint}`, room), s === "disabled" ? tk.disabled : s === "active" ? tk.onAccent : tk.warn, fill)
+  if (p.hint && room > 3) cx = cv.put(cx, y, ellipsize(` · ${p.hint}`, room), s === "disabled" ? tk.disabled : tk.warn, fill)
   hit(ctx, { x, y, w: cx - x, h: 1 }, s === "disabled" ? undefined : p.on)
   return cx - x
 }

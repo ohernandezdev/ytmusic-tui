@@ -296,11 +296,11 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
     const by = Math.max(y + rows, y + ch - (boxed ? bh : 1))
     // M14: + adds to a playlist (not there yet: disabled), never the playing song again.
     if (bigButtons) {
-      iconButton(v.ctx, tx, by, { icon: "", big: r.liked ? "heartFull" : "heart", state: r.liked ? "active" : "normal", on: v.on.act("like", tr ? { videoId: tr.id, track: tr } : {}) })
+      iconButton(v.ctx, tx, by, { icon: "", big: r.liked ? "heartFull" : "heart", toggled: r.liked, on: v.on.act("like", tr ? { videoId: tr.id, track: tr } : {}) })
       iconButton(v.ctx, tx + 10, by, { icon: "", big: "add", state: "disabled" })
       iconButton(v.ctx, tx + 20, by, { icon: "", big: "more", on: v.on.rowMenu("player", 0) })
     } else if (boxed) {
-      iconButton(v.ctx, tx, by, { icon: r.liked ? icon(v.ctx, "heartFull") : icon(v.ctx, "heart"), state: r.liked ? "active" : "normal", on: v.on.act("like", tr ? { videoId: tr.id, track: tr } : {}) })
+      iconButton(v.ctx, tx, by, { icon: r.liked ? icon(v.ctx, "heartFull") : icon(v.ctx, "heart"), toggled: r.liked, on: v.on.act("like", tr ? { videoId: tr.id, track: tr } : {}) })
       iconButton(v.ctx, tx + 6, by, { icon: icon(v.ctx, "add"), state: "disabled" })
       iconButton(v.ctx, tx + 12, by, { icon: icon(v.ctx, "more"), on: v.on.rowMenu("player", 0) })
     } else {

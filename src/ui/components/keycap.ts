@@ -14,8 +14,9 @@ export function keycap(ctx: Ctx, x: number, y: number, p: KeycapProps): number {
   const s = p.state ?? "normal"
   const bg = p.bg ?? tk.panel
   // E17: a tinted cap (active-fill) with the key in accent; a terminal row can't hold a full outline.
-  const fill = s === "active" ? tk.accent : s === "hover" ? tk.raise : tk.activeFill
-  const fg = s === "disabled" ? tk.disabled : s === "active" ? tk.onAccent : tk.accent
+  // Owner rule: no solid accent block outside the active tab pill; a press raises the cap.
+  const fill = s === "hover" || s === "active" ? tk.raise : tk.activeFill
+  const fg = s === "disabled" ? tk.disabled : tk.accent
   let cx = cv.put(x, y, "▐", fill, bg)
   cx = cv.put(cx, y, p.key, fg, fill, s === "hover" || s === "active" ? BOLD : 0)
   cx = cv.put(cx, y, "▌", fill, bg)
@@ -31,8 +32,8 @@ export function keycapTall(ctx: Ctx, x: number, y: number, p: KeycapProps): numb
   const w = width(p.key) + 2
   const line = s === "disabled" ? tk.disabled : s === "hover" || s === "active" ? tk.accent : tk.accentDim
   box(ctx, { x, y, w, h: 3 }, line, bg)
-  const fill = s === "active" ? tk.accent : bg
-  cv.put(x + 1, y + 1, p.key, s === "disabled" ? tk.disabled : s === "active" ? tk.onAccent : tk.accent, fill, s === "hover" || s === "active" ? BOLD : 0)
+  const fill = s === "active" ? tk.activeFill : bg
+  cv.put(x + 1, y + 1, p.key, s === "disabled" ? tk.disabled : tk.accent, fill, s === "hover" || s === "active" ? BOLD : 0)
   hit(ctx, { x, y, w, h: 3 }, s === "disabled" ? undefined : p.on)
   return w
 }

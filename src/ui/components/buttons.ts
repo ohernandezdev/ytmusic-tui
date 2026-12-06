@@ -9,6 +9,11 @@ export interface ButtonProps {
   state?: State
   on?: OnHit
   bg?: number
+  /**
+   * A toggle that is on (liked): the outline goes accent and the icon changes, the
+   * button is never filled (owner rule, ref E7/E11/E16).
+   */
+  toggled?: boolean
 }
 
 /** §6.1 colors: outline, interior fill, icon, icon bold. */
@@ -27,9 +32,16 @@ export function iconButtonStyle(ctx: Ctx, state: State, primary = false): { line
   }
 }
 
+/** A toggled-on button keeps the panel fill: only its outline (accent) and icon say it is on. */
+function styleOf(ctx: Ctx, state: State, primary: boolean, toggled?: boolean): ReturnType<typeof iconButtonStyle> {
+  const s = iconButtonStyle(ctx, state, primary)
+  if (toggled && state === "normal") return { ...s, line: ctx.tk.accent, fg: ctx.tk.accent }
+  return s
+}
+
 function boxed(ctx: Ctx, x: number, y: number, w: number, p: ButtonProps, primary: boolean): void {
   const state = hov(ctx, { x, y, w, h: 3 }, p.state)
-  const s = iconButtonStyle(ctx, state, primary)
+  const s = styleOf(ctx, state, primary, p.toggled)
   const bg = p.bg ?? ctx.tk.panel
   box(ctx, { x, y, w, h: 3 }, s.line, bg)
   ctx.cv.fill(x + 1, y + 1, w - 2, 1, 0x20, s.fg, s.fill)
@@ -41,7 +53,7 @@ function boxed(ctx: Ctx, x: number, y: number, w: number, p: ButtonProps, primar
 /** A rounded w×h frame (§6.1 states) with a pixel icon in its middle. */
 function boxedPixel(ctx: Ctx, x: number, y: number, w: number, h: number, p: ButtonProps & { blank?: boolean }, primary: boolean): void {
   const state = hov(ctx, { x, y, w, h }, p.state)
-  const s = iconButtonStyle(ctx, state, primary)
+  const s = styleOf(ctx, state, primary, p.toggled)
   const bg = p.bg ?? ctx.tk.panel
   box(ctx, { x, y, w, h }, s.line, bg)
   ctx.cv.fill(x + 1, y + 1, w - 2, h - 2, 0x20, s.fg, s.fill)

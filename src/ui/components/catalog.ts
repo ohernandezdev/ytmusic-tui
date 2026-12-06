@@ -69,6 +69,8 @@ export const CATALOG: Entry[] = [
   { id: "label.meta", section: "§4", w: 24, h: 1, draw: (ctx, x, y, s) => void label(ctx, x, y, { level: "meta", text: "The Midnight", w: 24, state: s }) },
   { id: "frame", section: "§5", w: 30, h: 4, draw: (ctx, x, y, s) => void frame(ctx, { x, y, w: 30, h: 4 }, { title: t("np.title"), icon: icon(ctx, "nowPlaying"), state: s }) },
   { id: "separator", section: "§5", w: 20, h: 1, draw: (ctx, x, y) => separator(ctx, x, y, 20) },
+  // Owner rule: liked changes the icon (outline → filled heart) and the outline, never the fill.
+  { id: "likeButton", section: "§6.1", w: 8, h: 3, draw: (ctx, x, y, s) => iconButton(ctx, x, y, { icon: icon(ctx, s === "active" ? "heartFull" : "heart"), big: s === "active" ? "heartFull" : "heart", toggled: s === "active", state: s === "active" ? "normal" : s }) },
   { id: "iconButton", section: "§6.1", w: 5, h: 3, draw: (ctx, x, y, s) => iconButton(ctx, x, y, { icon: icon(ctx, "add"), state: s }) },
   { id: "primaryButton", section: "§6.1", w: 7, h: 3, draw: (ctx, x, y, s) => primaryButton(ctx, x, y, { icon: icon(ctx, "pause"), state: s }) },
   { id: "bareIcon", section: "§6.2", w: 3, h: 1, draw: (ctx, x, y, s) => void bareIcon(ctx, x, y, { icon: icon(ctx, "next"), state: s }) },

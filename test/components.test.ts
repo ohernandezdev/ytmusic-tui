@@ -112,6 +112,16 @@ const CHECKS: Record<string, Check> = {
     assert.equal(p.row(0), "─".repeat(20))
     color(p.at(3, 0).fg, tk.rule, "rule")
   },
+  likeButton: (p, s) => {
+    // Owner rule (ref E7): liked swaps the icon to a filled heart and the outline to accent; the
+    // button is never filled. Here `active` = liked, `normal` = not liked.
+    const outline = { normal: tk.accentDim, hover: tk.accent, active: tk.accent, disabled: tk.disabled }[s]
+    color(p.at(0, 0).fg, outline, "outline")
+    color(p.at(3, 1).bg, { normal: tk.panel, hover: tk.raise, active: tk.panel, disabled: tk.panel }[s], "fill: panel when liked")
+    const heart = p.row(1)
+    assert.ok(heart.includes(s === "active" ? "♥" : "♡"), heart)
+    color(p.at([...heart].findIndex((c) => c === "♥" || c === "♡"), 1).fg, s === "disabled" ? tk.disabled : tk.accent, "heart in accent")
+  },
   iconButton: (p, s) => {
     assert.equal(p.row(0), "╭━━━╮")
     assert.equal(p.row(1), "┃ + ┃")
@@ -295,8 +305,9 @@ const CHECKS: Record<string, Check> = {
   },
   keycap: (p, s) => {
     assert.equal(p.row(0), "▐Espacio▌")
-    color(p.at(1, 0).bg, { normal: tk.activeFill, hover: tk.raise, active: tk.accent, disabled: tk.activeFill }[s], "fill (E17 tinted cap)")
-    color(p.at(1, 0).fg, { normal: tk.accent, hover: tk.accent, active: tk.onAccent, disabled: tk.disabled }[s], "text")
+    // Owner rule: a press raises the cap; no solid accent block.
+    color(p.at(1, 0).bg, { normal: tk.activeFill, hover: tk.raise, active: tk.raise, disabled: tk.activeFill }[s], "fill (E17 tinted cap)")
+    color(p.at(1, 0).fg, s === "disabled" ? tk.disabled : tk.accent, "text")
   },
   "keycap.tall": (p, s) => {
     assert.equal(p.row(0), "╭━━━━━━━╮")
@@ -315,14 +326,14 @@ const CHECKS: Record<string, Check> = {
   badge: (p, s) => {
     // §15.7: a leading glyph, no caps.
     assert.equal(p.row(0), "✦ Premium")
-    color(p.at(2, 0).fg, { normal: tk.accent, hover: tk.accent, active: tk.onAccent, disabled: tk.disabled }[s], "text")
+    color(p.at(2, 0).fg, s === "disabled" ? tk.disabled : tk.accent, "text")
     assert.equal(p.at(2, 0).bold, true, "Premium is bold")
-    color(p.at(2, 0).bg, { normal: tk.activeFill, hover: tk.raise, active: tk.accent, disabled: tk.activeFill }[s], "fill")
+    color(p.at(2, 0).bg, { normal: tk.activeFill, hover: tk.raise, active: tk.raise, disabled: tk.activeFill }[s], "fill")
   },
   "badge.none": (p, s) => {
     assert.equal(p.row(0), "! Sin cuenta · ytm login")
-    color(p.at(0, 0).fg, { normal: tk.warn, hover: tk.warn, active: tk.onAccent, disabled: tk.disabled }[s], "warn")
-    color(p.at(p.find("y")!.x, 0).fg, { normal: tk.warn, hover: tk.warn, active: tk.onAccent, disabled: tk.disabled }[s], "login hint in warn")
+    color(p.at(0, 0).fg, s === "disabled" ? tk.disabled : tk.warn, "warn")
+    color(p.at(p.find("y")!.x, 0).fg, s === "disabled" ? tk.disabled : tk.warn, "login hint in warn")
   },
   connection: (p, s) => {
     assert.equal(p.row(0), "● YT Music")
@@ -339,7 +350,8 @@ const CHECKS: Record<string, Check> = {
     assert.equal(p.at(0, 0).ch, "╭")
     color(p.at(0, 0).fg, s === "disabled" ? tk.disabled : tk.accent, "accent frame")
     const play = p.find("R")!
-    color(p.at(play.x, play.y).bg, s === "hover" || s === "active" ? tk.accent : tk.panel, "selected item fill")
+    color(p.at(play.x, play.y).bg, s === "hover" || s === "active" ? tk.activeFill : tk.panel, "selected item: an active-fill tint, never a solid accent block")
+    if (s === "hover" || s === "active") color(p.at(play.x, play.y).fg, tk.accent, "selected item text in accent")
     assert.ok(p.row(3).includes("────"), "separator")
     color(p.at(5, 3).fg, tk.rule, "separator rule")
     if (s === "disabled") color(p.at(p.find("N")!.x, 2).fg, tk.disabled, "disabled item")
