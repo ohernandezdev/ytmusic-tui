@@ -5,7 +5,7 @@ import { Analyzer, PcmStore } from "./analysis.ts"
 import { Art } from "./art.ts"
 import { cookieHeader } from "./auth.ts"
 import { DEMO, DemoMusic } from "./demo.ts"
-import { detectTier, PREMIUM_FORMAT, PREMIUM_ITAGS, type Tier } from "./tier.ts"
+import { detectTier, type Tier } from "./tier.ts"
 import { clampVolume, configDir, cookiesPath, type EqState, hasCookies, loadState, saveState } from "./config.ts"
 import { afOf, MOOD_PRESETS, PRESETS } from "./eq.ts"
 import { daemonAlive } from "./launch.ts"
@@ -17,7 +17,7 @@ import { pidPath, socketPath, stateDir } from "./paths.ts"
 import { classify, decide } from "./policy.ts"
 import { Player } from "./player.ts"
 import { readLines, RpcError, send } from "./rpc.ts"
-import { SIGNED_OUT_FORMAT, Streams } from "./stream.ts"
+import { HLS_FORMAT, Streams } from "./stream.ts"
 import {
   appendHistory,
   buildTaste,
@@ -60,12 +60,9 @@ class Daemon {
   private music = DEMO ? new DemoMusic(uiLang()) : new YTMusic(cookieHeader(), undefined, uiLang())
   private cookies = !DEMO && hasCookies() ? cookiesPath() : null
   private tier: Tier | "unknown" = "unknown"
-  // Signed out, youtubei.js' direct URLs answer 403 to mpv: yt-dlp's HLS audio instead.
-  private streams = new Streams(
-    this.cookies,
-    this.cookies ? (id) => this.music.streamUrl(id, this.tier === "premium" ? PREMIUM_ITAGS : []) : null,
-    () => (!this.cookies ? SIGNED_OUT_FORMAT : this.tier === "premium" ? PREMIUM_FORMAT : "bestaudio"),
-  )
+  // youtubei.js' direct URLs (and yt-dlp's) answer 403 to mpv past the first ~1 MB, signed in or
+  // out (stream.ts): yt-dlp's HLS audio for everyone, the account's cookies when signed in.
+  private streams = new Streams(this.cookies, null, () => HLS_FORMAT)
   private pcm = Object.assign(new PcmStore(), {
     onFail: async (id: string, failure: { code: number | null; stderr: string }) => {
       log(`pcm ${id}: ffmpeg exited ${failure.code}: ${failure.stderr.replace(/\s+/g, " ").trim()}`)
@@ -74,7 +71,8 @@ class Daemon {
   })
   private analyzer = new Analyzer()
   private art = new Art(() => undefined)
-  private features = new FeatureStore(this.music, this.cookies ? null : (id) => this.streams.url(id).then((url) => ({ url, duration: 0 })))
+  // The analysis decodes the same HLS audio (youtubei.js' direct URLs stop after ~1 MB, stream.ts).
+  private features = new FeatureStore(this.music, (id) => this.streams.url(id).then((url) => ({ url, duration: 0 })))
   private player: Player
   private server = createServer((socket) => this.connection(socket))
 

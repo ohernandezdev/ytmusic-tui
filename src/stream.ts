@@ -6,10 +6,14 @@ const PREFETCH_PARALLEL = 2
 // track (measured). If it fails, yt-dlp's defaults are tried once.
 const FAST = ["--extractor-args", "youtube:player_client=web_music;player_skip=webpage,configs"]
 /**
- * Without an account, YouTube answers 403 to mpv and ffmpeg on the plain audio URLs (only yt-dlp's
- * own chunked download gets through), but serves the HLS audio (234: AAC 128 kbps) to anyone.
+ * YouTube answers 403 to mpv and ffmpeg on the plain audio URLs past their first ~1 MB (only
+ * yt-dlp's own chunked download gets through): without an account since 2025, and since
+ * 2026-12 signed in too, for youtubei.js' deciphered URLs and `yt-dlp -g`'s alike (measured:
+ * `bytes=0-999999` 206, `bytes=0-1499999` 403). The HLS audio (234: AAC 128 kbps) plays to the
+ * end for everyone, so it's the stream: signed out and signed in.
  */
-export const SIGNED_OUT_FORMAT = "234/bestaudio[protocol^=m3u8]/bestaudio"
+export const HLS_FORMAT = "234/bestaudio[protocol^=m3u8]/bestaudio"
+export const SIGNED_OUT_FORMAT = HLS_FORMAT
 
 /**
  * Direct audio URLs from yt-dlp (`-f bestaudio -g`), resolved once per video and kept while they're
@@ -88,8 +92,8 @@ export class Streams {
         // yt-dlp below.
       }
     }
-    // The web music client only helps signed in; signed out, yt-dlp's defaults find the HLS audio.
-    if (!this.cookies) return await this.run(id, [])
+    // The web music client offers no HLS: yt-dlp's default clients find it, signed in or out.
+    if (!this.cookies || this.format().startsWith("234")) return await this.run(id, [])
     try {
       return await this.run(id, FAST)
     } catch {

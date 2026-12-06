@@ -4,7 +4,7 @@ import { connect, type Socket } from "node:net"
 import { join } from "node:path"
 import { findExecutable, installHint } from "./doctor.ts"
 import { ipcDir } from "./paths.ts"
-import { SIGNED_OUT_FORMAT } from "./stream.ts"
+import { HLS_FORMAT } from "./stream.ts"
 
 export interface PlayerEvents {
   /** Something the view shows changed: pause, duration, idle, loading. */
@@ -91,7 +91,8 @@ export class Player {
         // No window, so no on-screen controller or stats scripts (options mpv ≥ 0.28 knows).
         "--osc=no",
         "--load-stats-overlay=no",
-        `--ytdl-format=${this.cookies ? "bestaudio" : SIGNED_OUT_FORMAT}`,
+        // mpv's own ytdl fallback: the HLS audio too (direct URLs stop after ~1 MB, stream.ts).
+        `--ytdl-format=${HLS_FORMAT}`,
         `--ytdl-raw-options=${raw.join(",")}`,
       ]
       if (ytdlp) args.push(`--script-opts=ytdl_hook-ytdl_path=${ytdlp}`)
