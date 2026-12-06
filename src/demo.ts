@@ -104,6 +104,13 @@ export class DemoMusic extends YTMusic {
     return { name: found.name, count: String(tracks.length), owner: DEMO_ACCOUNT, kind: "playlist", thumb: tracks[0]?.thumb ?? "", tracks }
   }
 
+  /** Adds to a demo playlist in memory (the end of the list). */
+  override async addToPlaylist(playlistId: string, videoId: string): Promise<void> {
+    const found = PLAYLISTS.find((p) => p.id === playlistId || p.id === `VL${playlistId}`)
+    if (!found) throw new Error(`no playlist ${playlistId}`)
+    if (!found.tracks.some((t) => t[0] === videoId)) found.tracks.push([videoId, videoId, "", "", 0])
+  }
+
   /** Likes and un-likes in memory (newest first in Liked Music). */
   override async rate(id: string, like: boolean, track?: Track): Promise<void> {
     if (!like) this.liked = this.liked.filter((t) => t.id !== id)

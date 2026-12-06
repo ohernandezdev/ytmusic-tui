@@ -49,7 +49,7 @@ export interface Ctx {
    */
   pixImage?: (key: string, cols: number, rows: number, draw: (w: number, h: number) => Uint8Array | null) => Image | null
   /** An icon's coverage mask at w×h px (for in-process buttons); null until it's rasterized. */
-  iconMask?: (name: string, w: number, h: number, stroke?: number) => Uint8Array | null
+  iconMask?: (name: string, w: number, h: number, stroke?: number, fill?: number) => Uint8Array | null
 }
 
 
@@ -154,6 +154,7 @@ const ICONS = {
   add: ["\u{F0415}", "+"],
   more: ["\u{F01D8}", "⋯"],
   dots3: ["\u{F01D8}", "⋯"],
+  plusBig: ["\u{F0415}", "＋"],
   chevronLeft: ["\u{F0141}", "❮"],
   chevronRight: ["\u{F0142}", "❯"],
   play: ["\u{F040A}", "▶"],

@@ -321,20 +321,20 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
     const spaced = ch - (boxed ? bh : 1) >= 6
     const rows = titleBlock(v, tx, y, tw, { album: size.album, room: ch - (boxed ? bh + 1 : 2), spaced })
     const by = Math.max(y + rows, y + ch - (boxed ? bh : 1))
-    // M14: + opens the song menu (never queues the playing song again); a playlist pick joins it later.
+    // M14: + adds to a playlist (a quick menu of yours; the queue when signed out), never re-queues.
     mark(v.ctx, "E7", { x: tx, y: by, w: Math.min(tw, 28), h: bh })
     if (bigButtons) {
       iconButton(v.ctx, tx, by, { icon: "", big: r.liked ? "heartFull" : "heart", toggled: r.liked, on: v.on.act("like", tr ? { videoId: tr.id, track: tr } : {}) })
-      // + opens the song's menu (queue it, play next, radio…); adding to a playlist joins it there.
-      iconButton(v.ctx, tx + step, by, { icon: "", big: "add", on: v.on.rowMenu("player", 0) })
+      // + adds the song to one of your playlists (the queue when signed out).
+      iconButton(v.ctx, tx + step, by, { icon: "", big: "add", on: v.on.act("playlist.menu") })
       iconButton(v.ctx, tx + step * 2, by, { icon: "", big: "more", on: v.on.rowMenu("player", 0) })
     } else if (boxed) {
       iconButton(v.ctx, tx, by, { icon: r.liked ? icon(v.ctx, "heartFull") : icon(v.ctx, "heart"), toggled: r.liked, on: v.on.act("like", tr ? { videoId: tr.id, track: tr } : {}) })
-      iconButton(v.ctx, tx + 6, by, { icon: icon(v.ctx, "add"), on: v.on.rowMenu("player", 0) })
+      iconButton(v.ctx, tx + 6, by, { icon: icon(v.ctx, "add"), on: v.on.act("playlist.menu") })
       iconButton(v.ctx, tx + 12, by, { icon: icon(v.ctx, "more"), on: v.on.rowMenu("player", 0) })
     } else {
       heart(v.ctx, tx, by, { liked: r.liked, glyphs: [icon(v.ctx, "heart"), icon(v.ctx, "heartFull")], on: v.on.act("like", tr ? { videoId: tr.id, track: tr } : {}) })
-      bareIcon(v.ctx, tx + 2, by, { icon: icon(v.ctx, "add"), on: v.on.rowMenu("player", 0) })
+      bareIcon(v.ctx, tx + 2, by, { icon: icon(v.ctx, "add"), on: v.on.act("playlist.menu") })
       bareIcon(v.ctx, tx + 5, by, { icon: icon(v.ctx, "more"), on: v.on.rowMenu("player", 0) })
     }
   } else emptyBlock(v, tx, y, tw)
@@ -772,7 +772,7 @@ export function tabletCard(v: VM, r: Rect): void {
     const step = bw0 + Math.max(1, Math.round(bw0 * 0.27))
     const by = y + ch - bh0
     iconButton(v.ctx, tx, by, { icon: "", big: rem.liked ? "heartFull" : "heart", toggled: rem.liked, on: v.on.act("like", { videoId: tr!.id, track: tr }) })
-    iconButton(v.ctx, tx + step, by, { icon: "", big: "add", on: v.on.rowMenu("player", 0) })
+    iconButton(v.ctx, tx + step, by, { icon: "", big: "add", on: v.on.act("playlist.menu") })
     iconButton(v.ctx, tx + step * 2, by, { icon: "", big: "more", on: v.on.rowMenu("player", 0) })
   } else emptyBlock(v, tx, y, textW)
   if (ww >= 12) {

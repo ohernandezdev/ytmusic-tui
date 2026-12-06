@@ -69,12 +69,15 @@ function boxedPixel(ctx: Ctx, x: number, y: number, w: number, h: number, p: But
   if (ctx.pixImage && ctx.iconMask && p.big && ctx.cv.inClip({ x, y, w, h })) {
     // The owner's spec where images show: radius 20 % of the height, a 2 px outline, the fill up
     // to it, the icon in a box 40 % of the width by 50 % of the height drawn with a 2 px stroke.
-    const big = p.big === "more" ? "dots3" : p.big
+    // The reference's glyphs: ⋯ as square dots, + with long arms.
+    const big = p.big === "more" ? "dots3" : p.big === "add" ? "plusBig" : p.big
     const image = ctx.pixImage(`button2|${big}|${w}x${h}|${s.line},${s.fill},${s.fg},${bg}|${p.blank ? 1 : 0}`, w, h, (pw, ph) => {
-      const isz = Math.round(Math.min(pw * 0.4, ph * (primary ? 0.42 : 0.5)))
-      // A 2-screen-px stroke: the image is at twice the screen's pixels, the icon spans 90 % of isz.
-      const stroke = Math.round(((4 * 24) / (isz * 0.9)) * 100) / 100
-      const mask = p.blank ? null : ctx.iconMask!(big, isz, isz, stroke)
+      // The icon fills a box 40 % of the width (the reference's heart; the + 35 %), at most 60 % of
+      // the height, the same ratio at every cell size.
+      const isz = Math.round(Math.min(pw * (big === "plusBig" ? 0.35 : 0.4), ph * (primary ? 0.42 : 0.6)))
+      // A 2-screen-px stroke: the image is at twice the screen's pixels, the icon spans all of isz.
+      const stroke = Math.round(((4 * 24) / isz) * 100) / 100
+      const mask = p.blank ? null : ctx.iconMask!(big, isz, isz, stroke, 1)
       if (!p.blank && !mask) return null
       return buttonPixels(pw, ph, { line: s.line, fill: s.fill, fg: s.fg, outer: bg, mask, iconSize: isz })
     })
@@ -97,26 +100,28 @@ function boxedPixel(ctx: Ctx, x: number, y: number, w: number, h: number, p: But
     hit(ctx, { x, y, w, h }, state === "disabled" ? undefined : p.on)
     return
   }
+  // Tall frame (the owner's pick without images): lines on the cells' outer edges, all four of one
+  // weight (▁ / ▔ eighths over and under, quarter blocks at the sides), the fill reaching
+  // them on every side; the icon centered.
+  const rows = primary ? h - 2 : 1
+  const top = primary ? y + 1 : y + Math.floor(h / 2)
+  ctx.cv.fill(x, y, w, h, 0x20, s.fg, bg)
+  for (let i = x + 1; i < x + w - 1; i++) {
+    // A cell is about 1:2: an eighth of its height ≈ a quarter of its width (equal weights).
+    ctx.cv.cell(i, top - 1, 0x2581, s.line, bg)
+    ctx.cv.cell(i, top + rows, 0x2594, s.line, bg)
+  }
+  for (let j = top; j < top + rows; j++) {
+    ctx.cv.cell(x, j, 0x1fb87, s.line, bg)
+    ctx.cv.fill(x + 1, j, w - 2, 1, 0x20, s.fg, s.fill)
+    ctx.cv.cell(x + w - 1, j, 0x258e, s.line, bg)
+  }
   if (!primary) {
-    // Tall: one-eighth lines hugging a tinted middle row (▁ above, ▔ below, ▕ ▏ at the sides).
-    const my = y + Math.floor(h / 2)
-    ctx.cv.fill(x, y, w, h, 0x20, s.fg, bg)
-    for (let i = x + 1; i < x + w - 1; i++) {
-      ctx.cv.cell(i, my - 1, 0x2581, s.line, bg)
-      ctx.cv.cell(i, my + 1, 0x2594, s.line, bg)
-    }
-    ctx.cv.cell(x, my, 0x2595, s.line, bg)
-    ctx.cv.fill(x + 1, my, w - 2, 1, 0x20, s.fg, s.fill)
-    ctx.cv.cell(x + w - 1, my, 0x258f, s.line, bg)
-    if (!p.blank) ctx.cv.put(x + 1 + Math.floor((w - 2 - width(glyph)) / 2), my, glyph, s.fg, s.fill, BOLD)
+    if (!p.blank) ctx.cv.put(x + 1 + Math.floor((w - 2 - width(glyph)) / 2), top, glyph, s.fg, s.fill, BOLD)
     hit(ctx, { x, y, w, h }, state === "disabled" ? undefined : p.on)
     return
   }
-  // Glyph frames draw their line mid-cell: the fill stays inside the outline's cells (a fill
-  // under the edge cells would show outside the line as "ears").
-  box(ctx, { x, y, w, h }, s.line, bg)
-  ctx.cv.fill(x + 1, y + 1, w - 2, h - 2, 0x20, s.fg, s.fill)
-  if (!p.blank) pixelIcon(ctx, x + Math.floor((w - 4) / 2), y + Math.floor((h - 2) / 2), { name: p.big!, size: "lg", fg: s.fg, bg: s.fill })
+  if (!p.blank) pixelIcon(ctx, x + Math.floor((w - 4) / 2), top + Math.floor((rows - 2) / 2), { name: p.big!, size: "lg", fg: s.fg, bg: s.fill })
   hit(ctx, { x, y, w, h }, state === "disabled" ? undefined : p.on)
 }
 

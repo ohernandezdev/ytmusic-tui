@@ -74,6 +74,7 @@ export function classify(method: string, params: Params, current = -1): ActionCl
     case "repeat":
       return "now-playing"
     case "like":
+    case "playlist.add":
     case "auth.reload":
       return "account"
     default:

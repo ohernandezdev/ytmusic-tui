@@ -188,6 +188,22 @@ export const ACTIONS: ActionDef[] = [
     format: (r) => (r.liked ? "♥ Liked" : "♡ Removed from Liked"),
   },
   {
+    id: "playlist.add",
+    cls: "account",
+    label: "action.playlistAdd",
+    group: "playback",
+    args: [{ name: "playlistId", type: "string", positional: true, description: "The playlist (an id from `ytm library`)." }, VIDEO, USER_ASKED],
+    keys: [],
+    mouse: "+ in Now Playing › a playlist",
+    cli: ["playlist", "add"],
+    description: "Add a song (the playing one by default) to one of your playlists.",
+    run: async (ctx, a) => {
+      const t = await target(ctx, a)
+      return ctx.call("playlist.add", { playlistId: String(a.playlistId), ...(t.videoId ? { videoId: t.videoId } : {}), ...statusArgs(a) })
+    },
+    format: (r) => `Added to ${r.playlistId}.`,
+  },
+  {
     id: "shuffle",
     cls: "user-queue",
     label: "action.shuffle",

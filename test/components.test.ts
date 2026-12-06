@@ -123,15 +123,19 @@ const CHECKS: Record<string, Check> = {
   },
   // The image-sized variants (glyph forms here; the image itself in a terminal with images).
   "iconButton.big": (p, s) => {
-    // Without images: the tall frame (▕ ▏ sides, ▁ ▔ edges) around a tinted row, 6×3.
-    assert.equal(p.at(0, 1).ch, "▕")
-    assert.equal(p.at(5, 1).ch, "▏")
+    // Without images: the tall frame: quarter-block sides, eighth-block edges, 6×3.
+    assert.equal(p.at(0, 1).ch, "🮇")
+    assert.equal(p.at(5, 1).ch, "▎")
     assert.equal(p.at(2, 0).ch, "▁")
+    assert.equal(p.at(2, 2).ch, "▔")
     color(p.at(0, 1).fg, { normal: tk.control, hover: tk.accent, active: tk.accent, disabled: tk.disabled }[s], "outline")
   },
-  "primaryButton.big": (p) => {
-    assert.equal(p.at(0, 0).ch, "╭")
-    assert.equal(p.at(0, 3).ch, "╰", "10×4: the 2-row icon exactly in the middle")
+  "primaryButton.big": (p, s) => {
+    // The tall frame around two filled rows: the 2-row icon exactly in the middle, no gap.
+    assert.equal(p.at(3, 0).ch, "▁")
+    assert.equal(p.at(0, 1).ch, "🮇")
+    assert.equal(p.at(3, 3).ch, "▔")
+    if (s !== "disabled") color(p.at(1, 1).bg, s === "active" ? mix(tk.activeFill, tk.accent, 0.16) : tk.activeFill, "the fill reaches the frame")
   },
   "bareIcon.big": (p) => assert.ok(p.row(0).trim() || p.row(1).trim(), "drawn"),
   "toggle.big": (p) => assert.ok(p.row(0).trim() || p.row(1).trim(), "drawn"),

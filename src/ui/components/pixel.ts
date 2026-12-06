@@ -49,8 +49,9 @@ const WEDGE_ICONS: Partial<Record<string, [string, string]>> = {
   next: ["\u{1FB4D}\u{1FB51}\u{1FB3D}▌", "\u{1FB5E}\u{1FB5C}\u{1FB58}▌"],
 }
 const BOX_ICONS: Partial<Record<string, [string, string]>> = {
-  shuffle: ["╺━━▶", "◀━━╸"],
-  repeat: ["┏━━┓", "◀━━┛"],
+  // Sextant middle-third bars: the weight of the wedge prev/next beside them.
+  shuffle: ["🬋🬋🬋▶", "◀🬋🬋🬋"],
+  repeat: ["▗🬋🬋▶", "◀🬋🬋▘"],
 }
 /** Heavier one-row glyphs (B) for terminals that draw wedges from fonts. */
 const BOLD_GLYPHS: Partial<Record<string, string>> = { play: "▶", pause: "▐▐", prev: "▐◀", next: "▶▌" }

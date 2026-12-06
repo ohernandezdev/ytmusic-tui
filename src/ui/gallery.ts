@@ -135,7 +135,7 @@ export async function runGallery(args: string[], theme: { bg: number; accent: nu
     ? {
         octants: true,
         wedges: true,
-        iconMask: (name, w, h, stroke) => images.mask(name, w, h, stroke),
+        iconMask: (name, w, h, stroke, fill) => images.mask(name, w, h, stroke, fill),
         pixImage: (key, c, r, draw) => {
           const w = c * 20
           const h = r * 40

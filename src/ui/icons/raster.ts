@@ -23,10 +23,10 @@ function cacheDir(): string {
 const hex = (c: number) => `#${(c & 0xffffff).toString(16).padStart(6, "0")}`
 
 /** The SVG for an icon in a w×h px canvas: the 24-unit icon scaled to 90 % of the short side, centered. */
-export function iconSvg(name: string, w: number, h: number, color: number, bg: number, stroke = 1.75): string | null {
+export function iconSvg(name: string, w: number, h: number, color: number, bg: number, stroke = 1.75, fill = 0.9): string | null {
   const inner = LUCIDE[name]
   if (!inner) return null
-  const side = Math.min(w, h) * 0.9
+  const side = Math.min(w, h) * fill
   const scale = side / 24
   const ox = (w - side) / 2
   const oy = (h - side) / 2
@@ -63,15 +63,15 @@ export class IconImages {
    * An icon's coverage mask at w×h px (square icons centered), its stroke `stroke` units of 24
    * (the buttons ask for 2 screen px); null until rasterized.
    */
-  mask(name: string, w: number, h: number, stroke = 1.75): Uint8Array | null {
-    const mk = `${name}|${w}x${h}|${stroke}`
+  mask(name: string, w: number, h: number, stroke = 1.75, fill = 0.9): Uint8Array | null {
+    const mk = `${name}|${w}x${h}|${stroke}|${fill}`
     const found = this.masks.get(mk)
     if (found) return found
     if (!this.ffmpeg || !LUCIDE[name] || this.pending.has(mk) || this.failed.has(mk)) return null
     this.pending.add(mk)
     this.queue.push(async () => {
       try {
-        const rgba = await this.render(name, w, h, 0xffffff, 0x000000, stroke)
+        const rgba = await this.render(name, w, h, 0xffffff, 0x000000, stroke, fill)
         const m = new Uint8Array(w * h)
         for (let i = 0; i < m.length; i++) m[i] = rgba[i * 4]!
         this.masks.set(mk, m)
@@ -136,8 +136,8 @@ export class IconImages {
     }
   }
 
-  private async render(name: string, w: number, h: number, color: number, bg: number, stroke = 1.75): Promise<Uint8Array> {
-    const svg = iconSvg(name, w, h, color, bg, stroke)!
+  private async render(name: string, w: number, h: number, color: number, bg: number, stroke = 1.75, fill = 0.9): Promise<Uint8Array> {
+    const svg = iconSvg(name, w, h, color, bg, stroke, fill)!
     const dir = cacheDir()
     const id = createHash("sha1").update(svg).digest("hex")
     const file = join(dir, `${id}.rgba`)

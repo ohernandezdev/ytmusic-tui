@@ -27,6 +27,7 @@ export const LUCIDE: Record<string, string> = {
   "mood.break": "<path d=\"M10 2v2\" /> <path d=\"M14 2v2\" /> <path d=\"M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1\" /> <path d=\"M6 2v2\" />",
   "chevronLeft": "<path d=\"m15 18-6-6 6-6\" />",
   "chevronRight": "<path d=\"m9 18 6-6-6-6\" />",
+  "plusBig": "<path d=\"M2 12h20\" /> <path d=\"M12 2v20\" />",
   "dots3": "<rect x=\"1.75\" y=\"9.75\" width=\"4.5\" height=\"4.5\" stroke-width=\"0\" /> <rect x=\"9.75\" y=\"9.75\" width=\"4.5\" height=\"4.5\" stroke-width=\"0\" /> <rect x=\"17.75\" y=\"9.75\" width=\"4.5\" height=\"4.5\" stroke-width=\"0\" />",
   "add": "<path d=\"M5 12h14\" /> <path d=\"M12 5v14\" />",
   "more": "<circle cx=\"12\" cy=\"12\" r=\"1\" /> <circle cx=\"19\" cy=\"12\" r=\"1\" /> <circle cx=\"5\" cy=\"12\" r=\"1\" />",

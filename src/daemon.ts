@@ -504,6 +504,16 @@ class Daemon {
         this.emit("state-changed", this.statusPayload())
         return { shuffle: this.shuffle }
       }
+      case "playlist.add": {
+        // + in Now Playing, `ytm playlist add`, MCP: a song (the playing one by default) into a playlist.
+        const playlistId = typeof params.playlistId === "string" ? params.playlistId : ""
+        if (!playlistId) throw new RpcError(-32602, "playlistId is required")
+        const playing = this.current >= 0 ? this.queue[this.current] : undefined
+        const videoId = typeof params.videoId === "string" && params.videoId ? params.videoId : (playing?.id ?? "")
+        if (!videoId) throw new RpcError(-32602, "nothing playing", { error: "nothing-playing" })
+        await this.music.addToPlaylist(playlistId, videoId)
+        return { added: true, playlistId, videoId }
+      }
       case "like": {
         const playing = this.current >= 0 ? this.queue[this.current] : undefined
         // A row's song (by id, with its track for the demo library), or what plays.

@@ -100,6 +100,7 @@ One MCP tool per ytm action (the same actions as the TUI's keys and the CLI). Ag
 | `ytm_volume` | `ytm vol` | level? | + - | userAsked | Set or change the volume (0–100); without a level, report it. |
 | `ytm_stop` | `ytm stop` | — | Q | userAsked | Stop the music and the player daemon. |
 | `ytm_like` | `ytm like` | videoId?, on? | L | userAsked | Like or unlike a song (the playing one by default). |
+| `ytm_playlist_add` | `ytm playlist add` | playlistId, videoId? | + in Now Playing | userAsked | Add a song (the playing one by default) to one of your playlists. |
 | `ytm_shuffle` | `ytm shuffle` | on? | S | userAsked | Shuffle the upcoming songs on or off. |
 | `ytm_repeat` | `ytm repeat` | on? | Ctrl+R | userAsked | Repeat the queue on or off. |
 | `ytm_play` | `ytm play` | query?, videoId?, playlistId?, when?, reason? | Enter | userAsked | Play a query, a videoId or a playlist. when=now replaces what plays (agents: userAsked). |

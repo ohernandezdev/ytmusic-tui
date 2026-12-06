@@ -336,6 +336,12 @@ export class YTMusic {
     await yt.actions.execute(like ? "/like/like" : "/like/removelike", { target: { videoId: id }, client: "YTMUSIC" })
   }
 
+  /** Adds a song to one of the account's playlists (`VL…` library ids are accepted). */
+  async addToPlaylist(playlistId: string, videoId: string): Promise<void> {
+    const yt = await this.client
+    await yt.playlist.addVideos(playlistId.replace(/^VL/, ""), [videoId])
+  }
+
   async suggestions(query: string): Promise<string[]> {
     const yt = await this.client
     const sections = (await yt.music.getSearchSuggestions(query)) as Node[]

@@ -732,6 +732,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
 
   /** The page's pills: play, shuffle, radio. */
   async function pageAction(id: string): Promise<unknown> {
+    if (id === "playlist.menu") return playlistMenu()
     const p = s.page
     if (!p) return null
     const tracks = p.tracks
@@ -963,6 +964,30 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     void call("stop")
       .catch(() => undefined)
       .finally(() => close())
+  }
+
+  /**
+   * + in Now Playing (the owner's button spec): your playlists, to add the playing song to; signed
+   * out (no playlists), add it to the queue instead.
+   */
+  function playlistMenu(): null {
+    const tr = s.remote.track
+    if (!tr) return null
+    if (!s.library.loaded && !s.library.loading) loadLibrary(true)
+    const own = s.library.playlists.filter((p) => p.id !== "VLLM")
+    const p = pointer ?? { x: Math.floor(W / 2) - 16, y: Math.floor(H / 2) - 6 }
+    const items: MenuEntry[] = own.length
+      ? own.slice(0, 12).map((pl) => ({
+          label: pl.name,
+          icon: "playlists" as IconName,
+          run: () =>
+            void run("playlist.add", { playlistId: pl.id, videoId: tr.id, userAsked: true }).then((r) => {
+              if (r) toast(t("toast.addedToPlaylist", { name: pl.name }))
+            }),
+        }))
+      : [item("menu.addQueue", "A", () => void run("queue.add", { videoId: tr.id, userAsked: true }), false, "queue")]
+    openMenu(items, p.x, p.y + 1, t("menu.addToPlaylist"))
+    return null
   }
 
   function close(): void {
@@ -2175,7 +2200,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       let seq = sixelCache.get(ck)
       if (!seq) {
         const bg = canvas.bg[im.y * canvas.cols + im.x] ?? 0
-        seq = encodeSixel(fitPixels(im.image, pw, ph, bg), pw, ph)
+        seq = encodeSixel(fitPixels(im.image, pw, ph, bg), pw, ph, bg)
         sixelCache.set(ck, seq)
         if (sixelCache.size > 200) sixelCache.delete(sixelCache.keys().next().value!)
       }
@@ -2205,7 +2230,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const tk = quantize(fade.at(now), depth())
     // §17: pixel icons in sextants, or half blocks when that's the images setting.
     // §17: icons as images where the terminal shows them (kitty graphics), glyphs elsewhere.
-    const ctx: Ctx = { cv: canvas, tk, icons: iconSet(), now, pointer, octants: terminal.octants, wedges: terminal.wedges, sextants: terminal.sextants, controls: process.env.YTM_CONTROLS === "chip" ? "chip" : "tall", frames: frameStyle(ui.frames, terminal), iconImage: images() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined, pixImage: images() ? pixImage : undefined, iconMask: images() ? (name, w, h, stroke) => iconImages.mask(name, w, h, stroke) : undefined }
+    const ctx: Ctx = { cv: canvas, tk, icons: iconSet(), now, pointer, octants: terminal.octants, wedges: terminal.wedges, sextants: terminal.sextants, controls: process.env.YTM_CONTROLS === "chip" ? "chip" : "tall", frames: frameStyle(ui.frames, terminal), iconImage: images() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined, pixImage: images() ? pixImage : undefined, iconMask: images() ? (name, w, h, stroke, fill) => iconImages.mask(name, w, h, stroke, fill) : undefined }
     const r = s.remote
     const playing = !!r.track && !r.paused && !r.loading
     // C9: on pause the levels release over 400 ms, then stop.
