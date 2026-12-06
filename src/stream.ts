@@ -16,9 +16,12 @@ export class Streams {
   private running = 0
   private ytdlp = findExecutable("yt-dlp")
   private cookies: string | null
+  private fast: ((id: string) => Promise<string>) | null
 
-  constructor(cookies: string | null) {
+  /** `fast` resolves first (youtubei.js); yt-dlp is the fallback. */
+  constructor(cookies: string | null, fast: ((id: string) => Promise<string>) | null = null) {
     this.cookies = cookies
+    this.fast = fast
   }
 
   url(id: string): Promise<string> {
@@ -66,6 +69,13 @@ export class Streams {
   }
 
   private async resolve(id: string): Promise<string> {
+    if (this.fast) {
+      try {
+        return await withTimeout(this.fast(id), 5000)
+      } catch {
+        // yt-dlp below.
+      }
+    }
     try {
       return await this.run(id, FAST)
     } catch {
@@ -88,4 +98,20 @@ export class Streams {
       })
     })
   }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("timeout")), ms)
+    promise.then(
+      (v) => {
+        clearTimeout(timer)
+        resolve(v)
+      },
+      (e) => {
+        clearTimeout(timer)
+        reject(e)
+      },
+    )
+  })
 }

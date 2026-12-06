@@ -37,30 +37,57 @@ $ ytm
 
 ## The player
 
-`ytm` opens the UI. Music plays in the daemon, so it keeps playing when the UI closes.
+`ytm` opens the player in the **Classic 2026** skin: a 2000s desktop media player, drawn cell for
+cell in the terminal (spec: `odd/tasks/skin-classic-2026.md`, mockup: `docs/mockups/retro.html`).
+Music plays in the daemon, so it keeps playing when the UI closes.
+
+- **160×48 and up**: the Main window (7-segment clock, live kbps/kHz/stereo from mpv, mini spectrum,
+  marquee, seek, transport, volume, balance), the Equalizer and the Visualization window on the
+  left; the Media Library (search field, BROWSE tree, list) on the right. Now Playing (`5`) is four
+  windows: Album Art, Now Playing, Visualization and Playlist.
+- **Smaller (from 80×24)**: windowshade, a one-row player on top of the Media Library (or of a
+  compact Now Playing). `w` toggles windowshade at full size.
+- Screenshots: `docs/screens/`.
 
 | Key | Action |
 |---|---|
-| `1`–`5`, `Tab` / `Shift+Tab` | Home, Search, Library, Queue, Now Playing |
-| `/` | Search (type, `↑`/`↓` through suggestions, `Enter`) |
+| `1`–`4` | Home, Search, Library, Queue (in the Media Library) |
+| `5` | Now Playing (again: back) |
+| `Tab` / `Shift+Tab` | Focus the next window (Main, EQ, Visualization, tree, list…) |
+| `/` | Search (type, `↑`/`↓` through suggestions, `Enter`; `Esc` leaves) |
+| `↑` / `↓`, `PgUp` / `PgDn` | Move in the focused list or tree; on Main/Now Playing: volume |
 | `Enter` | Play the song (with its automix) or the playlist from that row; open a playlist |
 | `a` | Add the song to the queue |
 | `d` | Remove the queue row |
+| `Esc` / `Backspace` | Back from a playlist; clear the search |
 | `space` | Play / pause |
 | `n` / `p` | Next / previous (`p` after 3 s restarts the track) |
-| `←` / `→` | Seek −5 s / +5 s (on Home and Library they move between cards) |
+| `←` / `→` | Seek −5 s / +5 s |
 | `+` / `-` | Volume ±5 (saved) |
+| `[` / `]` | Balance left / right |
+| `t` | The clock shows remaining time (or click the clock) |
+| `s` | Skin: Classic, Amber, Ice, Album (from the cover); 400 ms crossfade, saved |
+| `w` | Windowshade (at 160×48 and up) |
+| `e` | EQ on / off |
+| EQ focused: `←`/`→`, `↑`/`↓`, `Enter`, `o`, `u` | Pick a band, ±1 dB, next preset, ON, AUTO |
+| `r` / `h` / `l` | Repeat, shuffle, like (the song goes to your Liked songs) |
 | `f` | Fullscreen visualizer (`Esc` or `f` leaves) |
 | `v` | Visualizer mode: Bars, Scope, Plasma (saved) |
-| `c` | Palette: Album, Winamp, Synthwave, Amber CRT, Game Boy, Vaporwave |
+| `c` | Visualizer palette: Album, Winamp, Synthwave, Amber CRT, Game Boy, Vaporwave |
 | `A` | Auto palette (changes every 32 beats; on by default) |
-| `Esc` / `Backspace` | Back from a playlist |
 | `q`, `Ctrl+C` | Close the UI (the music keeps playing) |
 | `Q` | Stop the music and the daemon |
 
+The mouse works too: transport buttons, seek and volume bars (drag), EQ sliders, the tree, rows.
+
+The EQ is real: a preamp and 10 bands through mpv's `af` (`lavfi=[volume, superequalizer]`, plus
+`stereotools` for balance), with presets (Flat, Electronic, Rock, Pop, Dance, Club, Classical,
+Full Bass, Full Treble, Vocal, Soft). AUTO picks a preset from the DJ mood. It's saved in
+`state.json`.
+
 The visualizers analyse the real audio: the daemon decodes the stream with ffmpeg, runs a 2048-point
-FFT on the window at the playback clock, and detects beats from the bass energy. The UI's accent
-color follows the palette, and the Album palette comes from the cover art.
+FFT on the window at the playback clock, and detects beats from the bass energy. Agent and DJ
+indicators are amber (in the Album skin, lit-white when the cover's color is orange or amber).
 
 ## The CLI
 
@@ -108,7 +135,7 @@ machine, in `~/.local/state/ytm/`.
 | Path | What |
 |---|---|
 | `~/.config/ytm/cookies.txt` | Cookies (0600) |
-| `~/.config/ytm/state.json` | Volume and visualizer mode |
+| `~/.config/ytm/state.json` | Volume, visualizer mode, skin, EQ |
 | `~/.cache/ytm/art/` | Cover art, downloaded once and decoded to RGBA |
 | `~/.local/state/ytm/` | `history.jsonl`, `taste.json`, `agent.jsonl`, `daemon.log` |
 | `$XDG_RUNTIME_DIR/ytm/` | The daemon's socket and pidfile |

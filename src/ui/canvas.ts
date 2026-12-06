@@ -1,0 +1,208 @@
+import { type Frame, setCell, truncate, widthOf, write } from "tui"
+
+export const BOLD = 1
+/** A half-block pixel cell, its colors kept packed (32 levels a channel): art, plasma. */
+export const PIX = 2
+/** A half-block pixel cell with exact colors: the clock. */
+export const PIXX = 4
+
+const SPACE = 0x20
+/** A cell whose text is a cluster (wide or several code points): kept in `clusters`. */
+const CLUSTER = -1
+/** The right half of a wide character. */
+const CONT = -2
+
+const ASCII = /^[\x20-\x7e]*$/
+const segmenter = new Intl.Segmenter()
+
+/** Text cut to `w` cells, ending in `…`, without dangling separators before it (as the mockup). */
+export function fit(s: string, w: number): string {
+  if (w <= 0) return ""
+  if (s.includes("\uFE0F")) s = s.replaceAll("\uFE0F", "")
+  if (widthOf(s) <= w) return s
+  if (w === 1) return "…"
+  return truncate(s, w).replace(/[\s\-·,(]+…$/, "…")
+}
+
+/** Letter-spaced window titles: "N O W   P L A Y I N G". */
+export const spaced = (s: string) =>
+  s
+    .split(" ")
+    .map((w) => w.split("").join(" "))
+    .join("   ")
+
+export interface Hit {
+  x: number
+  y: number
+  w: number
+  h: number
+  fn: (x: number, y: number, phase: "down" | "move" | "up") => void
+  drag?: boolean
+}
+
+/**
+ * The screen as the mockup draws it: a cell buffer (character, fg, bg, attributes) with a clip
+ * rect, text, fills, half-block pixel regions and the metal grain, written to tui's cells at the end.
+ */
+export class Canvas {
+  cols = 0
+  rows = 0
+  ch = new Int32Array(0)
+  fg = new Int32Array(0)
+  bg = new Int32Array(0)
+  at = new Uint8Array(0)
+  clusters = new Map<number, string>()
+  hits: Hit[] = []
+  private clip = [0, 0, 0, 0]
+  private styleIds = new Map<number, number>()
+
+  resize(cols: number, rows: number): void {
+    if (cols === this.cols && rows === this.rows) return
+    this.cols = cols
+    this.rows = rows
+    const n = cols * rows
+    this.ch = new Int32Array(n)
+    this.fg = new Int32Array(n)
+    this.bg = new Int32Array(n)
+    this.at = new Uint8Array(n)
+  }
+
+  begin(cols: number, rows: number): void {
+    this.resize(cols, rows)
+    this.clusters.clear()
+    this.hits = []
+    this.noClip()
+  }
+
+  setClip(x0: number, y0: number, x1: number, y1: number): void {
+    this.clip = [x0, y0, x1, y1]
+  }
+
+  noClip(): void {
+    this.clip = [0, 0, this.cols, this.rows]
+  }
+
+  cell(x: number, y: number, ch: number, fg?: number, bg?: number, at = 0): void {
+    const c = this.clip
+    if (x < c[0]! || x >= c[2]! || y < c[1]! || y >= c[3]!) return
+    const i = y * this.cols + x
+    this.ch[i] = ch
+    if (fg !== undefined) this.fg[i] = fg
+    if (bg !== undefined) this.bg[i] = bg
+    this.at[i] = at
+  }
+
+  /** Writes text from `x`; returns the column after it. */
+  put(x: number, y: number, s: string, fg?: number, bg?: number, at = 0): number {
+    // Emoji presentation selectors: terminals disagree on their width (xterm.js 1, tui 2), so
+    // "♥️" draws as "♥", one cell everywhere.
+    if (s.includes("\uFE0F")) s = s.replaceAll("\uFE0F", "")
+    if (ASCII.test(s)) {
+      for (let k = 0; k < s.length; k++) this.cell(x + k, y, s.charCodeAt(k), fg, bg, at)
+      return x + s.length
+    }
+    for (const { segment } of segmenter.segment(s)) {
+      const w = widthOf(segment)
+      if (w <= 0) continue
+      const cp = segment.codePointAt(0)!
+      if (w === 1 && segment.length === String.fromCodePoint(cp).length) this.cell(x, y, cp, fg, bg, at)
+      else {
+        this.cell(x, y, CLUSTER, fg, bg, at)
+        this.clusters.set(y * this.cols + x, segment)
+        if (w === 2) this.cell(x + 1, y, CONT, fg, bg, at)
+      }
+      x += w
+    }
+    return x
+  }
+
+  rput(xr: number, y: number, s: string, fg?: number, bg?: number, at = 0): number {
+    return this.put(xr - widthOf(s) + 1, y, s, fg, bg, at)
+  }
+
+  cput(x: number, w: number, y: number, s: string, fg?: number, bg?: number, at = 0): number {
+    const t = fit(s, w)
+    return this.put(x + Math.floor((w - widthOf(t)) / 2), y, t, fg, bg, at)
+  }
+
+  fill(x: number, y: number, w: number, h: number, ch: number, fg: number, bg: number): void {
+    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.cell(i, j, ch, fg, bg, 0)
+  }
+
+  /**
+   * A region of half-block pixels, `w` cols by `2h` pixels: `get(x, y)` is a pixel's color. With
+   * `scan`, each cell's bottom pixel is ×0.9 (scanlines).
+   */
+  pix(x: number, y: number, w: number, h: number, get: (x: number, y: number) => number, scan: boolean, exact = false): void {
+    const c = this.clip
+    for (let j = 0; j < h; j++) {
+      const Y = y + j
+      if (Y < c[1]! || Y >= c[3]!) continue
+      for (let i = 0; i < w; i++) {
+        const X = x + i
+        if (X < c[0]! || X >= c[2]!) continue
+        const k = Y * this.cols + X
+        let b = get(i, j * 2 + 1)
+        if (scan) b = (Math.round(((b >> 16) & 255) * 0.9) << 16) | (Math.round(((b >> 8) & 255) * 0.9) << 8) | Math.round((b & 255) * 0.9)
+        this.ch[k] = 0x2580
+        this.fg[k] = get(i, j * 2)
+        this.bg[k] = b
+        this.at[k] = exact ? PIXX : PIX
+      }
+    }
+  }
+
+  hit(x: number, y: number, w: number, h: number, fn: Hit["fn"], drag = false): void {
+    this.hits.push({ x, y, w, h, fn, drag })
+  }
+
+  /** `░` in the grain color on empty metal where (x·7 + y·13) mod 5 = 0. */
+  grain(metal: number, grain: number): void {
+    for (let y = 0; y < this.rows; y++) {
+      for (let x = 0; x < this.cols; x++) {
+        const i = y * this.cols + x
+        if (this.ch[i] === SPACE && this.bg[i] === metal && this.at[i] === 0 && (x * 7 + y * 13) % 5 === 0) {
+          this.ch[i] = 0x2591
+          this.fg[i] = grain
+        }
+      }
+    }
+  }
+
+  /** Writes the buffer into the frame's cells. tui's renderer then writes only what changed. */
+  flush(frame: Frame): void {
+    const cells = frame.cells
+    const styles = frame.styles
+    if (this.styleIds.size > 20000) this.styleIds.clear()
+    const cols = Math.min(this.cols, cells.columns)
+    const rows = Math.min(this.rows, cells.rows)
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const i = y * this.cols + x
+        const ch = this.ch[i]!
+        if (ch === CONT) continue
+        const fg = this.fg[i]!
+        const bg = this.bg[i]!
+        const at = this.at[i]!
+        let style: number
+        if (at & PIX) style = styles.rgb(fg, bg)
+        else {
+          const bold = at & BOLD
+          const key = (bold ? 281474976710656 : 0) + fg * 16777216 + bg
+          let id = this.styleIds.get(key)
+          if (id === undefined) {
+            id = styles.style({ fg: hexOf(fg), bg: hexOf(bg), bold: bold !== 0 })
+            this.styleIds.set(key, id)
+          }
+          style = id
+        }
+        if (ch === CLUSTER) write(cells, x, y, this.clusters.get(i) ?? " ", style, Math.min(cols, x + 2))
+        else setCell(cells, x, y, ch, style)
+      }
+    }
+  }
+}
+
+function hexOf(c: number): `#${string}` {
+  return `#${(c & 0xffffff).toString(16).padStart(6, "0")}`
+}

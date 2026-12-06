@@ -60,82 +60,63 @@ const press = (key: string) => {
   app.press(key)
 }
 
-/** Picks a palette by index with `c` (Album 0, Synthwave 2). */
-async function palette(index: number): Promise<void> {
-  while (ytm.state.palette !== index) press("c")
-  await sleep(900)
-}
+const ready = () => waitFor(() => ytm.state.connected && !ytm.state.home.loading, 20_000, "home")
 
 try {
-  await waitFor(() => ytm.state.connected && !ytm.state.home.loading, 20_000, "home")
-  // Auto off: the palette must stay the one each capture is named after.
+  await ready()
+  const client = await ytm.client()
+  // The EQ curve of the mockup (this daemon's state is read-only: nothing is saved).
+  await client.call("eq.set", { preset: "Electronic" })
+  // Auto palette off: each capture keeps the palette it's named after.
   press("A")
-  await sleep(5000)
-  await capture("home-160x48")
   press("/")
-  app.type("Daft Punk Get Lucky")
+  app.type("daft punk get lucky")
   press("enter")
   await waitFor(() => ytm.state.search.results.length > 0, 15_000, "results")
-  await sleep(500)
-  await capture("search-160x48")
-  press("3")
-  await waitFor(() => ytm.state.library.loaded, 20_000, "library")
-  await sleep(4000)
-  await capture("library-160x48")
-  press("right")
-  press("enter")
-  await waitFor(() => ytm.state.playlist?.data, 20_000, "playlist")
-  await sleep(3000)
-  await capture("playlist-160x48")
-  press("escape")
-  press("2")
+  press("down")
   press("enter")
   await waitFor(() => ytm.state.remote.playing, 20_000, "playing")
-  await sleep(4000)
+  await waitFor(() => ytm.state.queue.length > 1 && ytm.state.library.loaded, 20_000, "queue and library")
+  press("up")
+  await sleep(6000)
+  await capture("search-classic-160x48")
+  press("1")
+  await sleep(1500)
+  press("down")
+  press("down")
+  await capture("home-classic-160x48")
+  press("3")
+  await sleep(800)
+  press("down")
+  await capture("library-classic-160x48")
   press("4")
-  await sleep(500)
-  await capture("queue-160x48")
+  await sleep(800)
+  await capture("queue-classic-160x48")
+  // Now Playing with Plasma, as in the mockup.
+  ytm.state.mode = 2
   press("5")
   await sleep(2500)
-  await capture("now-160x48")
-
-  // Visualizers: each mode in Album and Synthwave, in Now Playing and fullscreen.
-  for (const paletteName of ["album", "synthwave"]) {
-    await palette(paletteName === "album" ? 0 : 2)
-    for (let m = 0; m < 3; m++) {
-      while (ytm.state.mode !== m) press("v")
-      const mode = ["bars", "scope", "plasma"][m]
-      await sleep(1200)
-      await capture(`vis-${mode}-${paletteName}-now-160x48`)
-      press("f")
-      await sleep(1200)
-      await capture(`vis-${mode}-${paletteName}-full-160x48`)
-      await sleep(4200)
-      await capture(`vis-${mode}-${paletteName}-full-noverlay-160x48`)
-      press("f")
-    }
+  await capture("now-classic-160x48")
+  for (const name of ["amber", "ice", "album"]) {
+    press("s")
+    await sleep(name === "album" ? 3500 : 2000)
+    await capture(`now-${name}-160x48`)
   }
-  while (ytm.state.mode !== 0) press("v")
-  await palette(0)
+  // An agent's mood (past the manual lock with the test clock): its indicators, here in lit-white.
+  await client.call("debug.advance", { ms: 21 * 60_000 })
+  await client.call("mood.set", { mood: "debugging", reason: "tests failing", source: "agent" })
+  await sleep(2500)
+  await capture("now-album-agent-160x48")
+  press("s")
+  ytm.state.mode = 0
+  await sleep(1800)
 
   await size(80, 24)
-  for (const [key, name] of [["1", "home"], ["2", "search"], ["3", "library"]] as const) {
+  for (const [key, name] of [["2", "search"], ["1", "home"], ["3", "library"], ["4", "queue"], ["5", "now"]] as const) {
     press(key)
-    await sleep(1500)
-    await capture(`${name}-80x24`)
+    await sleep(1800)
+    await capture(`${name}-classic-80x24`)
   }
-  press("right")
-  press("enter")
-  await waitFor(() => ytm.state.playlist?.data, 20_000, "playlist")
-  await sleep(2500)
-  await capture("playlist-80x24")
-  press("escape")
-  press("4")
-  await sleep(500)
-  await capture("queue-80x24")
-  press("5")
-  await sleep(1500)
-  await capture("now-80x24")
   await size(60, 20)
   await capture("too-small-60x20")
   writeFileSync(join(out, "sizes.json"), JSON.stringify(sizes, null, 2))

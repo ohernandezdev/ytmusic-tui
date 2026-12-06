@@ -31,6 +31,12 @@ export class Player {
   audioStartedAt = 0
   /** The last ask-to-audio time, in ms. */
   lastStartup = 0
+  /** Live stream info from mpv: bits a second, samples a second, channels. */
+  bitrate = 0
+  samplerate = 0
+  channels = 0
+  /** The audio filter chain (mpv `af`): the EQ and balance. */
+  af = ""
   // Between pending() and the new file's start-file, time-pos still describes the old file.
   private awaitingStart = false
 
@@ -77,6 +83,7 @@ export class Player {
         `--ytdl-raw-options=${raw.join(",")}`,
       ]
       if (ytdlp) args.push(`--script-opts=ytdl_hook-ytdl_path=${ytdlp}`)
+      if (this.af) args.push(`--af=${this.af}`)
       const child = spawn(mpv, args, { stdio: "ignore" })
       this.process = child
       // mpv never outlives this process, even when it crashes.
@@ -105,7 +112,7 @@ export class Player {
         socket.setEncoding("utf8")
         socket.on("connect", () => {
           this.socket = socket
-          for (const [i, name] of ["time-pos", "duration", "pause", "idle-active", "volume"].entries()) {
+          for (const [i, name] of ["time-pos", "duration", "pause", "idle-active", "volume", "audio-bitrate", "audio-params/samplerate", "audio-params/channel-count"].entries()) {
             this.send(["observe_property", i + 1, name]).catch(() => undefined)
           }
           resolve()
@@ -165,7 +172,14 @@ export class Player {
           }
           return
         }
-        if (name === "duration") this.duration = typeof data === "number" ? data : 0
+        if (name === "audio-bitrate") {
+          // VBR: it changes several times a second; read on demand, no redraw.
+          this.bitrate = typeof data === "number" ? data : 0
+          return
+        }
+        if (name === "audio-params/samplerate") this.samplerate = typeof data === "number" ? data : 0
+        else if (name === "audio-params/channel-count") this.channels = typeof data === "number" ? data : 0
+        else if (name === "duration") this.duration = typeof data === "number" ? data : 0
         else if (name === "pause") this.paused = data === true
         else if (name === "idle-active") this.idle = data === true
         else if (name === "volume" && typeof data === "number") this.volume = Math.round(data)
@@ -253,6 +267,11 @@ export class Player {
     else this.timePos = Math.max(0, this.timePos + seconds)
     this.timeAt = performance.now()
     await this.send(["seek", seconds, mode])
+  }
+
+  async setAf(af: string): Promise<void> {
+    this.af = af
+    if (this.socket) await this.send(["set_property", "af", af])
   }
 
   async setVolume(volume: number): Promise<void> {

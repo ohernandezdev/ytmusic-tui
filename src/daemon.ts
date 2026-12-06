@@ -4,7 +4,8 @@ import { join } from "node:path"
 import { Analyzer, PcmStore } from "./analysis.ts"
 import { Art } from "./art.ts"
 import { cookieHeader } from "./auth.ts"
-import { clampVolume, cookiesPath, hasCookies, loadState, saveState } from "./config.ts"
+import { clampVolume, cookiesPath, type EqState, hasCookies, loadState, saveState } from "./config.ts"
+import { afOf, MOOD_PRESETS, PRESETS } from "./eq.ts"
 import { daemonAlive } from "./launch.ts"
 import { findMood, MOODS, resolveMood } from "./moods.ts"
 import { pidPath, socketPath, stateDir } from "./paths.ts"
@@ -53,7 +54,7 @@ class Daemon {
   private clients = new Set<Socket>()
   private subscribers = new Set<Socket>()
   private music = new YTMusic(cookieHeader())
-  private streams = new Streams(hasCookies() ? cookiesPath() : null)
+  private streams = new Streams(hasCookies() ? cookiesPath() : null, (id) => this.music.streamUrl(id))
   private pcm = new PcmStore()
   private analyzer = new Analyzer()
   private art = new Art(() => undefined)
@@ -69,6 +70,11 @@ class Daemon {
   private dj = true
   private volume: number
   private userPaused = false
+  private eq: EqState
+  private repeat = false
+  private shuffle = false
+  private liked = new Set<string>()
+  private likedLoaded = false
 
   // Test hook (YTM_TEST_CLOCK=1): moves the etiquette clock forward.
   private clockOffset = 0
@@ -91,6 +97,7 @@ class Daemon {
   constructor() {
     const state = loadState()
     this.volume = state.volume
+    this.eq = state.eq
     this.player = new Player(this.volume, hasCookies() ? cookiesPath() : null, {
       onChange: () => this.emit("state-changed", this.statusPayload()),
       onEnd: (reason, message) => {
@@ -110,6 +117,8 @@ class Daemon {
 
   /** Listening: mpv starts now (~100 ms), not on the first Enter. */
   ready(): void {
+    this.player.af = afOf(this.eq)
+    this.music.warmPlayer().catch((error) => log(`player client: ${error}`))
     if (this.player.available) this.player.start().catch((error) => log(`mpv: ${error}`))
   }
 
@@ -279,6 +288,60 @@ class Daemon {
         const limit = Number(params.limit ?? 50)
         return readHistory().slice(-(limit > 0 ? limit : 50)).reverse()
       }
+      case "eq.get":
+        return { ...this.eq, presets: PRESETS.map((p) => p.name) }
+      case "eq.set": {
+        const eq = { ...this.eq, gains: this.eq.gains.slice() }
+        if (typeof params.on === "boolean") eq.on = params.on
+        if (typeof params.auto === "boolean") eq.auto = params.auto
+        if (typeof params.preset === "string") {
+          const preset = PRESETS.find((p) => p.name.toLowerCase() === String(params.preset).toLowerCase())
+          if (!preset) throw new RpcError(-32602, `unknown preset; one of: ${PRESETS.map((p) => p.name).join(", ")}`)
+          eq.preset = preset.name
+          eq.gains = preset.gains.slice()
+        }
+        if (Array.isArray(params.gains) && params.gains.length === 11) {
+          eq.gains = (params.gains as number[]).map((g) => Math.max(-12, Math.min(12, Math.round(Number(g) || 0))))
+          eq.preset = "Custom"
+        }
+        if (typeof params.band === "number" && typeof params.delta === "number") {
+          const b = Math.max(0, Math.min(10, params.band | 0))
+          eq.gains[b] = Math.max(-12, Math.min(12, eq.gains[b]! + params.delta))
+          eq.preset = "Custom"
+        }
+        if (typeof params.balance === "number") eq.balance = Math.max(-1, Math.min(1, Math.round(params.balance * 10) / 10))
+        await this.applyEq(eq)
+        return { ...this.eq, presets: PRESETS.map((p) => p.name) }
+      }
+      case "repeat":
+        if (typeof params.on === "boolean") this.repeat = params.on
+        this.emit("state-changed", this.statusPayload())
+        return { repeat: this.repeat }
+      case "shuffle": {
+        if (typeof params.on === "boolean") this.shuffle = params.on
+        if (this.shuffle && this.current >= 0) {
+          const upcoming = this.queue.slice(this.current + 1)
+          for (let i = upcoming.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1))
+            ;[upcoming[i], upcoming[j]] = [upcoming[j]!, upcoming[i]!]
+          }
+          this.queue = [...this.queue.slice(0, this.current + 1), ...upcoming]
+          this.queueChanged()
+        }
+        this.emit("state-changed", this.statusPayload())
+        return { shuffle: this.shuffle }
+      }
+      case "like": {
+        const track = this.current >= 0 ? this.queue[this.current] : undefined
+        if (!track) throw new RpcError(-32602, "nothing playing")
+        if (!this.music.signedIn) throw new RpcError(-32009, "sign in to like songs: run ytm login", { error: "signed-out" })
+        const on = typeof params.on === "boolean" ? params.on : !this.liked.has(track.id)
+        await this.music.rate(track.id, on)
+        if (on) this.liked.add(track.id)
+        else this.liked.delete(track.id)
+        this.emit("state-changed", this.statusPayload())
+        return { liked: on }
+      }
       case "dj": {
         const on = params.on ?? params.state
         if (on !== undefined) this.dj = on === true || on === "on"
@@ -317,6 +380,28 @@ class Daemon {
     }
   }
 
+  private async applyEq(eq: EqState): Promise<void> {
+    this.eq = eq
+    saveState({ eq })
+    await this.player.setAf(afOf(eq)).catch((error) => log(`af: ${error}`))
+    this.emit("state-changed", this.statusPayload())
+  }
+
+  /** The liked songs' ids (the first 500), once: for the LIKE button. */
+  private loadLiked(): void {
+    if (this.likedLoaded || !this.music.signedIn) return
+    this.likedLoaded = true
+    this.music
+      .playlist("VLLM", "playlist", 500)
+      .then((view) => {
+        for (const t of view.tracks) this.liked.add(t.id)
+        this.emit("state-changed", this.statusPayload())
+      })
+      .catch(() => {
+        this.likedLoaded = false
+      })
+  }
+
   private statusPayload(): Record<string, unknown> {
     const track = this.current >= 0 ? (this.queue[this.current] ?? null) : null
     const p = this.player
@@ -336,6 +421,13 @@ class Daemon {
       queueLength: this.queue.length,
       upcoming: Math.max(0, this.queue.length - this.current - 1),
       mpv: p.available,
+      kbps: Math.round(p.bitrate / 1000),
+      khz: Math.round(p.samplerate / 1000),
+      channels: p.channels,
+      eq: this.eq,
+      repeat: this.repeat,
+      shuffle: this.shuffle,
+      liked: track ? this.liked.has(track.id) : false,
       startupMs: Math.round(p.lastStartup),
       at: Date.now(),
     }
@@ -438,7 +530,13 @@ class Daemon {
     const playing = this.current >= 0 ? this.queue[this.current] : undefined
     if (playing) exclude.add(playing.id)
     const taste = this.taste ?? (await this.refreshTaste().catch(() => null))
-    const tracks = await resolveMood(mood, { music: this.music, taste, exclude, previous: this.mood })
+    const tracks = (await resolveMood(mood, { music: this.music, taste, exclude, previous: this.mood })).map((t) =>
+      source === "agent" ? { ...t, by: "agent" as const } : t,
+    )
+    if (this.eq.auto && MOOD_PRESETS[mood.name]) {
+      const preset = PRESETS.find((p) => p.name === MOOD_PRESETS[mood.name])
+      if (preset) await this.applyEq({ ...this.eq, preset: preset.name, gains: preset.gains.slice() })
+    }
     if (!tracks.length) throw new RpcError(-32008, "found nothing for that mood", { error: "no-tracks" })
     const keep = this.current >= 0 ? this.queue.slice(0, this.current + 1) : []
     this.querySerial++
@@ -499,6 +597,7 @@ class Daemon {
     const serial = ++this.playSerial
     const window = new Set([this.queue[index - 1]?.id, track.id, this.queue[index + 1]?.id].filter(Boolean) as string[])
     this.pcm.keep(window)
+    this.loadLiked()
     if (this.player.available) this.player.pending()
     this.emit("track-changed", this.statusPayload())
     if (!this.player.available) return
@@ -531,6 +630,7 @@ class Daemon {
 
   private advance(): void {
     if (this.current >= 0 && this.current + 1 < this.queue.length) this.playIndex(this.current + 1)
+    else if (this.repeat && this.queue.length) this.playIndex(0)
     else this.idle()
   }
 
@@ -607,6 +707,9 @@ class Daemon {
         energy: round(a.energy),
         wave,
         fftMs: round(a.fftMs),
+        kbps: Math.round(p.bitrate / 1000),
+        khz: Math.round(p.samplerate / 1000),
+        channels: p.channels,
         playing,
       }
     }

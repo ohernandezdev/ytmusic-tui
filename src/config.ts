@@ -23,6 +23,33 @@ export interface State {
   volume: number
   /** The visualizer mode: 0 Bars, 1 Scope, 2 Plasma. */
   mode: number
+  /** The skin: 0 Classic, 1 Amber, 2 Ice, 3 Album. */
+  skin: number
+  eq: EqState
+}
+
+export interface EqState {
+  on: boolean
+  auto: boolean
+  preset: string
+  /** Preamp, then the 10 bands, in dB (−12…12). */
+  gains: number[]
+  /** −1 (left) … 1 (right). */
+  balance: number
+}
+
+export const EQ_DEFAULT: EqState = { on: true, auto: false, preset: "Flat", gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], balance: 0 }
+
+function eqOf(raw: unknown): EqState {
+  const e = (raw ?? {}) as Partial<EqState>
+  const gains = Array.isArray(e.gains) && e.gains.length === 11 && e.gains.every((g) => typeof g === "number") ? e.gains.map((g) => Math.max(-12, Math.min(12, g))) : EQ_DEFAULT.gains.slice()
+  return {
+    on: typeof e.on === "boolean" ? e.on : EQ_DEFAULT.on,
+    auto: typeof e.auto === "boolean" ? e.auto : EQ_DEFAULT.auto,
+    preset: typeof e.preset === "string" ? e.preset : EQ_DEFAULT.preset,
+    gains,
+    balance: typeof e.balance === "number" ? Math.max(-1, Math.min(1, e.balance)) : 0,
+  }
 }
 
 /** With `YTM_VOLUME` set (tests), state.json is only read, never written. */
@@ -46,9 +73,10 @@ export function loadState(): State {
   const raw = readRaw()
   let volume = typeof raw.volume === "number" && Number.isFinite(raw.volume) ? clampVolume(raw.volume) : 80
   const mode = typeof raw.mode === "number" && raw.mode >= 0 && raw.mode <= 2 ? Math.floor(raw.mode) : 0
+  const skin = typeof raw.skin === "number" && raw.skin >= 0 && raw.skin <= 3 ? Math.floor(raw.skin) : 0
   const env = process.env.YTM_VOLUME
   if (env !== undefined && env !== "" && Number.isFinite(Number(env))) volume = clampVolume(Number(env))
-  return { volume, mode }
+  return { volume, mode, skin, eq: eqOf(raw.eq) }
 }
 
 /** Merges `patch` into state.json. */

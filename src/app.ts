@@ -1,62 +1,47 @@
-import {
-  type AppOptions,
-  createSpring,
-  createTextEditing,
-  drawImage,
-  type Frame,
-  type Key,
-  matchesShortcut,
-  paint,
-  type Rect,
-  runApp,
-  text,
-  widthOf,
-  wrap,
-} from "tui"
+import { type AppOptions, createTextEditing, type Frame, type Key, matchesShortcut, runApp, widthOf } from "tui"
 import { Art } from "./art.ts"
 import { Client } from "./client.ts"
-import { loadState, saveState } from "./config.ts"
-import { ACCENT, BG, BORDER, clock, ERROR, fit, INDICATOR, mix, pad, SPINNER, SUCCESS, SURFACE, SURFACE2, TEXT, TEXT2, TEXT3, toHex, toInt } from "./theme.ts"
+import { EQ_DEFAULT, type EqState, loadState, saveState } from "./config.ts"
+import { Canvas, fit } from "./ui/canvas.ts"
+import { coverInfo, type CoverInfo, SkinFade, SKINS, skinTokens, type Tokens } from "./ui/skin.ts"
 import {
-  ALBUM_FALLBACK,
-  albumStops,
-  barLayout,
-  drawBars,
-  drawMini,
-  drawPlasma,
-  drawScope,
-  MODES,
-  Palette,
-  PALETTES,
-  PlasmaState,
-  ramp,
-  ScopeTrail,
-  type VisFrame,
-} from "./vis.ts"
+  type Actions,
+  drawArt,
+  drawCompactNP,
+  drawEQ,
+  drawMain,
+  drawML,
+  drawNP,
+  drawPL,
+  drawShade,
+  drawTooSmall,
+  drawViz,
+  type LibModel,
+  type ListModel,
+  mmss,
+  MQ_SEP,
+  type TreeItem,
+  type Ui,
+} from "./ui/windows.ts"
+import { ALBUM_FALLBACK, albumStops, MODES, Palette, PALETTES, ramp, type VisFrame } from "./vis.ts"
 import type { HomeSection, ListEntry, PlaylistSummary, PlaylistView, Track } from "./ytmusic.ts"
 
-export type Tab = "home" | "search" | "library" | "queue" | "now"
+/** The views: the four Media Library views, Now Playing, and the DJ's taste and moods. */
+export type Tab = "home" | "search" | "library" | "queue" | "now" | "taste" | "moods"
 
-export const TABS: { id: Tab; label: string }[] = [
-  { id: "home", label: "Home" },
-  { id: "search", label: "Search" },
-  { id: "library", label: "Library" },
-  { id: "queue", label: "Queue" },
-  { id: "now", label: "Now Playing" },
-]
-
-const HINTS = "space play  n/p next/prev  ←/→ seek  +/- vol  / search  f vis  q close  Q stop"
-const CARD_W = 18
-const CARD_ART_H = 9
-const CARD_GAP = 2
-const CARD_H = CARD_ART_H + 3
-const SKELETON = [0.6, 0.45, 0.7, 0.5, 0.65, 0.4, 0.55, 0.48]
-const VIS_ROWS = 10
-const OVERLAY_MS = 4000
+const VIEW_KEYS: Record<string, Tab> = { "1": "home", "2": "search", "3": "library", "4": "queue", "5": "now" }
+/** Tab cycles window focus, per layout. */
+const FOCUS: Record<string, string[]> = {
+  lib: ["main", "eq", "viz", "tree", "ml"],
+  np: ["art", "np", "viz", "pl"],
+  shade: ["shade", "tree", "ml"],
+  shadeNp: ["shade", "np"],
+}
+const TOAST_MS = 1500
+const ERROR_MS = 3000
 
 interface ListState {
   cursor: number
-  offset: number
 }
 
 interface PlaylistState {
@@ -87,6 +72,13 @@ export interface Remote {
   dj: boolean
   mpv: boolean
   startupMs: number
+  kbps: number
+  khz: number
+  channels: number
+  eq: EqState
+  repeat: boolean
+  shuffle: boolean
+  liked: boolean
 }
 
 export interface State {
@@ -100,11 +92,10 @@ export interface State {
   /** When `remote.position` was heard (performance.now). */
   remoteAt: number
   queue: Track[]
-  home: { loading: boolean; error: string; sections: HomeSection[]; shelf: number; cards: number[]; scroll: number; hscroll: number[] }
+  home: { loading: boolean; error: string; sections: HomeSection[]; shelf: number; list: ListState }
   search: {
     value: string
     cursor: number
-    scrollX: number
     focused: boolean
     submitted: string
     loading: boolean
@@ -114,20 +105,29 @@ export interface State {
     suggestions: string[]
     sugOpen: boolean
     sugIndex: number
+    /** The queries of this session, newest first, with their results. */
+    history: { query: string; results: Track[] }[]
     /** Enter to results on screen, ms. */
     lastMs: number
   }
-  library: { loading: boolean; loaded: boolean; error: string; playlists: PlaylistSummary[]; cursor: number; scroll: number }
+  library: { loading: boolean; loaded: boolean; error: string; playlists: PlaylistSummary[]; list: ListState }
   playlist: PlaylistState | null
   queueList: ListState
-  toast: { text: string; color: string; until: number; spring: ReturnType<typeof createSpring> } | null
+  taste: { artists: { name: string; weight: number }[]; list: ListState }
+  moods: { list: ListState; names: string[] }
+  focus: string
+  /** Windowshade at full size (`w`); below 160×48 it's always on. */
+  shade: boolean
+  skin: number
+  showRemain: boolean
+  eqBand: number
   full: boolean
   mode: number
   palette: number
-  /** Whether the user picked the palette with `c`: tracks then keep it. */
   palettePicked: boolean
   auto: boolean
   vis: VisFrame | null
+  toast: { text: string; color: "lit" | "amber" | "error"; until: number } | null
 }
 
 export interface Ytm {
@@ -163,45 +163,59 @@ const EMPTY_REMOTE: Remote = {
   dj: true,
   mpv: true,
   startupMs: 0,
+  kbps: 0,
+  khz: 0,
+  channels: 0,
+  eq: EQ_DEFAULT,
+  repeat: false,
+  shuffle: false,
+  liked: false,
 }
 
 export function createYtm(options: YtmOptions = {}): Ytm {
   const saved = loadState()
   const state: State = {
-    tab: "home",
+    tab: "search",
     connected: false,
     signedIn: false,
     accountKnown: false,
     account: "",
-    remote: { ...EMPTY_REMOTE, volume: saved.volume },
+    remote: { ...EMPTY_REMOTE, volume: saved.volume, eq: saved.eq },
     remoteAt: performance.now(),
     queue: [],
-    home: { loading: true, error: "", sections: [], shelf: 0, cards: [], scroll: 0, hscroll: [] },
+    home: { loading: true, error: "", sections: [], shelf: 0, list: { cursor: 0 } },
     search: {
       value: "",
       cursor: 0,
-      scrollX: 0,
       focused: false,
       submitted: "",
       loading: false,
       error: "",
       results: [],
-      list: { cursor: 0, offset: 0 },
+      list: { cursor: 0 },
       suggestions: [],
       sugOpen: false,
       sugIndex: -1,
+      history: [],
       lastMs: 0,
     },
-    library: { loading: false, loaded: false, error: "", playlists: [], cursor: 0, scroll: 0 },
+    library: { loading: false, loaded: false, error: "", playlists: [], list: { cursor: 0 } },
     playlist: null,
-    queueList: { cursor: 0, offset: 0 },
-    toast: null,
+    queueList: { cursor: 0 },
+    taste: { artists: [], list: { cursor: 0 } },
+    moods: { list: { cursor: 0 }, names: [] },
+    focus: "ml",
+    shade: false,
+    skin: saved.skin,
+    showRemain: false,
+    eqBand: 0,
     full: false,
     mode: saved.mode,
     palette: 0,
     palettePicked: false,
     auto: true,
     vis: null,
+    toast: null,
   }
 
   let lastFrame: Frame | null = null
@@ -211,11 +225,17 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   const frameTimes: number[] = []
   const frameStamps: number[] = []
   let frameCount = 0
+  const canvas = new Canvas()
   const palette = new Palette()
-  const trail = new ScopeTrail()
-  const plasma = new PlasmaState()
-  let lastInput = performance.now()
-  let overlayTimer: NodeJS.Timeout | undefined
+  const pressed = new Map<string, number>()
+  const miniPeaks = new Float32Array(24)
+  const miniSpeed = new Float32Array(24)
+  let phase = 0
+  let t0 = -1
+  let disposed = false
+  const covers = new Map<string, CoverInfo | null>()
+  const skin = new SkinFade(skinTokens(SKINS[state.skin]!, null))
+  let skinCover: CoverInfo | null = null
 
   // ── Daemon ────────────────────────────────────────────────────────────────
 
@@ -230,7 +250,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       c.onClose = () => {
         state.connected = false
         clientPromise = null
-        toast("Error: lost the player daemon", "error")
+        toast("✕ LOST THE PLAYER DAEMON", "error")
       }
       await c.subscribe(onEvent)
       state.connected = true
@@ -241,10 +261,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     })
     return clientPromise
   }
-  const call = <T = any>(method: string, params: Record<string, unknown> = {}): Promise<T> =>
-    client().then((c) => c.call<T>(method, params))
-  const act = (method: string, params: Record<string, unknown> = {}) =>
-    call(method, params).catch((error) => toast(`Error: ${shortError(error)}`, "error"))
+  const call = <T = any>(method: string, params: Record<string, unknown> = {}): Promise<T> => client().then((c) => c.call<T>(method, params))
+  const act = (method: string, params: Record<string, unknown> = {}) => call(method, params).catch((error) => toast(`✕ ${shortError(error).toUpperCase()}`, "error"))
 
   function setRemote(data: Remote): void {
     const trackChanged = data.track?.id !== state.remote.track?.id
@@ -262,16 +280,17 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       case "queue-changed":
         state.queue = data.tracks as Track[]
         state.remote.index = data.current
+        state.remote.source = data.source
         break
       case "mood-changed":
         state.remote.mood = data.mood
         state.remote.moodReason = data.reason
         break
       case "agent-action":
-        toast(`Agent · ${data.mood} · ${data.reason}`, "agent")
+        toast(`AGENT ▸ ${data.mood}`, "amber")
         break
       case "error":
-        toast(String(data.message), "error")
+        toast(`✕ ${String(data.message).replace(/^Error:\s*/, "").toUpperCase()}`, "error")
         break
     }
     redraw()
@@ -283,13 +302,20 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         const [status, queue] = await Promise.all([call<Remote>("status"), call<{ tracks: Track[] }>("queue.list")])
         setRemote(status)
         state.queue = queue.tracks
+        if (status.track) state.queueList.cursor = Math.max(0, status.index)
         redraw()
         call<{ name: string; signedIn: boolean }>("account")
           .then((a) => {
             state.account = a.name
             state.signedIn = a.signedIn
             state.accountKnown = true
-            if (state.tab === "library") loadLibrary()
+            loadLibrary()
+            redraw()
+          })
+          .catch(() => undefined)
+        call<{ artists: { name: string; weight: number }[] } | null>("taste")
+          .then((t) => {
+            state.taste.artists = t?.artists ?? []
             redraw()
           })
           .catch(() => undefined)
@@ -298,7 +324,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       .catch((error) => {
         state.home.loading = false
         state.home.error = shortError(error)
-        toast(`Error: ${shortError(error)}`, "error")
+        toast(`✕ ${shortError(error).toUpperCase()}`, "error")
       })
   })
 
@@ -310,12 +336,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     call<HomeSection[]>("home")
       .then((sections) => {
         state.home.sections = sections
-        state.home.cards = sections.map(() => 0)
-        state.home.hscroll = sections.map(() => 0)
       })
       .catch((error) => {
         state.home.error = shortError(error)
-        toast(`Error: ${state.home.error}`, "error")
       })
       .finally(() => {
         state.home.loading = false
@@ -334,7 +357,6 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       })
       .catch((error) => {
         state.library.error = shortError(error)
-        toast(`Error: ${state.library.error}`, "error")
       })
       .finally(() => {
         state.library.loading = false
@@ -343,6 +365,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   }
 
   let searchSerial = 0
+  let topPrefetch: NodeJS.Timeout | undefined
   function runSearch(query: string): void {
     const q = query.trim()
     if (!q) return
@@ -357,22 +380,32 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     s.results = []
     s.sugOpen = false
     s.sugIndex = -1
-    s.list = { cursor: 0, offset: 0 }
+    s.list = { cursor: 0 }
+    state.tab = "search"
+    state.playlist = null
     clearTimeout(suggestTimer)
     call<Track[]>("search", { query: q, limit: 20 })
       .then((results) => {
         if (serial !== searchSerial) return
         s.results = results
         s.lastMs = performance.now() - started
+        s.history = [{ query: q, results }, ...s.history.filter((h) => h.query !== q)].slice(0, 5)
         // Enter now plays a result: the results take the keys.
-        if (results.length) s.focused = false
-        // The first result is the likeliest Enter: its stream URL starts resolving now.
+        if (results.length) {
+          s.focused = false
+          state.focus = "ml"
+        }
+        // The likeliest Enter: the first result now, the top 3 after 300 ms on the list.
         if (results[0]) prefetch([results[0].id])
+        clearTimeout(topPrefetch)
+        topPrefetch = setTimeout(() => {
+          if (serial === searchSerial) prefetch(results.slice(0, 3).map((t) => t.id))
+        }, 300)
       })
       .catch((error) => {
         if (serial !== searchSerial) return
         s.error = shortError(error)
-        toast(`Error: ${s.error}`, "error")
+        toast(`✕ ${s.error.toUpperCase()}`, "error")
       })
       .finally(() => {
         if (serial !== searchSerial) return
@@ -408,7 +441,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
 
   let prefetchTimer: NodeJS.Timeout | undefined
   function prefetch(ids: string[]): void {
-    call("prefetch", { ids }).catch(() => undefined)
+    if (ids.length) call("prefetch", { ids }).catch(() => undefined)
   }
   /** The row under the cursor is the next likely Enter: resolve its stream after a short pause. */
   function prefetchSoon(track: Track | undefined): void {
@@ -417,9 +450,10 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     prefetchTimer = setTimeout(() => prefetch([track.id]), 150)
   }
 
-  function openPlaylist(id: string, kind: "playlist" | "album", title: string, thumb: string): void {
-    const view: PlaylistState = { id, kind, title, thumb, back: state.tab, loading: true, error: "", data: null, list: { cursor: 0, offset: 0 } }
+  function openPlaylist(id: string, kind: "playlist" | "album", title: string, thumb: string, back: Tab): void {
+    const view: PlaylistState = { id, kind, title, thumb, back, loading: true, error: "", data: null, list: { cursor: 0 } }
     state.playlist = view
+    state.tab = back
     call<PlaylistView>("playlist", { id, kind })
       .then((data) => {
         view.data = data
@@ -427,7 +461,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       })
       .catch((error) => {
         view.error = shortError(error)
-        toast(`Error: ${view.error}`, "error")
+        toast(`✕ ${view.error.toUpperCase()}`, "error")
       })
       .finally(() => {
         view.loading = false
@@ -441,17 +475,17 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   const playFrom = (tracks: Track[], index: number) => act("play", { tracks, index, when: "now" })
   function append(track: Track): void {
     call("queue.add", { track })
-      .then(() => toast("Added to queue", "success"))
-      .catch((error) => toast(`Error: ${shortError(error)}`, "error"))
+      .then(() => toast("✓ ADDED TO QUEUE", "lit"))
+      .catch((error) => toast(`✕ ${shortError(error).toUpperCase()}`, "error"))
   }
 
-  function toast(message: string, kind: "success" | "error" | "agent"): void {
-    const ms = kind === "success" ? 1500 : 4000
-    const spring = createSpring(widthOf(message) + 4, { stiffness: 700, damping: 52 })
-    spring.to(0)
-    const color = kind === "success" ? SUCCESS : kind === "error" ? ERROR : TEXT
-    state.toast = { text: message, color, until: Date.now() + ms, spring }
-    setTimeout(redraw, ms + 20).unref()
+  let toastTimer: NodeJS.Timeout | undefined
+  function toast(message: string, color: "lit" | "amber" | "error"): void {
+    const ms = color === "error" ? ERROR_MS : TOAST_MS
+    state.toast = { text: message, color, until: performance.now() + ms }
+    clearTimeout(toastTimer)
+    toastTimer = setTimeout(redraw, ms + 10)
+    toastTimer.unref()
     redraw()
   }
 
@@ -462,29 +496,64 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     return r.duration > 0 ? Math.min(moved, r.duration) : moved
   }
 
-  function status(): "idle" | "loading" | "playing" | "paused" {
+  function playState(): "stop" | "pause" | "play" {
     const r = state.remote
-    if (!r.track || !r.mpv) return "idle"
-    if (r.loading) return "loading"
-    return r.paused ? "paused" : "playing"
+    if (!r.track || !r.mpv) return "stop"
+    if (r.paused) return "pause"
+    return "play"
   }
 
-  // ── Palette and accent ────────────────────────────────────────────────────
+  function setVolume(level: number): void {
+    const v = Math.max(0, Math.min(100, Math.round(level)))
+    state.remote.volume = v
+    act("volume", { level: v })
+    toast(`VOL ${v}%`, "lit")
+  }
+
+  function setBalance(value: number): void {
+    const b = Math.max(-1, Math.min(1, Math.round(value * 10) / 10))
+    state.remote.eq = { ...state.remote.eq, balance: b }
+    act("eq.set", { balance: b })
+    toast(b === 0 ? "BAL CENTER" : `BAL ${b < 0 ? "L" : "R"}${Math.round(Math.abs(b) * 100)}`, "lit")
+  }
+
+  function seekBy(seconds: number): void {
+    if (!state.remote.track) return
+    const to = Math.max(0, Math.min(state.remote.duration || 0, position() + seconds))
+    act("seek", { seconds, relative: true })
+    toast(`SEEK TO ${mmss(to)} / ${mmss(state.remote.duration)}`, "lit")
+  }
+
+  function eqSet(params: Record<string, unknown>, label?: string): void {
+    call<EqState>("eq.set", params)
+      .then((eq) => {
+        state.remote.eq = eq
+        if (label) toast(label, "lit")
+        redraw()
+      })
+      .catch((error) => toast(`✕ ${shortError(error).toUpperCase()}`, "error"))
+  }
+
+  // ── Palette, skin, cover ──────────────────────────────────────────────────
 
   const albumRamps = new Map<string, Int32Array>()
   let albumPending = ""
 
-  /** A track started: Album palette, unless the user picked one. */
+  /** A track started: Album palette unless the user picked one; the Album skin follows the cover. */
   function onTrackStart(): void {
-    trail.clear()
     state.vis = null
+    mq.off = 0
+    mq.hold = 1.2
+    mq.acc = 0
     if (!state.palettePicked) setPalette(0)
+    skinCover = null
+    if (SKINS[state.skin] === "Album") applySkin(true)
   }
 
   function setPalette(index: number): void {
     state.palette = index
     const stops = PALETTES[index]!.stops
-    if (stops) palette.set(ramp(stops.map(toInt)), performance.now())
+    if (stops) palette.set(ramp(stops.map((s) => parseInt(s.slice(1), 16))), performance.now())
     else {
       const thumb = state.remote.track?.thumb ?? ""
       const known = albumRamps.get(thumb)
@@ -494,45 +563,112 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     redraw()
   }
 
-  /** Album's ramp once the art's pixels are in. */
-  function albumCheck(): void {
-    if (!albumPending || state.palette !== 0) return
-    const pixels = art.rgba(albumPending, 64)
-    if (!pixels) return
-    const built = ramp(albumStops(pixels))
-    albumRamps.set(albumPending, built)
-    albumPending = ""
-    palette.set(built, performance.now())
+  function coverOf(thumb: string): CoverInfo | null | undefined {
+    if (!thumb) return null
+    if (covers.has(thumb)) return covers.get(thumb)!
+    const pixels = art.rgba(thumb, 46)
+    if (!pixels) return undefined
+    const info = coverInfo(pixels)
+    covers.set(thumb, info)
+    return info
+  }
+
+  function applySkin(crossfade: boolean): void {
+    const name = SKINS[state.skin]!
+    const cover = name === "Album" ? (coverOf(state.remote.track?.thumb ?? "") ?? null) : null
+    skinCover = cover
+    const target = skinTokens(name, cover)
+    if (crossfade) skin.set(target, performance.now())
+    else skin.set(target, -1e9)
+    redraw()
+  }
+
+  /** Album's palette and skin once the cover's pixels are in. */
+  function coverCheck(): void {
+    if (albumPending && state.palette === 0) {
+      const pixels = art.rgba(albumPending, 64)
+      if (pixels) {
+        const built = ramp(albumStops(pixels))
+        albumRamps.set(albumPending, built)
+        albumPending = ""
+        palette.set(built, performance.now())
+      }
+    }
+    if (SKINS[state.skin] === "Album" && !skinCover && state.remote.track?.thumb) {
+      const info = coverOf(state.remote.track.thumb)
+      if (info) applySkin(true)
+    }
+  }
+
+  // ── Marquee: 7 chars/s, a 1.2 s hold whenever its start reaches the left edge ──
+
+  const mq = { off: 0, acc: 0, hold: 1.2, text: "" }
+  function marqueeText(): string {
+    const t = state.remote.track
+    if (!t) return state.connected ? "YTM  ·  CLASSIC 2026" : "CONNECTING…"
+    const artist = (t.artists.split(",")[0] ?? "").trim()
+    return `${artist ? `${artist} - ` : ""}${t.title}${t.duration ? ` (${mmss(t.duration)})` : ""}`
+  }
+  function updateMarquee(dt: number, width: number): void {
+    const text = marqueeText()
+    if (text !== mq.text) {
+      mq.text = text
+      mq.off = 0
+      mq.hold = 1.2
+      mq.acc = 0
+    }
+    if (playState() !== "play" || widthOf(text) <= width) return
+    const L = Array.from(text + MQ_SEP).length
+    if (mq.hold > 0) {
+      mq.hold -= dt
+      return
+    }
+    mq.acc += dt * 7
+    while (mq.acc >= 1) {
+      mq.acc -= 1
+      mq.off++
+      if (mq.off >= L) {
+        mq.off = 0
+        mq.hold = 1.2
+        mq.acc = 0
+        break
+      }
+    }
   }
 
   let beatsSeen = -1
 
-  // ── Visualizer loop: one analysis frame from the daemon per drawn frame ───
+  // ── Visualizer loop: one analysis frame from the daemon per drawn frame, ≤ 60 fps ──
 
   let visRunning = false
   let visTimer: NodeJS.Timeout | null = null
   let visLastAsk = 0
   let visWanted: { count: number; points: number } | null = null
-  /** Asks for the next analysis frame at most every 16 ms (60 fps), one request at a time. */
   function visLoop(): void {
-    if (visRunning || visTimer || !visWanted) return
+    if (disposed || visRunning || visTimer || !visWanted) return
     const wait = visLastAsk + 16 - performance.now()
     if (wait > 0) {
       visTimer = setTimeout(() => {
         visTimer = null
         visLoop()
       }, wait)
+      visTimer.unref()
       return
     }
     visRunning = true
     visLastAsk = performance.now()
-    call<VisFrame>("vis.frame", visWanted)
+    call<VisFrame & { kbps: number; khz: number; channels: number }>("vis.frame", visWanted)
       .then((vis) => {
         if (state.auto && beatsSeen >= 0 && Math.floor(vis.beats / 32) > Math.floor(beatsSeen / 32)) {
           setPalette((state.palette + 1) % PALETTES.length)
         }
         beatsSeen = vis.beats
         state.vis = vis
+        if (vis.kbps !== undefined) {
+          state.remote.kbps = vis.kbps
+          state.remote.khz = vis.khz
+          state.remote.channels = vis.channels
+        }
         redraw()
       })
       .catch(() => undefined)
@@ -542,15 +678,170 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       })
   }
 
-  // Redraws on a timer only while something moves without the visualizer: the knob at 30 fps
-  // while playing, the spinner at 80 ms while loading. Otherwise nothing runs.
-  let ticker: NodeJS.Timeout | null = null
-  let tickerMs = 0
-  function tick(ms: number): void {
-    if (ms === tickerMs) return
-    if (ticker) clearInterval(ticker)
-    ticker = ms ? setInterval(redraw, ms) : null
-    tickerMs = ms
+  // One timer for what moves without the visualizer: blinks (2 Hz), the power-on, a press.
+  let wake: NodeJS.Timeout | null = null
+  let wakeAt = 0
+  function wakeIn(ms: number): void {
+    if (disposed) return
+    const at = performance.now() + ms
+    if (wake && wakeAt <= at) return
+    if (wake) clearTimeout(wake)
+    wakeAt = at
+    wake = setTimeout(() => {
+      wake = null
+      redraw()
+    }, ms)
+    wake.unref()
+  }
+
+  // ── Lists and tree ────────────────────────────────────────────────────────
+
+  const TRACK_COLS = { wide: [{ l: "#", w: 5, r: true }, { l: "Title", f: 2.7 }, { l: "Artist", f: 1.5 }, { l: "Album", f: 1.9 }, { l: "Time", w: 7, r: true }], compact: [{ l: "#", w: 5, r: true }, { l: "Title", f: 2.6 }, { l: "Artist", f: 1.4 }, { l: "Time", w: 7, r: true }] }
+  const trackRows = (tracks: readonly Track[], compact: boolean) =>
+    tracks.map((t) => (compact ? [t.title, t.artists, t.duration ? mmss(t.duration) : ""] : [t.title, t.artists, t.album, t.duration ? mmss(t.duration) : ""]))
+  const totalOf = (tracks: readonly Track[]) => tracks.reduce((a, t) => a + t.duration, 0)
+
+  /** The list the Media Library shows, its cursor, and what Enter on a row does. */
+  function listFor(compact: boolean): { model: ListModel; state: ListState | null; status: string } {
+    const playingId = state.remote.track?.id ?? ""
+    const cols = compact ? TRACK_COLS.compact : TRACK_COLS.wide
+    const p = state.playlist && state.playlist.back === state.tab ? state.playlist : null
+    if (p) {
+      const tracks = p.data?.tracks ?? []
+      return {
+        model: { cols, rows: trackRows(tracks, compact), sel: p.list.cursor, play: tracks.findIndex((t) => t.id === playingId), loading: p.loading, empty: p.error ? `Error: ${p.error}` : "No songs", onRow: (i) => (p.list.cursor = i) },
+        state: p.list,
+        status: p.data ? `${p.data.count || tracks.length} songs · ${mmss(totalOf(tracks))}` : p.title,
+      }
+    }
+    switch (state.tab) {
+      case "search": {
+        const s = state.search
+        return {
+          model: {
+            cols,
+            rows: trackRows(s.results, compact),
+            sel: s.list.cursor,
+            play: s.results.findIndex((t) => t.id === playingId),
+            sort: 0,
+            dir: 1,
+            loading: s.loading,
+            empty: s.submitted ? (s.error ? `Error: ${s.error}` : `No results for "${s.submitted}"`) : "Search songs, albums, artists",
+            onRow: (i) => (s.list.cursor = i),
+          },
+          state: s.list,
+          status: s.results.length ? `${s.results.length} songs · ${mmss(totalOf(s.results))}` : "",
+        }
+      }
+      case "home": {
+        const h = state.home
+        const section = h.sections[h.shelf]
+        const items = section?.items ?? []
+        const kind = (e: ListEntry) => (e.kind === "song" ? "Song" : e.kind === "album" ? "Album" : "Playlist")
+        return {
+          model: {
+            cols: compact ? [{ l: "#", w: 5, r: true }, { l: "Title", f: 2.4 }, { l: "Artist", f: 1.6 }, { l: "Type", w: 9 }] : [{ l: "#", w: 5, r: true }, { l: "Title", f: 2.4 }, { l: "Artist", f: 1.6 }, { l: "Type", w: 9 }, { l: "Time", w: 7, r: true }],
+            rows: items.map((e) => {
+              const sub = e.subtitle.split("•")[0]!.trim()
+              const time = e.track?.duration ? mmss(e.track.duration) : ""
+              return compact ? [e.title, sub, kind(e)] : [e.title, sub, kind(e), time]
+            }),
+            sel: h.list.cursor,
+            play: items.findIndex((e) => e.id === playingId),
+            loading: h.loading,
+            empty: h.error ? `Error: ${h.error}` : "Nothing here yet",
+            onRow: (i) => (h.list.cursor = i),
+          },
+          state: h.list,
+          status: section ? `${items.length} items · ${section.title}` : "",
+        }
+      }
+      case "library": {
+        const l = state.library
+        return {
+          model: {
+            cols: [{ l: "#", w: 5, r: true }, { l: "Playlist", f: 3 }, { l: "Songs", w: 7, r: true }],
+            rows: l.playlists.map((pl) => [pl.name, pl.count]),
+            sel: l.list.cursor,
+            play: -1,
+            loading: l.loading,
+            empty: state.accountKnown && !state.signedIn ? "Sign in to see your library: run ytm login" : l.error ? `Error: ${l.error}` : "No playlists",
+            onRow: (i) => (l.list.cursor = i),
+          },
+          state: l.list,
+          status: `${l.playlists.length} playlists`,
+        }
+      }
+      case "taste":
+        return {
+          model: { cols: [{ l: "#", w: 5, r: true }, { l: "Artist", f: 3 }, { l: "Weight", w: 8, r: true }], rows: state.taste.artists.map((a) => [a.name, String(a.weight)]), sel: state.taste.list.cursor, play: -1, empty: "No taste yet", onRow: (i) => (state.taste.list.cursor = i) },
+          state: state.taste.list,
+          status: `top ${state.taste.artists.length} artists`,
+        }
+      case "moods":
+        return {
+          model: {
+            cols: [{ l: "#", w: 5, r: true }, { l: "Mood", f: 2 }, { l: "Energy", w: 8, r: true }, { l: "Vocals", w: 8 }],
+            rows: MOOD_TABLE.map((m) => [m[0], m[1], m[2]]),
+            sel: state.moods.list.cursor,
+            play: MOOD_TABLE.findIndex((m) => m[0] === state.remote.mood),
+            agentRow: (i) => MOOD_TABLE[i]![0] === state.remote.mood && state.remote.source === "agent",
+            onRow: (i) => (state.moods.list.cursor = i),
+          },
+          state: state.moods.list,
+          status: state.remote.mood ? `mood ${state.remote.mood}` : "10 moods",
+        }
+      default: {
+        const q = state.queue
+        return {
+          model: { cols, rows: trackRows(q, compact), sel: state.queueList.cursor, play: state.remote.index, agentRow: (i) => q[i]?.by === "agent", empty: "Queue is empty · press a on a song to add it", onRow: (i) => (state.queueList.cursor = i) },
+          state: state.queueList,
+          status: `${q.length} tracks · ${mmss(totalOf(q))}`,
+        }
+      }
+    }
+  }
+
+  function treeItems(): TreeItem[] {
+    const items: TreeItem[] = []
+    const plOpen = state.playlist && state.playlist.back === state.tab ? state.playlist : null
+    const home = state.tab === "home"
+    items.push({ t: "Home", sec: true, open: true, sel: home && !state.home.sections.length, go: () => setTab("home") })
+    state.home.sections.forEach((s, i) => items.push({ t: s.title, n: s.items.length, sel: home && state.home.shelf === i, go: () => openSection(i) }))
+    items.push({})
+    const search = state.tab === "search"
+    items.push({ t: "Search", sec: true, open: true, sel: search && !state.search.history.some((h) => h.query === state.search.submitted), go: () => setTab("search") })
+    state.search.history.forEach((h) => items.push({ t: h.query, n: h.results.length, sel: search && state.search.submitted === h.query, go: () => showQuery(h.query) }))
+    items.push({})
+    const library = state.tab === "library"
+    items.push({ t: "Library", sec: true, open: true, sel: library && !plOpen, go: () => setTab("library") })
+    state.library.playlists.forEach((pl) => items.push({ t: pl.name, n: pl.count, sel: library && plOpen?.id === pl.id, go: () => openPlaylist(pl.id, "playlist", pl.name, pl.thumb, "library") }))
+    items.push({})
+    items.push({ t: "Queue", sec: true, open: false, n: state.queue.length, sel: state.tab === "queue", go: () => setTab("queue") })
+    items.push({})
+    items.push({ t: "DJ", sec: true, open: true, agent: state.remote.source === "agent" && !!state.remote.mood })
+    items.push({ t: "Mood", mood: state.remote.mood ?? "", sel: state.tab === "moods", go: () => setTab("moods") })
+    items.push({ t: "Taste profile", n: state.taste.artists.length || "", sel: state.tab === "taste", go: () => setTab("taste") })
+    return items
+  }
+
+  function openSection(i: number): void {
+    state.tab = "home"
+    state.playlist = null
+    state.home.shelf = i
+    state.home.list.cursor = 0
+  }
+
+  function showQuery(query: string): void {
+    const h = state.search.history.find((x) => x.query === query)
+    state.tab = "search"
+    state.playlist = null
+    if (!h) return
+    state.search.submitted = query
+    state.search.value = query
+    state.search.cursor = query.length
+    state.search.results = h.results
+    state.search.list.cursor = 0
   }
 
   // ── View ──────────────────────────────────────────────────────────────────
@@ -559,474 +850,144 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   function view(frame: Frame): void {
     const started = performance.now()
     lastFrame = frame
+    if (t0 < 0) {
+      t0 = started
+      wakeIn(160)
+    }
     const now = started
     const dt = Math.min(0.05, (now - lastViewAt) / 1000)
     lastViewAt = now
     const W = frame.rect.columns
     const H = frame.rect.rows
-    albumCheck()
+    coverCheck()
     if (palette.update(now)) frame.animate()
-    const track = state.remote.track
-    const accentInt = track ? palette.current[200]! : toInt(ACCENT)
-    const accent = toHex(accentInt)
-    const style = (fg: string, bg: string, bold = false) => frame.styles.style({ fg: fg as `#${string}`, bg: bg as `#${string}`, bold })
-    const put = (x: number, y: number, value: string, fg: string, bg: string, bold = false, clip?: Rect) => text(frame, x, y, value, style(fg, bg, bold), clip)
-    const fill = (rect: Rect, bg: string) => paint(frame, rect, { bg: bg as `#${string}` })
-    const spinner = SPINNER[Math.floor(now / 80) % SPINNER.length]!
-    const st = status()
-    let loadingAnything = false
-    let want: { count: number; points: number } | null = null
-
-    fill(frame.rect, BG)
-
-    if (W < 80 || H < 24) {
-      const line1 = "Terminal too small"
-      const line2 = `need 80×24 · have ${W}×${H}`
-      const y = Math.max(0, Math.floor(H / 2) - 1)
-      put(Math.max(0, Math.floor((W - widthOf(line1)) / 2)), y, fit(line1, W), TEXT, BG, true)
-      put(Math.max(0, Math.floor((W - widthOf(line2)) / 2)), y + 1, fit(line2, W), TEXT3, BG)
-      finish(null, false)
-      return
-    }
-
-    // The visualizer in a rect, in the current mode.
-    const drawVis = (rect: Rect, bgAt: (y: number) => number) => {
-      const mode = MODES[state.mode]!
-      const { count } = barLayout(rect.columns)
-      want = { count, points: mode === "Scope" ? rect.columns * 2 : 0 }
-      const vis = state.vis
-      if (!vis) return
-      if (mode === "Bars") drawBars(frame, rect, vis, palette.current, bgAt)
-      else if (mode === "Scope") {
-        trail.push(vis, rect)
-        drawScope(frame, rect, trail, palette.current, bgAt)
-      } else drawPlasma(frame, rect, vis, palette.current, plasma, dt)
-    }
-
-    const progressLine = (x: number, y: number, width: number, bg: string) => {
-      if (!track) return
-      if (st === "loading") {
-        loadingAnything = true
-        put(x, y, spinner, accent, bg)
-        put(x + 1, y, " Loading…", TEXT3, bg)
-        return
+    if (skin.update(now)) frame.animate()
+    const T: Tokens = skin.current
+    const st = playState()
+    const playing = st === "play"
+    // Mini spectrum peaks fall with gravity: their speed grows 2.5 rows/s², reset on a new peak.
+    const bands = state.vis?.bands
+    for (let i = 0; i < 24; i++) {
+      let m = 0
+      if (bands) {
+        const a = 2 + Math.floor((i * 58) / 24)
+        const b = Math.max(a + 1, 2 + Math.floor(((i + 1) * 58) / 24))
+        for (let k = a; k < b; k++) m = Math.max(m, bands[k] ?? 0)
       }
-      const duration = state.remote.duration || track.duration
-      const pos = position(now)
-      const left = clock(pos)
-      const right = clock(duration)
-      put(x, y, left, TEXT3, bg)
-      const barX = x + widthOf(left) + 1
-      const barW = width - widthOf(left) - widthOf(right) - 2
-      if (barW > 2) {
-        const ratio = duration > 0 ? Math.min(1, Math.max(0, pos / duration)) : 0
-        const knob = Math.min(barW - 1, Math.floor(ratio * barW))
-        put(barX, y, "━".repeat(knob), accent, bg)
-        put(barX + knob, y, "●", accent, bg)
-        put(barX + knob + 1, y, "─".repeat(barW - knob - 1), TEXT3, bg)
-      }
-      put(x + width - widthOf(right), y, right, TEXT3, bg)
-    }
-
-    // ── Fullscreen visualizer
-    if (state.full) {
-      const showOverlay = now - lastInput < OVERLAY_MS
-      drawVis({ x: 0, y: 0, columns: W, rows: H }, () => toInt(BG))
-      if (showOverlay && track) {
-        fill({ x: 0, y: 0, columns: W, rows: 1 }, BG)
-        const title = fit(track.title, Math.floor(W * 0.6))
-        put(1, 0, title, TEXT, BG, true)
-        put(1 + widthOf(title) + 2, 0, fit(track.artists, W - widthOf(title) - 4), TEXT2, BG)
-        fill({ x: 0, y: H - 1, columns: W, rows: 1 }, BG)
-        progressLine(1, H - 1, W - 2, BG)
-      }
-      if (showOverlay) {
-        clearTimeout(overlayTimer)
-        overlayTimer = setTimeout(redraw, OVERLAY_MS - (now - lastInput) + 10)
-      }
-      drawToast(frame, W, 0, put, fill)
-      finish(want, loadingAnything)
-      return
-    }
-
-    const wide = W >= 100 && H >= 30
-    const playerRows = wide ? 5 : 3
-    const main: Rect = wide ? { x: 25, y: 0, columns: W - 25, rows: H - playerRows } : { x: 0, y: 2, columns: W, rows: H - 2 - playerRows }
-    const content: Rect = { x: main.x + 2, y: main.y + 1, columns: main.columns - 4, rows: main.rows - 1 }
-    const pixels = (columns: number, rows: number): [number, number] => (frame.graphics ? [columns * 10, rows * 20] : [columns, rows * 2])
-
-    const drawArt = (rect: Rect, url: string, bg: string) => {
-      const [pw, ph] = pixels(rect.columns, rect.rows)
-      const image = url ? art.image(url, pw, ph) : null
-      if (image) {
-        fill(rect, bg)
-        drawImage(frame, rect, image)
-        return
-      }
-      fill(rect, SURFACE2)
-      put(rect.x + Math.floor((rect.columns - 1) / 2), rect.y + Math.floor((rect.rows - 1) / 2), "♪", TEXT3, SURFACE2)
-    }
-
-    const centered = (rect: Rect, message: string, fg = TEXT3, bg = BG) => {
-      const value = fit(message, rect.columns)
-      put(rect.x + Math.max(0, Math.floor((rect.columns - widthOf(value)) / 2)), rect.y + Math.floor(rect.rows / 2), value, fg, bg)
-    }
-
-    const loadingBlock = (rect: Rect, skeleton: boolean) => {
-      loadingAnything = true
-      put(rect.x, rect.y, spinner, accent, BG)
-      put(rect.x + 1, rect.y, " Loading…", TEXT3, BG)
-      if (!skeleton) return
-      const titleX = rect.x + 7
-      const titleW = Math.max(10, Math.floor((rect.columns - 9) * 0.5))
-      for (let i = 0; i < SKELETON.length && 2 + i < rect.rows; i++) {
-        put(titleX, rect.y + 2 + i, "▀".repeat(Math.max(1, Math.round(titleW * SKELETON[i]!))), SURFACE2, BG)
+      const h = Math.min(1, m * 0.92) * 4
+      if (h >= miniPeaks[i]!) {
+        miniPeaks[i] = h
+        miniSpeed[i] = 0
+      } else if (playing) {
+        miniSpeed[i]! += 2.5 * dt
+        miniPeaks[i] = Math.max(0, miniPeaks[i]! - miniSpeed[i]! * dt)
       }
     }
+    if (playing && state.mode === 2) phase += dt * (0.6 + 3.2 * (state.vis?.energy ?? 0))
 
-    const controls = (x: number, y: number, width: number, bg: string) => {
-      const play = st === "playing" ? "❚❚" : "▶"
-      const line = `◀◀   ${play}   ▶▶`
-      const start = x + Math.max(0, Math.floor((width - widthOf(line)) / 2))
-      put(start, y, "◀◀", TEXT2, bg)
-      put(start + 5, y, play, accent, bg)
-      put(start + 5 + widthOf(play) + 3, y, "▶▶", TEXT2, bg)
+    const big = W >= 160 && H >= 48
+    const shade = !big || state.shade
+    const layout = state.full ? "full" : shade ? (state.tab === "now" ? "shadeNp" : "shade") : state.tab === "now" ? "np" : "lib"
+    const group = layout === "full" ? "lib" : layout
+    if (FOCUS[group] && !FOCUS[group]!.includes(state.focus)) state.focus = layout === "np" || layout === "shadeNp" ? "np" : "ml"
+    updateMarquee(dt, layout === "shade" || layout === "shadeNp" ? W - 48 : layout === "np" ? 22 : 23)
+
+    const compact = W - (layout === "lib" ? 57 : 0) < 100
+    const lm = listFor(compact)
+    const q = state.search
+    const lib: LibModel = {
+      query: q.focused ? q.value : state.tab === "search" && !(state.playlist && state.playlist.back === "search") ? q.submitted : "",
+      typing: q.focused,
+      cursor: q.focused ? widthOf(q.value.slice(0, q.cursor)) : 0,
+      tree: treeItems(),
+      list: lm.model,
+      status: lm.status,
+      title: "MEDIA LIBRARY",
+    }
+    const toastNow = state.toast && now < state.toast.until ? state.toast : null
+    if (state.toast && !toastNow) state.toast = null
+    const u: Ui = {
+      c: canvas,
+      T,
+      now,
+      t0,
+      st,
+      track: state.remote.track,
+      position: position(now),
+      duration: state.remote.duration || state.remote.track?.duration || 0,
+      showRemain: state.showRemain,
+      kbps: state.remote.kbps,
+      khz: state.remote.khz,
+      channels: state.remote.channels,
+      volume: state.remote.volume,
+      balance: state.remote.eq.balance,
+      eq: state.remote.eq,
+      eqBand: state.eqBand,
+      repeat: state.remote.repeat,
+      shuffle: state.remote.shuffle,
+      liked: state.remote.liked,
+      focus: state.focus,
+      marquee: toastNow
+        ? { text: toastNow.text, color: toastNow.color === "amber" ? T.amber : toastNow.color === "error" ? T.volHigh : T.lit, off: 0, toast: true }
+        : { text: mq.text, color: T.lit, off: mq.off, toast: false },
+      agent: { active: state.remote.source === "agent" && !!state.remote.track, mood: state.remote.mood ?? "queue" },
+      dj: { on: state.remote.dj, taste: state.taste.artists[0]?.name.toLowerCase() ?? "" },
+      vis: state.vis,
+      miniPeaks,
+      vizMode: state.mode,
+      palette: palette.current,
+      paletteName: PALETTES[state.palette]!.name,
+      phase,
+      queue: state.queue,
+      index: state.remote.index,
+      account: state.account,
+      lib,
+      pressed,
+      act: actions,
     }
 
-    const volume = state.remote.volume
-    const volumeLine = (x: number, y: number, bg: string) => {
-      const filled = Math.round(volume / 10)
-      put(x, y, "vol ", TEXT3, bg)
-      put(x + 4, y, "━".repeat(filled), TEXT2, bg)
-      put(x + 4 + filled, y, "─".repeat(10 - filled), TEXT3, bg)
-      put(x + 14, y, ` ${volume}%`, TEXT2, bg)
-    }
-    const volumeWidth = 14 + widthOf(` ${volume}%`)
-
-    // ── Navigation
-    if (wide) {
-      fill({ x: 0, y: 0, columns: 24, rows: H - playerRows }, SURFACE)
-      for (let y = 0; y < H - playerRows; y++) put(24, y, "│", BORDER, BG)
-      put(2, 1, "♪", accent, SURFACE)
-      put(4, 1, "ytm", TEXT, SURFACE, true)
-      TABS.forEach((tab, i) => {
-        const y = 3 + i
-        if (state.tab === tab.id) {
-          fill({ x: 0, y, columns: 24, rows: 1 }, SURFACE2)
-          put(0, y, "▌", accent, SURFACE2)
-          put(2, y, tab.label, TEXT, SURFACE2, true)
-        } else put(2, y, tab.label, TEXT2, SURFACE)
-      })
-      const accountY = H - playerRows - 2
-      if (state.account) put(2, accountY, fit(state.account, 20), TEXT2, SURFACE)
-      else if (state.accountKnown && !state.signedIn) put(2, accountY, "Signed out", TEXT3, SURFACE)
-    } else {
-      fill({ x: 0, y: 0, columns: W, rows: 1 }, SURFACE)
-      put(1, 0, "♪", accent, SURFACE)
-      put(3, 0, "ytm", TEXT, SURFACE, true)
-      let x = 8
-      for (const tab of TABS) {
-        const active = state.tab === tab.id
-        put(x, 0, tab.label, active ? TEXT : TEXT2, SURFACE, active)
-        if (active) put(x, 1, "━".repeat(widthOf(tab.label)), accent, BG)
-        x += widthOf(tab.label) + 2
-      }
-    }
-
-    // ── Track tables
-    const drawTracks = (rect: Rect, tracks: readonly Track[], list: ListState, focused: boolean, isPlaying: (t: Track, i: number) => boolean) => {
-      const inner = rect.columns - 3
-      const artistW = Math.floor(inner * 0.28)
-      const albumW = wide ? Math.floor(inner * 0.22) : 0
-      const gaps = 2 * (wide ? 4 : 3)
-      const titleW = Math.max(4, inner - 4 - artistW - albumW - 6 - gaps)
-      const numX = rect.x + 1
-      const titleX = numX + 6
-      const artistX = titleX + titleW + 2
-      const albumX = artistX + artistW + 2
-      const timeX = (wide ? albumX + albumW : artistX + artistW) + 2
-      put(numX, rect.y, pad("#", 4, "right"), TEXT3, BG)
-      put(titleX, rect.y, "Title", TEXT3, BG)
-      put(artistX, rect.y, "Artist", TEXT3, BG)
-      if (wide) put(albumX, rect.y, "Album", TEXT3, BG)
-      put(timeX, rect.y, pad("Time", 6, "right"), TEXT3, BG)
-      put(rect.x, rect.y + 1, "─".repeat(rect.columns - 1), BORDER, BG)
-      const visible = Math.max(0, rect.rows - 2)
-      scrollInto(list, tracks.length, visible)
-      for (let row = 0; row < visible; row++) {
-        const index = list.offset + row
-        const t = tracks[index]
-        if (!t) break
-        const y = rect.y + 2 + row
-        const hovered = focused && index === list.cursor
-        const bg = hovered ? SURFACE2 : BG
-        if (hovered) {
-          fill({ x: rect.x, y, columns: rect.columns - 1, rows: 1 }, SURFACE2)
-          put(rect.x, y, "▌", accent, SURFACE2)
-        }
-        const playing = isPlaying(t, index)
-        if (playing && st === "playing") put(numX, y, pad(INDICATOR[Math.floor(now / 300) % 3]!, 4, "right"), accent, bg)
-        else if (playing) put(numX, y, pad("▃▃▃", 4, "right"), TEXT3, bg)
-        else put(numX, y, pad(String(index + 1), 4, "right"), TEXT3, bg)
-        put(titleX, y, pad(t.title, titleW), playing ? accent : TEXT, bg)
-        put(artistX, y, pad(t.artists, artistW), TEXT2, bg)
-        if (wide) put(albumX, y, pad(t.album, albumW), TEXT2, bg)
-        put(timeX, y, pad(t.duration ? clock(t.duration) : "", 6, "right"), TEXT3, bg)
-      }
-      if (tracks.length > visible && visible > 0) {
-        const barX = rect.x + rect.columns - 1
-        const thumb = Math.max(1, Math.round((visible * visible) / tracks.length))
-        const top = Math.round((list.offset / Math.max(1, tracks.length - visible)) * (visible - thumb))
-        for (let row = 0; row < visible; row++) {
-          const on = row >= top && row < top + thumb
-          put(barX, rect.y + 2 + row, on ? "┃" : "│", on ? TEXT3 : BORDER, BG)
-        }
-      }
-    }
-
-    const card = (x: number, y: number, title: string, subtitle: string, thumb: string, focused: boolean) => {
-      drawArt({ x, y, columns: CARD_W, rows: CARD_ART_H }, thumb, BG)
-      put(x, y + CARD_ART_H, fit(title, CARD_W), focused ? accent : TEXT, BG)
-      put(x, y + CARD_ART_H + 1, fit(subtitle, CARD_W), TEXT2, BG)
-      if (focused) put(x, y + CARD_ART_H + 2, "▔".repeat(CARD_W), accent, BG)
-    }
-
-    const playingId = track?.id ?? ""
-    const byId = (t: Track) => t.id === playingId
-
-    // ── Main pane
-    const p = state.playlist && state.playlist.back === state.tab ? state.playlist : null
-    if (p) {
-      drawArt({ x: content.x, y: content.y, columns: 14, rows: 7 }, p.data?.thumb || p.thumb, BG)
-      const tx = content.x + 16
-      const tw = content.columns - 16
-      put(tx, content.y + 1, p.kind === "album" ? "ALBUM" : "PLAYLIST", TEXT3, BG)
-      put(tx, content.y + 2, fit(p.data?.name || p.title, tw), TEXT, BG, true)
-      if (p.data) {
-        const total = p.data.tracks.reduce((sum, t) => sum + t.duration, 0)
-        const meta = [p.data.owner, `${p.data.count || p.data.tracks.length} songs`, clock(total)].filter(Boolean).join(" · ")
-        put(tx, content.y + 3, fit(meta, tw), TEXT2, BG)
-      }
-      const table: Rect = { x: content.x, y: content.y + 8, columns: content.columns, rows: content.rows - 8 }
-      if (p.loading) loadingBlock(table, true)
-      else if (p.error) centered(table, `Error: ${p.error}`, ERROR)
-      else if (p.data && !p.data.tracks.length) centered(table, "No songs")
-      else if (p.data) drawTracks(table, p.data.tracks, p.list, true, byId)
-    } else if (state.tab === "home") {
-      const h = state.home
-      if (h.loading) loadingBlock(content, false)
-      else if (h.error && !h.sections.length) centered(content, `Error: ${h.error}`, ERROR)
-      else if (!h.sections.length) centered(content, "Nothing here yet")
-      else {
-        const shelfH = 2 + CARD_H
-        const fits = Math.max(1, Math.floor(content.rows / shelfH))
-        if (h.shelf < h.scroll) h.scroll = h.shelf
-        if (h.shelf >= h.scroll + fits) h.scroll = h.shelf - fits + 1
-        const perView = Math.max(1, Math.floor((content.columns + CARD_GAP) / (CARD_W + CARD_GAP)))
-        for (let i = 0; i < fits; i++) {
-          const index = h.scroll + i
-          const section = h.sections[index]
-          if (!section) break
-          const y = content.y + i * shelfH
-          put(content.x, y + 1, fit(section.title, content.columns), TEXT, BG, true)
-          const focusedCard = h.cards[index] ?? 0
-          let start = h.hscroll[index] ?? 0
-          if (focusedCard < start) start = focusedCard
-          if (focusedCard >= start + perView) start = focusedCard - perView + 1
-          h.hscroll[index] = start
-          for (let c = 0; c < perView; c++) {
-            const entry = section.items[start + c]
-            if (!entry) break
-            card(content.x + c * (CARD_W + CARD_GAP), y + 2, entry.title, entry.subtitle, entry.thumb, index === h.shelf && start + c === focusedCard)
-          }
-        }
-      }
-    } else if (state.tab === "search") {
-      const s = state.search
-      const boxW = content.columns
-      const border = s.focused ? accent : BORDER
-      const bx = content.x
-      const by = content.y
-      put(bx, by, "╭" + "─".repeat(boxW - 2) + "╮", border, BG)
-      put(bx, by + 1, "│", border, BG)
-      fill({ x: bx + 1, y: by + 1, columns: boxW - 2, rows: 1 }, SURFACE)
-      put(bx + boxW - 1, by + 1, "│", border, BG)
-      put(bx, by + 2, "╰" + "─".repeat(boxW - 2) + "╯", border, BG)
-      put(bx + 2, by + 1, "/ ", TEXT3, SURFACE)
-      const fieldX = bx + 4
-      const fieldW = boxW - 6
-      if (!s.value) {
-        put(fieldX, by + 1, fit("Search songs, albums, artists", fieldW), TEXT3, SURFACE)
-        if (s.focused) frame.cursor = { x: fieldX, y: by + 1 }
+    canvas.begin(W, H)
+    if (W < 80 || H < 24) drawTooSmall(u, W, H)
+    else {
+      canvas.fill(0, 0, W, H, 0x20, T.ink, T.desk)
+      if (layout === "full") drawViz(u, 0, 0, W, H)
+      else if (layout === "np") {
+        const coverPx = state.remote.track?.thumb ? art.rgba(state.remote.track.thumb, 46) : null
+        drawArt(u, 0, 0, coverPx)
+        drawNP(u, 50, 0, W - 50)
+        drawViz(u, 0, 28, W - 56, H - 28)
+        drawPL(u, W - 56, 28, 56, H - 28, queueModel())
+      } else if (layout === "lib") {
+        drawMain(u, 0, 0)
+        drawEQ(u, 0, 16)
+        drawViz(u, 0, 29, 56, H - 29)
+        drawML(u, 57, 0, W - 57, H)
+        suggestions(u, 60, 4)
       } else {
-        const before = widthOf(s.value.slice(0, s.cursor))
-        if (before < s.scrollX) s.scrollX = before
-        if (before > s.scrollX + fieldW - 1) s.scrollX = before - fieldW + 1
-        put(fieldX, by + 1, sliceColumns(s.value, s.scrollX, fieldW), TEXT, SURFACE, false, { x: fieldX, y: by + 1, columns: fieldW, rows: 1 })
-        if (s.focused) frame.cursor = { x: fieldX + before - s.scrollX, y: by + 1 }
-      }
-      const below: Rect = { x: content.x, y: by + 4, columns: content.columns, rows: content.rows - 4 }
-      if (s.loading) loadingBlock(below, true)
-      else if (s.submitted && !s.results.length && !s.error) centered(below, `No results for "${s.submitted}"`)
-      else if (!s.submitted) centered(below, "Search songs, albums, artists")
-      else if (s.results.length) drawTracks(below, s.results, s.list, !s.focused, byId)
-      if (s.focused && s.sugOpen && s.suggestions.length) {
-        const sy = by + 3
-        put(bx, sy, "╭" + "─".repeat(boxW - 2) + "╮", BORDER, BG)
-        s.suggestions.forEach((item, i) => {
-          const y = sy + 1 + i
-          const on = i === s.sugIndex
-          const bg = on ? SURFACE2 : SURFACE
-          put(bx, y, "│", BORDER, BG)
-          fill({ x: bx + 1, y, columns: boxW - 2, rows: 1 }, bg)
-          put(bx + 2, y, fit(item, boxW - 4), on ? TEXT : TEXT2, bg)
-          put(bx + boxW - 1, y, "│", BORDER, BG)
-        })
-        put(bx, sy + 1 + s.suggestions.length, "╰" + "─".repeat(boxW - 2) + "╯", BORDER, BG)
-      }
-    } else if (state.tab === "library") {
-      const l = state.library
-      if (state.accountKnown && !state.signedIn) centered(content, "Sign in to see your library: run ytm login")
-      else if (l.error) centered(content, `Error: ${l.error}`, ERROR)
-      else if (!l.loaded) loadingBlock(content, false)
-      else if (!l.playlists.length) centered(content, "No playlists")
-      else {
-        const perRow = Math.max(1, Math.floor((content.columns + CARD_GAP) / (CARD_W + CARD_GAP)))
-        const blockH = CARD_H + 1
-        const fits = Math.max(1, Math.floor((content.rows + 1) / blockH))
-        const row = Math.floor(l.cursor / perRow)
-        if (row < l.scroll) l.scroll = row
-        if (row >= l.scroll + fits) l.scroll = row - fits + 1
-        for (let r = 0; r < fits; r++) {
-          for (let c = 0; c < perRow; c++) {
-            const index = (l.scroll + r) * perRow + c
-            const item = l.playlists[index]
-            if (!item) break
-            card(content.x + c * (CARD_W + CARD_GAP), content.y + r * blockH, item.name, item.count ? `${item.count} songs` : "Playlist", item.thumb, index === l.cursor)
-          }
+        drawShade(u, 0, 0, W)
+        if (layout === "shadeNp") drawCompactNP(u, 0, 1, W, H - 1)
+        else {
+          drawML(u, 0, 1, W, H - 1)
+          suggestions(u, 3, 5)
         }
       }
-    } else if (state.tab === "queue") {
-      if (!state.queue.length) centered(content, "Queue is empty · press a on a song to add it")
-      else drawTracks(content, state.queue, state.queueList, true, (_t, i) => i === state.remote.index)
-    } else if (state.tab === "now") {
-      const top = mix(accentInt, toInt(BG), 1 - 0.18)
-      const bgInt = (y: number) => mix(top, toInt(BG), Math.min(1, Math.max(0, main.rows <= 1 ? 1 : (y - main.y) / (main.rows - 1))))
-      const bgAt = (y: number) => toHex(bgInt(y))
-      for (let y = main.y; y < main.y + main.rows; y++) fill({ x: main.x, y, columns: main.columns, rows: 1 }, bgAt(y))
-      if (!track) centered(main, "Nothing playing", TEXT3, bgAt(main.y + Math.floor(main.rows / 2)))
-      else {
-        const visRect: Rect = { x: main.x, y: main.y + main.rows - VIS_ROWS, columns: main.columns, rows: VIS_ROWS }
-        const upper = main.rows - VIS_ROWS - 1
-        const rows = Math.max(3, Math.min(22, upper - 1, Math.floor((main.columns - 4 - 4 - 30) / 2)))
-        const cols = rows * 2
-        const ax = main.x + 4
-        const ay = main.y + Math.max(0, Math.floor((upper - rows) / 2))
-        drawArt({ x: ax, y: ay, columns: cols, rows }, track.thumb, bgAt(ay))
-        const tx = ax + cols + 4
-        const tw = main.columns - (tx - main.x) - 2
-        const lastY = main.y + upper
-        let y = Math.max(main.y + 1, ay)
-        const line = (fn: () => void) => {
-          if (y < lastY) fn()
-          y++
-        }
-        for (const l of wrap(track.title, tw).slice(0, 2)) line(() => put(tx, y, fit(l, tw), TEXT, bgAt(y), true))
-        line(() => put(tx, y, fit(track.artists, tw), TEXT2, bgAt(y)))
-        line(() => put(tx, y, fit([track.album, track.year].filter(Boolean).join(" · "), tw), TEXT3, bgAt(y)))
-        y++
-        line(() => progressLine(tx, y, tw, bgAt(y)))
-        line(() => controls(tx, y, 13, bgAt(y)))
-        y++
-        line(() => put(tx, y, "UP NEXT", TEXT3, bgAt(y)))
-        for (let i = 1; i <= 5; i++) {
-          const next = state.queue[state.remote.index + i]
-          if (!next) break
-          line(() => {
-            const title = fit(next.title, Math.floor(tw * 0.6))
-            put(tx, y, title, TEXT, bgAt(y))
-            const x2 = tx + widthOf(title) + 2
-            put(x2, y, fit(next.artists, Math.max(0, tw - (x2 - tx))), TEXT2, bgAt(y))
-          })
-        }
-        drawVis(visRect, bgInt)
-      }
+      canvas.noClip()
+      canvas.grain(T.metal, T.grain)
     }
+    canvas.flush(frame)
 
-    // ── Player bar
-    const py = H - playerRows
-    fill({ x: 0, y: py, columns: W, rows: playerRows }, SURFACE)
-    const agentTag = state.remote.source === "agent" && track ? "AGENT" : ""
-    if (wide) {
-      drawArt({ x: 2, y: py, columns: 10, rows: 5 }, track?.thumb ?? "", SURFACE)
-      const tx = 14
-      const right = W - 22
-      const tw = right - tx - 2
-      if (!state.remote.mpv) put(tx, py, fit("mpv not found: sudo apt install mpv", tw), ERROR, SURFACE)
-      else if (!track) {
-        put(tx, py, "Nothing playing", TEXT3, SURFACE)
-        put(tx, py + 1, "Press / to search", TEXT3, SURFACE)
-      } else {
-        const tagW = agentTag ? agentTag.length + 2 : 0
-        put(tx, py, fit(track.title, tw - tagW), TEXT, SURFACE, true)
-        if (agentTag) put(tx + tw - agentTag.length, py, agentTag, accent, SURFACE, true)
-        put(tx, py + 1, fit([track.artists, track.album].filter(Boolean).join(" · "), tw), TEXT2, SURFACE)
-        progressLine(tx, py + 3, tw, SURFACE)
-        if (state.vis) drawMini(frame, right + 3, py, state.vis.mini, accentInt, toInt(SURFACE))
-        if (!want) want = { count: 0, points: 0 }
-      }
-      controls(right, py + 1, 22, SURFACE)
-      volumeLine(right + Math.floor((22 - volumeWidth) / 2), py + 3, SURFACE)
-    } else {
-      const tw = W - volumeWidth - 4
-      if (!state.remote.mpv) put(1, py, fit("mpv not found: sudo apt install mpv", tw), ERROR, SURFACE)
-      else if (!track) put(1, py, "Nothing playing", TEXT3, SURFACE)
-      else {
-        const glyph = st === "paused" ? "❚❚" : "▶"
-        put(1, py, glyph, accent, SURFACE)
-        const x = 1 + widthOf(glyph) + 1
-        const tagW = agentTag ? agentTag.length + 1 : 0
-        const titleLine = fit(`${track.title} · ${track.artists}`, tw - (x - 1) - tagW)
-        put(x, py, titleLine, TEXT, SURFACE)
-        if (agentTag) put(x + widthOf(titleLine) + 1, py, agentTag, accent, SURFACE, true)
-        progressLine(1, py + 1, W - 2, SURFACE)
-      }
-      volumeLine(W - volumeWidth - 1, py, SURFACE)
-      put(1, py + 2, fit(HINTS, W - 2), TEXT3, SURFACE)
-    }
-    drawToast(frame, W, py, put, fill)
-    finish(want, loadingAnything)
-  }
-
-  function drawToast(
-    frame: Frame,
-    W: number,
-    y: number,
-    put: (x: number, y: number, value: string, fg: string, bg: string, bold?: boolean, clip?: Rect) => number,
-    fill: (rect: Rect, bg: string) => void,
-  ): void {
-    if (!state.toast) return
-    if (Date.now() >= state.toast.until) {
-      state.toast = null
-      return
-    }
-    const offset = Math.max(0, Math.round(state.toast.spring.update(frame)))
-    const value = ` ${state.toast.text} `
-    const x = W - 1 - widthOf(value) + offset
-    fill({ x: Math.max(0, x), y, columns: Math.max(0, W - 1 - Math.max(0, x)), rows: 1 }, SURFACE)
-    put(x, y, value, state.toast.color, SURFACE, false, { x: 0, y, columns: W - 1, rows: 1 })
-  }
-
-  /** After a frame: start or stop the visualizer loop and the timers, and time the frame. */
-  function finish(want: { count: number; points: number } | null, loading: boolean): void {
-    const st = status()
-    const playing = st === "playing"
-    visWanted = want && playing ? want : null
+    // What moves next: the visualizer loop at ≤ 60 fps while playing; else a 2 Hz blink while
+    // paused or typing; a press or the toast's end; nothing at all when idle.
+    const vizShown = layout === "lib" || layout === "np" || layout === "full"
+    visWanted = playing ? { count: 64, points: state.mode === 1 && vizShown ? 2 * 104 : 0 } : null
     if (visWanted) visLoop()
-    tick(visWanted ? 0 : playing ? 33 : loading || st === "loading" ? 80 : 0)
-    const end = performance.now()
+    else if (st === "pause" || state.search.focused) wakeIn(500 - (now % 500) + 2)
+    for (const at of pressed.values()) if (now - at < 120) wakeIn(121 - (now - at))
+    if (toastNow) wakeIn(toastNow.until - now + 5)
+
     frameCount++
-    frameTimes.push(end - lastViewAt)
+    const end = performance.now()
+    frameTimes.push(end - started)
     frameStamps.push(end)
     if (frameTimes.length > 4000) {
       frameTimes.splice(0, frameTimes.length - 4000)
@@ -1034,12 +995,116 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     }
   }
 
+  function queueModel(): ListModel {
+    const q = state.queue
+    return {
+      cols: [{ l: "#", w: 5, r: true }, { l: "Artist - Title", f: 1 }, { l: "Time", w: 6, r: true }],
+      rows: q.map((t) => [`${(t.artists.split(",")[0] ?? "").trim()} - ${t.title}`, t.duration ? mmss(t.duration) : ""]),
+      play: state.remote.index,
+      sel: state.focus === "pl" ? state.queueList.cursor : -1,
+      agentRow: (i) => q[i]?.by === "agent",
+      empty: "Queue is empty",
+      onRow: (i) => (state.queueList.cursor = i),
+    }
+  }
+
+  /** The suggestions under the search field while typing. */
+  function suggestions(u: Ui, x: number, y: number): void {
+    const s = state.search
+    if (!s.focused || !s.sugOpen || !s.suggestions.length) return
+    const { c, T } = u
+    c.noClip()
+    const w = 44
+    s.suggestions.forEach((item, i) => {
+      const on = i === s.sugIndex
+      const bg = on ? T.select : i % 2 ? T.zebra : T.lcd
+      c.fill(x, y + i, w, 1, 0x20, T.lit2, bg)
+      c.put(x + 2, y + i, fit(item, w - 3), on ? T.white : T.lit2, bg)
+      c.cell(x - 1, y + i, 0x2595, T.shadow, T.metal)
+      c.cell(x + w, y + i, 0x258f, T.hi, T.metal)
+    })
+    for (let i = x; i < x + w; i++) c.cell(i, y + s.suggestions.length, 0x2594, T.hi, T.metal)
+  }
+
+  // ── Actions (keys and clicks) ─────────────────────────────────────────────
+
+  const actions: Actions = {
+    toggleRemain: () => {
+      state.showRemain = !state.showRemain
+      redraw()
+    },
+    play: () => {
+      if (playState() !== "play") act("resume")
+    },
+    pause: () => act("toggle"),
+    stop: () => act("pause").then(() => act("seek", { seconds: 0 })),
+    next: () => act("next"),
+    prev: () => act("prev"),
+    seek: (seconds) => act("seek", { seconds }),
+    volume: (level) => setVolume(level),
+    balance: (value) => setBalance(value),
+    shuffle: () => act("shuffle", { on: !state.remote.shuffle }).then(() => toast(state.remote.shuffle ? "SHUFFLE OFF" : "SHUFFLE ON", "lit")),
+    repeat: () => act("repeat", { on: !state.remote.repeat }).then(() => toast(state.remote.repeat ? "REPEAT OFF" : "REPEAT ON", "lit")),
+    like: () =>
+      call<{ liked: boolean }>("like", {})
+        .then((r) => toast(r.liked ? "★ IN LIKED SONGS" : "REMOVED FROM LIKED SONGS", "lit"))
+        .catch((error) => toast(`✕ ${shortError(error).toUpperCase()}`, "error")),
+    eqOn: () => eqSet({ on: !state.remote.eq.on }, state.remote.eq.on ? "EQ OFF" : "EQ ON"),
+    eqAuto: () => eqSet({ auto: !state.remote.eq.auto }, state.remote.eq.auto ? "EQ AUTO OFF" : "EQ AUTO ON"),
+    eqPreset: () => {
+      const names = PRESET_NAMES
+      const at = names.indexOf(state.remote.eq.preset)
+      const next = names[(at + 1) % names.length]!
+      eqSet({ preset: next }, `PRESET: ${next.toUpperCase()}`)
+    },
+    eqBand: (band, db) => {
+      const gains = state.remote.eq.gains.slice()
+      gains[band] = db
+      state.eqBand = band
+      eqSet({ gains })
+    },
+    vizMode: (m) => {
+      state.mode = m
+      saveState({ mode: m })
+      redraw()
+    },
+    palette: () => {
+      state.palettePicked = true
+      setPalette((state.palette + 1) % PALETTES.length)
+      toast(`PALETTE: ${PALETTES[state.palette]!.name.toUpperCase()}`, "lit")
+    },
+    search: () => {
+      focusSearch()
+      redraw()
+    },
+    libPlay: () => enter(),
+    libQueue: () => queueSelected(),
+    libRadio: () => {
+      const t = selectedTrack()
+      if (t) playNow(t)
+    },
+  }
+
   // ── Keys ──────────────────────────────────────────────────────────────────
 
   function setTab(tab: Tab): void {
     state.tab = tab
+    state.playlist = state.playlist && state.playlist.back === tab ? state.playlist : null
     if (tab !== "search") state.search.focused = false
     if (tab === "library") loadLibrary()
+    if (tab === "now") state.focus = "np"
+    else if (state.focus === "np" || state.focus === "art" || state.focus === "pl") state.focus = "ml"
+    if (tab === "queue") state.queueList.cursor = Math.max(0, Math.min(state.queue.length - 1, state.remote.index))
+  }
+
+  function focusSearch(): void {
+    if (state.tab === "now") setTab("search")
+    state.tab = state.tab === "queue" || state.tab === "taste" || state.tab === "moods" ? "search" : state.tab
+    state.search.focused = true
+    state.search.sugOpen = false
+    state.search.value = state.search.submitted
+    state.search.cursor = state.search.value.length
+    state.focus = "ml"
   }
 
   function close(): void {
@@ -1047,26 +1112,55 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     options.onQuit?.()
   }
 
+  let drag: { fn: (x: number, y: number, phase: "down" | "move" | "up") => void } | null = null
+  function mouse(key: Key): boolean {
+    const m = key.mouse
+    if (!m) return false
+    if (m.action === "press" && m.button === "left") {
+      const hit = canvas.hits.slice().reverse().find((h) => m.x >= h.x && m.x < h.x + h.w && m.y >= h.y && m.y < h.y + h.h)
+      if (hit) {
+        hit.fn(m.x, m.y, "down")
+        if (hit.drag) drag = hit
+      }
+      return true
+    }
+    if (m.action === "drag" && drag) {
+      drag.fn(m.x, m.y, "move")
+      return true
+    }
+    if (m.action === "release" && drag) {
+      drag.fn(m.x, m.y, "up")
+      drag = null
+      return true
+    }
+    return m.action === "scroll-up" || m.action === "scroll-down" ? listKeys({ ...key, name: m.action === "scroll-up" ? "up" : "down" }) : false
+  }
+
   function keys(key: Key, frame: Frame): boolean {
     if (key.event === "release") return false
-    lastInput = performance.now()
+    if (key.name === "mouse") return mouse(key)
     if (matchesShortcut(key, "ctrl+c")) {
       close()
       return true
     }
-    if (state.full) {
-      if (key.name === "escape" || (key.name === "char" && key.text === "f")) {
-        state.full = false
-        return true
-      }
-    }
+    const W = frame.rect.columns
+    const H = frame.rect.rows
+    const big = W >= 160 && H >= 48
     if (key.name === "tab" && !key.ctrl && !key.alt) {
-      const at = TABS.findIndex((t) => t.id === state.tab)
-      setTab(TABS[(at + (key.shift ? TABS.length - 1 : 1)) % TABS.length]!.id)
+      const shade = !big || state.shade
+      const group = state.full ? "lib" : shade ? (state.tab === "now" ? "shadeNp" : "shade") : state.tab === "now" ? "np" : "lib"
+      const order = FOCUS[group]!
+      const at = Math.max(0, order.indexOf(state.focus))
+      state.focus = order[(at + (key.shift ? order.length - 1 : 1)) % order.length]!
+      state.search.focused = false
       return true
     }
-    if (state.tab === "search" && state.search.focused && !state.full) return inputKeys(key)
+    if (state.search.focused && !state.full) return inputKeys(key)
     const ch = key.name === "char" && !key.ctrl && !key.alt ? key.text : ""
+    if (state.full && (key.name === "escape" || ch === "f")) {
+      state.full = false
+      return true
+    }
     switch (ch) {
       case "q":
         close()
@@ -1077,19 +1171,46 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       case "f":
         state.full = !state.full
         return true
+      case "s": {
+        state.skin = (state.skin + 1) % SKINS.length
+        saveState({ skin: state.skin })
+        applySkin(true)
+        toast(`SKIN: ${SKINS[state.skin]!.toUpperCase()}`, "lit")
+        return true
+      }
+      case "t":
+        state.showRemain = !state.showRemain
+        return true
+      case "w":
+        if (big) state.shade = !state.shade
+        return true
       case "v":
-        state.mode = (state.mode + 1) % MODES.length
-        trail.clear()
-        saveState({ mode: state.mode })
+        actions.vizMode((state.mode + 1) % MODES.length)
         return true
       case "c":
-        state.palettePicked = true
-        setPalette((state.palette + 1) % PALETTES.length)
-        toast(PALETTES[state.palette]!.name, "success")
+        actions.palette()
         return true
       case "A":
         state.auto = !state.auto
-        toast(`Auto palette ${state.auto ? "on" : "off"}`, "success")
+        toast(`AUTO PALETTE ${state.auto ? "ON" : "OFF"}`, "lit")
+        return true
+      case "e":
+        actions.eqOn()
+        return true
+      case "l":
+        actions.like()
+        return true
+      case "r":
+        actions.repeat()
+        return true
+      case "h":
+        actions.shuffle()
+        return true
+      case "[":
+        setBalance(state.remote.eq.balance - 0.1)
+        return true
+      case "]":
+        setBalance(state.remote.eq.balance + 0.1)
         return true
       case " ":
         act("toggle")
@@ -1102,26 +1223,21 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         return true
       case "+":
       case "=":
-        state.remote.volume = Math.min(100, state.remote.volume + 5)
-        act("volume", { delta: 5 })
+        setVolume(state.remote.volume + 5)
         return true
       case "-":
-        state.remote.volume = Math.max(0, state.remote.volume - 5)
-        act("volume", { delta: -5 })
+        setVolume(state.remote.volume - 5)
+        return true
+      case "/":
+        focusSearch()
         return true
     }
-    if (state.full) return seekKeys(key) || true
-    if (ch >= "1" && ch <= "5") {
-      setTab(TABS[Number(ch) - 1]!.id)
+    if (VIEW_KEYS[ch]) {
+      const tab = VIEW_KEYS[ch]!
+      setTab(state.tab === "now" && tab === "now" ? "search" : tab)
       return true
     }
-    if (ch === "/") {
-      setTab("search")
-      state.search.focused = true
-      state.search.sugOpen = false
-      return true
-    }
-    return paneKeys(key, ch, frame)
+    return focusKeys(key, ch)
   }
 
   function inputKeys(key: Key): boolean {
@@ -1132,7 +1248,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     }
     if (key.name === "escape") {
       if (s.sugOpen) s.sugOpen = false
-      else if (s.results.length) s.focused = false
+      else s.focused = false
       return true
     }
     if (key.name === "down" || key.name === "up") {
@@ -1151,189 +1267,228 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     return true
   }
 
-  function listKeys(key: Key, list: ListState, tracks: readonly Track[], page: number): boolean {
-    const total = tracks.length
-    if (!total) return false
-    let next = list.cursor
+  /** The list the keys move in now, and its rows. */
+  function currentList(): { list: ListState; count: number; track: (i: number) => Track | undefined } | null {
+    if (state.focus === "pl") return { list: state.queueList, count: state.queue.length, track: (i) => state.queue[i] }
+    const p = state.playlist && state.playlist.back === state.tab ? state.playlist : null
+    if (p) return { list: p.list, count: p.data?.tracks.length ?? 0, track: (i) => p.data?.tracks[i] }
+    switch (state.tab) {
+      case "search":
+        return { list: state.search.list, count: state.search.results.length, track: (i) => state.search.results[i] }
+      case "home": {
+        const items = state.home.sections[state.home.shelf]?.items ?? []
+        return { list: state.home.list, count: items.length, track: (i) => items[i]?.track }
+      }
+      case "library":
+        return { list: state.library.list, count: state.library.playlists.length, track: () => undefined }
+      case "queue":
+        return { list: state.queueList, count: state.queue.length, track: (i) => state.queue[i] }
+      case "taste":
+        return { list: state.taste.list, count: state.taste.artists.length, track: () => undefined }
+      case "moods":
+        return { list: state.moods.list, count: MOOD_TABLE.length, track: () => undefined }
+      default:
+        return null
+    }
+  }
+
+  function listKeys(key: Key): boolean {
+    const cur = currentList()
+    if (!cur || !cur.count) return false
+    const page = 10
+    let next = cur.list.cursor
     if (key.name === "down") next++
     else if (key.name === "up") next--
     else if (key.name === "pagedown") next += page
     else if (key.name === "pageup") next -= page
     else if (key.name === "home") next = 0
-    else if (key.name === "end") next = total - 1
+    else if (key.name === "end") next = cur.count - 1
     else return false
-    list.cursor = Math.max(0, Math.min(total - 1, next))
-    prefetchSoon(tracks[list.cursor])
+    cur.list.cursor = Math.max(0, Math.min(cur.count - 1, next))
+    prefetchSoon(cur.track(cur.list.cursor))
     return true
   }
 
-  function seekKeys(key: Key): boolean {
-    if (key.name === "left" || key.name === "right") {
-      act("seek", { seconds: key.name === "left" ? -5 : 5, relative: true })
+  function selectedTrack(): Track | undefined {
+    const cur = currentList()
+    return cur?.track(cur.list.cursor)
+  }
+
+  function queueSelected(): void {
+    const t = selectedTrack()
+    if (t) append(t)
+  }
+
+  function enter(): void {
+    if (state.focus === "pl" || state.tab === "queue") {
+      if (state.queue[state.queueList.cursor]) act("queue.jump", { index: state.queueList.cursor })
+      return
+    }
+    const p = state.playlist && state.playlist.back === state.tab ? state.playlist : null
+    if (p) {
+      const tracks = p.data?.tracks ?? []
+      if (tracks[p.list.cursor]) playFrom(tracks, p.list.cursor)
+      return
+    }
+    switch (state.tab) {
+      case "search": {
+        const t = state.search.results[state.search.list.cursor]
+        if (t) playNow(t)
+        return
+      }
+      case "home": {
+        const e = state.home.sections[state.home.shelf]?.items[state.home.list.cursor]
+        if (!e) return
+        if (e.kind === "song" && e.track) playNow(e.track)
+        else openPlaylist(e.id, e.kind === "album" ? "album" : "playlist", e.title, e.thumb, "home")
+        return
+      }
+      case "library": {
+        const pl = state.library.playlists[state.library.list.cursor]
+        if (pl) openPlaylist(pl.id, "playlist", pl.name, pl.thumb, "library")
+        return
+      }
+      case "taste": {
+        const a = state.taste.artists[state.taste.list.cursor]
+        if (a) runSearch(a.name)
+        return
+      }
+      case "moods": {
+        const m = MOOD_TABLE[state.moods.list.cursor]
+        if (m)
+          call("mood.set", { mood: m[0], reason: "picked in the player", when: "next" })
+            .then(() => toast(`MOOD ▸ ${m[0].toUpperCase()}`, "lit"))
+            .catch((error) => toast(`✕ ${shortError(error).toUpperCase()}`, "error"))
+        return
+      }
+    }
+  }
+
+  function treeKeys(key: Key): boolean {
+    const items = treeItems().filter((it) => it.go)
+    if (!items.length) return false
+    const at = Math.max(0, items.findIndex((it) => it.sel))
+    if (key.name === "down" || key.name === "up") {
+      items[Math.max(0, Math.min(items.length - 1, at + (key.name === "down" ? 1 : -1)))]!.go!()
+      return true
+    }
+    if (key.name === "enter" || key.name === "right") {
+      state.focus = "ml"
       return true
     }
     return false
   }
 
-  function paneKeys(key: Key, ch: string, frame: Frame): boolean {
-    const page = Math.max(1, frame.rect.rows - 12)
-    const p = state.playlist && state.playlist.back === state.tab ? state.playlist : null
-    if (p) {
-      if (key.name === "escape" || key.name === "backspace") {
-        state.playlist = null
-        return true
-      }
-      const tracks = p.data?.tracks ?? []
-      if (listKeys(key, p.list, tracks, page)) return true
-      const t = tracks[p.list.cursor]
-      if (key.name === "enter" && t) {
-        playFrom(tracks, p.list.cursor)
-        return true
-      }
-      if (ch === "a" && t) {
-        append(t)
-        return true
-      }
-      return seekKeys(key)
-    }
-    switch (state.tab) {
-      case "home": {
-        const h = state.home
-        const section = h.sections[h.shelf]
-        if (!section) return false
-        const at = h.cards[h.shelf] ?? 0
+  function focusKeys(key: Key, ch: string): boolean {
+    switch (state.focus) {
+      case "eq": {
         if (key.name === "left" || key.name === "right") {
-          h.cards[h.shelf] = Math.max(0, Math.min(section.items.length - 1, at + (key.name === "left" ? -1 : 1)))
-          prefetchSoon(section.items[h.cards[h.shelf]!]?.track)
+          state.eqBand = Math.max(0, Math.min(10, state.eqBand + (key.name === "left" ? -1 : 1)))
           return true
         }
         if (key.name === "up" || key.name === "down") {
-          h.shelf = Math.max(0, Math.min(h.sections.length - 1, h.shelf + (key.name === "up" ? -1 : 1)))
+          eqSet({ band: state.eqBand, delta: key.name === "up" ? 1 : -1 })
           return true
         }
-        const entry = section.items[at]
-        if (!entry) return false
         if (key.name === "enter") {
-          openEntry(entry)
+          actions.eqPreset()
           return true
         }
-        if (ch === "a" && entry.track) {
-          append(entry.track)
+        if (ch === "o") {
+          actions.eqOn()
           return true
         }
-        return false
-      }
-      case "search": {
-        const s = state.search
-        if (listKeys(key, s.list, s.results, page)) return true
-        const t = s.results[s.list.cursor]
-        if (key.name === "enter" && t) {
-          playNow(t)
-          return true
-        }
-        if (ch === "a" && t) {
-          append(t)
-          return true
-        }
-        return seekKeys(key)
-      }
-      case "library": {
-        const l = state.library
-        const total = l.playlists.length
-        if (!total) return false
-        const contentW = frame.rect.columns - (frame.rect.columns >= 100 && frame.rect.rows >= 30 ? 29 : 4)
-        const perRow = Math.max(1, Math.floor((contentW + CARD_GAP) / (CARD_W + CARD_GAP)))
-        const move: Record<string, number> = { left: -1, right: 1, up: -perRow, down: perRow }
-        if (key.name in move) {
-          l.cursor = Math.max(0, Math.min(total - 1, l.cursor + move[key.name]!))
-          return true
-        }
-        const item = l.playlists[l.cursor]
-        if (key.name === "enter" && item) {
-          openPlaylist(item.id, "playlist", item.name, item.thumb)
+        if (ch === "u") {
+          actions.eqAuto()
           return true
         }
         return false
       }
-      case "queue": {
-        if (listKeys(key, state.queueList, state.queue, page)) return true
-        if (key.name === "enter" && state.queue[state.queueList.cursor]) {
-          act("queue.jump", { index: state.queueList.cursor })
+      case "viz":
+        if (key.name === "left" || key.name === "right" || key.name === "enter") {
+          actions.vizMode((state.mode + (key.name === "left" ? MODES.length - 1 : 1)) % MODES.length)
           return true
         }
-        if (ch === "d" && state.queue.length) {
+        return false
+      case "tree":
+        return treeKeys(key)
+      case "ml":
+      case "pl": {
+        if (listKeys(key)) return true
+        if (key.name === "enter") {
+          enter()
+          return true
+        }
+        if (ch === "a") {
+          queueSelected()
+          return true
+        }
+        if (ch === "d" && (state.tab === "queue" || state.focus === "pl") && state.queue.length) {
           act("queue.remove", { index: state.queueList.cursor })
           state.queueList.cursor = Math.max(0, Math.min(state.queueList.cursor, state.queue.length - 2))
           return true
         }
-        return seekKeys(key)
+        if ((key.name === "escape" || key.name === "backspace") && state.playlist && state.playlist.back === state.tab) {
+          state.playlist = null
+          return true
+        }
+        if (key.name === "escape" && state.tab === "search" && state.search.submitted) {
+          state.search.submitted = ""
+          state.search.results = []
+          state.search.value = ""
+          return true
+        }
+        break
       }
-      case "now":
-        return seekKeys(key)
     }
+    // Main, shade, Now Playing: ←/→ seek, ↑/↓ volume.
+    if (key.name === "left" || key.name === "right") {
+      seekBy(key.name === "left" ? -5 : 5)
+      return true
+    }
+    if ((key.name === "up" || key.name === "down") && ["main", "shade", "np", "art"].includes(state.focus)) {
+      setVolume(state.remote.volume + (key.name === "up" ? 5 : -5))
+      return true
+    }
+    return false
   }
 
-  function openEntry(entry: ListEntry): void {
-    if (entry.kind === "song" && entry.track) playNow(entry.track)
-    else if (entry.kind === "playlist" || entry.kind === "album") openPlaylist(entry.id, entry.kind, entry.title, entry.thumb)
-  }
-
-  let disposed = false
   function dispose(): void {
     if (disposed) return
     disposed = true
     clearImmediate(boot)
     clearTimeout(suggestTimer)
     clearTimeout(prefetchTimer)
-    clearTimeout(overlayTimer)
+    clearTimeout(topPrefetch)
+    clearTimeout(toastTimer)
     visWanted = null
     if (visTimer) clearTimeout(visTimer)
-    tick(0)
-    clientPromise?.then((c) => {
-      c.onClose = null
-      c.close()
-    }).catch(() => undefined)
+    if (wake) clearTimeout(wake)
+    clientPromise
+      ?.then((c) => {
+        c.onClose = null
+        c.close()
+      })
+      .catch(() => undefined)
   }
 
-  const theme = {
-    primary: { fg: ACCENT as `#${string}`, bold: true },
-    success: { fg: SUCCESS as `#${string}` },
-    destructive: { fg: ERROR as `#${string}` },
-    muted: { fg: TEXT3 as `#${string}` },
-    highlight: { fg: TEXT as `#${string}`, bg: SURFACE2 as `#${string}` },
-    selected: { bold: true },
-    code: { fg: TEXT2 as `#${string}` },
-    link: { fg: ACCENT as `#${string}`, underline: true },
-    heading: { fg: TEXT as `#${string}`, bold: true },
-    border: { fg: BORDER as `#${string}` },
-    match: { fg: BG as `#${string}`, bg: ACCENT as `#${string}` },
-  }
-
-  return { options: { view, keys, theme }, state, frameTimes, frames: () => frameCount, frameStamps, client, dispose }
+  applySkin(false)
+  return { options: { view, keys, mouse: true }, state, frameTimes, frames: () => frameCount, frameStamps, client, dispose }
 }
 
-/** Keeps the cursor in view with 3 rows of context above and below. */
-function scrollInto(list: ListState, total: number, visible: number): void {
-  if (visible <= 0) return
-  list.cursor = Math.max(0, Math.min(total - 1, list.cursor))
-  const context = Math.min(3, Math.floor((visible - 1) / 2))
-  if (list.cursor < list.offset + context) list.offset = list.cursor - context
-  if (list.cursor > list.offset + visible - 1 - context) list.offset = list.cursor - visible + 1 + context
-  list.offset = Math.max(0, Math.min(Math.max(0, total - visible), list.offset))
-}
-
-/** The part of `value` from column `from`, `width` columns wide. */
-function sliceColumns(value: string, from: number, width: number): string {
-  let column = 0
-  let out = ""
-  for (const ch of value) {
-    const w = widthOf(ch)
-    if (column >= from && column + w <= from + width) out += ch
-    column += w
-    if (column >= from + width) break
-  }
-  return out
-}
+const PRESET_NAMES = ["Flat", "Electronic", "Rock", "Pop", "Dance", "Club", "Classical", "Full Bass", "Full Treble", "Vocal", "Soft"]
+const MOOD_TABLE: [string, string, string][] = [
+  ["focus", "0.50", "low"],
+  ["deep-work", "0.55", "no"],
+  ["debugging", "0.30", "no"],
+  ["refactor", "0.40", "no"],
+  ["writing", "0.35", "low"],
+  ["shipping", "0.75", "yes"],
+  ["celebrate", "0.90", "yes"],
+  ["late-night", "0.35", "low"],
+  ["incident", "0.15", "no"],
+  ["break", "0.70", "yes"],
+]
 
 export function shortError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error)

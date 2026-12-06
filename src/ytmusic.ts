@@ -1,7 +1,13 @@
-import { Innertube, Log, Parser } from "youtubei.js"
+import { Innertube, Log, Parser, Platform } from "youtubei.js"
 
 // youtubei.js prints parser warnings to the console, which would draw over the screen.
 Log.setLevel(Log.Level.NONE)
+
+// Deciphering stream URLs runs the player's own code: youtubei.js leaves the evaluator to the host.
+;(Platform.shim as { eval: unknown }).eval = (data: { output: string }, env: Record<string, unknown>) => {
+  const names = Object.keys(env)
+  return new Function(...names, data.output)(...names.map((k) => env[k]))
+}
 
 export interface Track {
   id: string
@@ -13,6 +19,8 @@ export interface Track {
   /** A thumbnail URL, or "". */
   thumb: string
   year: string
+  /** Who queued it, when an agent did. */
+  by?: "agent"
 }
 
 export interface ListEntry {
@@ -92,10 +100,33 @@ export class YTMusic {
   private client: Promise<Innertube>
   readonly signedIn: boolean
 
+  private cookie: string
+  private withPlayer: Promise<Innertube> | null = null
+
   constructor(cookie: string) {
     this.signedIn = cookie !== ""
+    this.cookie = cookie
     this.client = Innertube.create({ cookie: cookie || undefined, retrieve_player: false, generate_session_locally: true })
     this.client.catch(() => undefined)
+  }
+
+  /** A client with the player loaded, for deciphering stream URLs (about 0.9 s to create, once). */
+  warmPlayer(): Promise<Innertube> {
+    this.withPlayer ??= Innertube.create({ cookie: this.cookie || undefined, generate_session_locally: true })
+    this.withPlayer.catch(() => {
+      this.withPlayer = null
+    })
+    return this.withPlayer
+  }
+
+  /** The best audio stream's direct URL, deciphered here: ~0.2 s, against yt-dlp's 2–3 s. */
+  async streamUrl(id: string): Promise<string> {
+    const yt = await this.warmPlayer()
+    const info = (await yt.music.getInfo(id)) as Node
+    const format = info.chooseFormat({ type: "audio", quality: "best" })
+    const url = String(await format.decipher(yt.session.player))
+    if (!url.startsWith("http")) throw new Error("no stream URL")
+    return url
   }
 
   async accountName(): Promise<string> {
@@ -106,6 +137,13 @@ export class YTMusic {
     const name = str(chosen?.account_name)
     if (!name) throw new Error("no account")
     return name
+  }
+
+  /** Likes or un-likes a song on the account. */
+  async rate(id: string, like: boolean): Promise<void> {
+    const yt = await this.client
+    if (like) await yt.interact.like(id)
+    else await yt.interact.removeRating(id)
   }
 
   async suggestions(query: string): Promise<string[]> {

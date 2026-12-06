@@ -54,14 +54,16 @@ try {
   await waitFor(() => ytm.state.connected && !ytm.state.home.loading, 20_000, "home")
   const daemonPid = Number(readFileSync(pidPath(), "utf8"))
 
-  // Idle CPU: nothing playing, the UI on Home.
-  await sleep(4000)
+  // Idle: nothing playing, the UI at 160×48 on Search.
+  await waitFor(() => ytm.state.taste.artists.length > 0 && (ytm.state.library.loaded || !ytm.state.signedIn), 90_000, "start-up data")
+  await sleep(2000)
+  const idleFrames = ytm.frames()
   let ui0 = process.cpuUsage()
   let d0 = cpuTicks(daemonPid)
   await sleep(5000)
   let ui = process.cpuUsage(ui0)
   let d = cpuTicks(daemonPid) - d0
-  results.push(`idle CPU (nothing playing, 5 s): UI ${(((ui.user + ui.system) / 5e6) * 100).toFixed(2)} %, daemon ${((d / hz / 5) * 100).toFixed(2)} %`)
+  results.push(`idle (nothing playing, 5 s): ${ytm.frames() - idleFrames} frames; CPU UI ${(((ui.user + ui.system) / 5e6) * 100).toFixed(2)} %, daemon ${((d / hz / 5) * 100).toFixed(2)} %`)
 
   // Enter→audio, cold (no prefetch): play a search result straight away.
   const [cold] = await client.call("search", { query: "Bonobo Kerala" })
@@ -72,7 +74,7 @@ try {
   let t = performance.now()
   await client.call("play", { track: cold, when: "now" })
   let st = await waitFor(audible(cold.id), 15_000, "audio", 10)
-  results.push(`Enter→audio cold (yt-dlp on the spot): ${Math.round(performance.now() - t)} ms (daemon: ${st.startupMs} ms)`)
+  results.push(`Enter→audio cold (URL resolved on the spot): ${Math.round(performance.now() - t)} ms (daemon: ${st.startupMs} ms)`)
 
   // Enter→audio with the stream URL prefetched (what the UI does for the first result and the hovered row).
   const [warm] = await client.call("search", { query: "Tycho Awake" })
@@ -96,7 +98,7 @@ try {
   await sleep(3000)
 
   // Key press → frame written to the terminal (UI on Search results, playing).
-  app.press("2")
+  app.press("4")
   await sleep(500)
   const keyLat: number[] = []
   for (let i = 0; i < 30; i++) {
@@ -110,9 +112,9 @@ try {
   results.push(`key → frame written: p50 ${p(keyLat, 0.5).toFixed(2)} ms, p95 ${p(keyLat, 0.95).toFixed(2)} ms, max ${Math.max(...keyLat).toFixed(2)} ms`)
 
   // Frame time and fps per mode at 160×48, while playing.
-  for (const where of ["full", "now"] as const) {
+  for (const where of ["lib", "now", "full"] as const) {
     if (where === "full") app.press("f")
-    else app.press("5")
+    else app.press(where === "now" ? "5" : "2")
     for (let m = 0; m < 3; m++) {
       while (ytm.state.mode !== m) app.press("v")
       await sleep(1500)
@@ -130,10 +132,11 @@ try {
       ui = process.cpuUsage(ui0)
       d = cpuTicks(daemonPid) - d0
       results.push(
-        `${where === "full" ? "fullscreen " : "Now Playing"} ${["Bars  ", "Scope ", "Plasma"][m]} 160×48: ${(drawn / secs).toFixed(1)} fps (${((output.writes.length - w0) / secs).toFixed(1)} writes/s), frame p50 ${p(times, 0.5).toFixed(2)} ms, p95 ${p(times, 0.95).toFixed(2)} ms, max ${Math.max(...times).toFixed(2)} ms; CPU UI ${(((ui.user + ui.system) / (secs * 1e6)) * 100).toFixed(1)} %, daemon ${((d / hz / secs) * 100).toFixed(1)} %`,
+        `${where === "full" ? "fullscreen " : where === "now" ? "Now Playing" : "Library    "} ${["Bars  ", "Scope ", "Plasma"][m]} 160×48: ${(drawn / secs).toFixed(1)} fps (${((output.writes.length - w0) / secs).toFixed(1)} writes/s), frame p50 ${p(times, 0.5).toFixed(2)} ms, p95 ${p(times, 0.95).toFixed(2)} ms, max ${Math.max(...times).toFixed(2)} ms; CPU UI ${(((ui.user + ui.system) / (secs * 1e6)) * 100).toFixed(1)} %, daemon ${((d / hz / secs) * 100).toFixed(1)} %`,
       )
     }
     if (where === "full") app.press("f")
+    if (where === "now") app.press("5")
   }
   const fft = await client.call("vis.frame", { count: 64, points: 0 })
   results.push(`FFT 2048 (last frame): ${fft.fftMs} ms`)
@@ -147,7 +150,7 @@ try {
   await sleep(5000)
   ui = process.cpuUsage(ui0)
   d = cpuTicks(daemonPid) - d0
-  results.push(`paused (Now Playing, 5 s): ${ytm.frames() - f0} frames; CPU UI ${(((ui.user + ui.system) / 5e6) * 100).toFixed(2)} %, daemon ${((d / hz / 5) * 100).toFixed(2)} %`)
+  results.push(`paused (5 s; the clock blinks at 1 Hz): ${ytm.frames() - f0} frames; CPU UI ${(((ui.user + ui.system) / 5e6) * 100).toFixed(2)} %, daemon ${((d / hz / 5) * 100).toFixed(2)} %`)
 } finally {
   console.log(results.join("\n"))
   ytm.dispose()
