@@ -22,6 +22,7 @@ import { CellCache, type CellEngine, type CellImage, renderCells, squareCrop } f
 import { colorOf, IMAGE_SETTINGS, loadUi, saveUi, type UiSettings, VIZ_NAMES } from "../ui/settings.ts"
 import { imageEngine } from "../ui/engine.ts"
 import { IconImages } from "../ui/icons/raster.ts"
+import { encodeSixel, fitPixels } from "../ui/sixel.ts"
 import { ratios, ACCENT_PRESETS, BG_PRESETS } from "../ui/tokens.ts"
 import type { SettingsItem } from "../ui/components/overlay.ts"
 import { albumAccent, derive, NEON, ThemeFade, type Tokens } from "../ui/tokens.ts"
@@ -67,6 +68,10 @@ export interface Ytm {
   focusChanged: (focused: boolean) => void
   /** The terminal's cell size in pixels (its answer to CSI 16t). */
   cellPixels: (w: number, h: number) => void
+  /** The terminal answered DA1 with sixel (attribute 4). */
+  sixelSupported: () => void
+  /** The sixel bytes to write after the frame tui just wrote. */
+  takeSixel: () => string
 }
 
 export interface YtmOptions {
@@ -1619,7 +1624,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
             : { kind: "action", label: t("settings.login"), run: () => void local("login", {}) },
         ]
       default: {
-        const e = imageEngine(ui.images)
+        const e = imageEngine(ui.images, process.env, sixelOk)
         return [
           { kind: "info", label: t("settings.version", { version: VERSION }) },
           { kind: "info", label: t("settings.engine", { engine: t(`engine.${e.engine}` as StringId), why: t(`why.${e.why}` as StringId) }) },
@@ -1964,6 +1969,11 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     if (e.TMUX || e.STY || (e.TERM ?? "").startsWith("screen")) return false
     return e.TERM === "xterm-kitty" || e.TERM === "xterm-ghostty"
   }
+  /** Level 2: sixel, when the terminal says it has it (DA1 attribute 4) and kitty isn't there. */
+  let sixelOk = false
+  const sixel = (): boolean => (ui.images === "auto" || ui.images === "sixel") && sixelOk && !kitty()
+  /** Images of any kind (covers, thumbnails, icons). */
+  const images = () => kitty() || sixel()
   // sixel and iTerm2 aren't drawable through tui: they fall back to sextants (DESIGN-ISSUES #12).
   const engine = (): CellEngine | null => (ui.images === "off" ? null : ui.images === "half" ? "half" : ui.images === "octant" ? "octant" : "sextant")
   /**
@@ -1971,7 +1981,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
    * terminal answers) so it stays sharp on HiDPI; thumbnails, mini covers and the big cover alike.
    */
   function sharpImage(url: string, w: number, h: number): Image | null {
-    if (!url || !kitty()) return null
+    if (!url || !images()) return null
     const side = Math.min(1024, Math.round(Math.max(w * cellPx.w, h * cellPx.h) * 2))
     return art.image(url, side, side)
   }
@@ -2008,6 +2018,44 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   let visibleViz = false
   /** The terminal's cell size in pixels (CSI 16t), for images. */
   const cellPx = { w: 10, h: 20 }
+
+  // ── Sixel (level 2) ─────────────────────────────────────────────────────
+  /** What the last frame sent, by placement; what goes out after the next frame's bytes. */
+  let sixelPlaced = new Map<string, { x: number; y: number; w: number; h: number }>()
+  let sixelOut = ""
+  const sixelCache = new Map<string, string>()
+  function queueSixel(): void {
+    const now = new Map<string, { x: number; y: number; w: number; h: number }>()
+    let out = ""
+    for (const im of canvas.placed) {
+      const key = `${im.image.id}|${im.x},${im.y},${im.w}x${im.h}`
+      now.set(key, im)
+      // New, moved, or text drawn over it (which erases sixel pixels): send it.
+      if (sixelPlaced.has(key) && !canvas.changed(im)) continue
+      const pw = Math.round(im.w * cellPx.w)
+      const ph = Math.round(im.h * cellPx.h)
+      const ck = `${im.image.id}|${pw}x${ph}`
+      let seq = sixelCache.get(ck)
+      if (!seq) {
+        const bg = canvas.bg[im.y * canvas.cols + im.x] ?? 0
+        seq = encodeSixel(fitPixels(im.image, pw, ph, bg), pw, ph)
+        sixelCache.set(ck, seq)
+        if (sixelCache.size > 200) sixelCache.delete(sixelCache.keys().next().value!)
+      }
+      out += `\x1b[${im.y + 1};${im.x + 1}H${seq}`
+    }
+    // An image that's gone and whose cells didn't change: erase its pixels (tui won't rewrite them).
+    for (const [key, r] of sixelPlaced) {
+      if (now.has(key)) continue
+      for (let y = r.y; y < r.y + r.h; y++) {
+        const bg = canvas.bg[y * canvas.cols + r.x] ?? 0
+        out += `\x1b[${y + 1};${r.x + 1}H\x1b[48;2;${(bg >> 16) & 255};${(bg >> 8) & 255};${bg & 255}m\x1b[${r.w}X`
+      }
+    }
+    sixelPlaced = now
+    // Saved and restored around it: the cursor and the colors tui left.
+    if (out) sixelOut += `\x1b7${out}\x1b8`
+  }
   let terrainWasOn = false
   let lastView = performance.now()
 
@@ -2027,7 +2075,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const tk = fade.at(now)
     // §17: pixel icons in sextants, or half blocks when that's the images setting.
     // §17: icons as images where the terminal shows them (kitty graphics), glyphs elsewhere.
-    const ctx: Ctx = { cv: canvas, tk, icons: ui.icons as IconSet, now, pointer, iconImage: kitty() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined }
+    const ctx: Ctx = { cv: canvas, tk, icons: ui.icons as IconSet, now, pointer, iconImage: images() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined }
     const r = s.remote
     const playing = !!r.track && !r.paused && !r.loading
     // C9: on pause the levels release over 400 ms, then stop.
@@ -2124,7 +2172,10 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     drawScreen(vm)
     // Lists' visible rows, for PgUp/PgDn and the wheel.
     lastFit = new Map(Object.entries(s.lists).map(([id, l]) => [id, Math.max(1, l.fit ?? 10)]))
+    canvas.imageMode = sixel() ? "sixel" : "kitty"
     canvas.flush(f)
+    if (canvas.imageMode === "sixel") queueSixel()
+    canvas.settle()
 
     // What the next frame waits for (C11: nothing moving, no frames).
     // The music's analysis only while something on screen reads it (a visualizer, the waveform, a
@@ -2200,6 +2251,16 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     debug: { layout: () => layout, hits: () => canvas.hits, tokens: () => fade.at(performance.now()), canvas },
     exitMessage,
     focusChanged,
+    sixelSupported: () => {
+      if (sixelOk) return
+      sixelOk = true
+      redraw()
+    },
+    takeSixel: () => {
+      const out = sixelOut
+      sixelOut = ""
+      return out
+    },
     cellPixels: (w: number, h: number) => {
       if (w > 0 && h > 0) {
         cellPx.w = w
@@ -2217,7 +2278,7 @@ const FOCUS_IN = "\x1b[I"
 const FOCUS_OUT = "\x1b[O"
 
 /** stdin for tui, minus the focus reports, which go to `onFocus` (C11: blurred ≤ 20 fps). */
-export function focusInput(stdin: NodeJS.ReadStream, onFocus: (focused: boolean) => void, onCellSize?: (w: number, h: number) => void): NodeJS.ReadStream {
+export function focusInput(stdin: NodeJS.ReadStream, onFocus: (focused: boolean) => void, onCellSize?: (w: number, h: number) => void, onSixel?: () => void): NodeJS.ReadStream {
   const wrapped = new Map<(chunk: Uint8Array) => void, (chunk: Buffer) => void>()
   const proxy = {
     isTTY: stdin.isTTY,
@@ -2229,6 +2290,14 @@ export function focusInput(stdin: NodeJS.ReadStream, onFocus: (focused: boolean)
       if (event !== "data") return stdin.on(event, listener as never)
       const wrapper = (chunk: Buffer) => {
         let text = chunk.toString("latin1")
+        // The answer to DA1: ESC [ ? attributes c; 4 = sixel graphics.
+        const da = /\x1b\[\?([\d;]+)c/.exec(text)
+        if (da) {
+          if (da[1]!.split(";").includes("4")) onSixel?.()
+          text = text.replace(da[0], "")
+          if (!text) return
+          chunk = Buffer.from(text, "latin1")
+        }
         // The answer to CSI 16t: ESC [ 6 ; height ; width t (the cell's size in pixels).
         const size = /\x1b\[6;(\d+);(\d+)t/.exec(text)
         if (size) {
@@ -2267,7 +2336,7 @@ export function focusInput(stdin: NodeJS.ReadStream, onFocus: (focused: boolean)
  * and a last one 50 ms after the drag stops. The renderer's own clear on resize is dropped: it
  * repaints every cell anyway, and the clear flashes on terminals without synchronized output.
  */
-function throttledOutput(out: NodeJS.WriteStream): NodeJS.WriteStream {
+function throttledOutput(out: NodeJS.WriteStream, after: () => string = () => ""): NodeJS.WriteStream {
   const proxy = new EventEmitter() as NodeJS.WriteStream & { columns: number; rows: number }
   proxy.columns = out.columns
   proxy.rows = out.rows
@@ -2276,12 +2345,15 @@ function throttledOutput(out: NodeJS.WriteStream): NodeJS.WriteStream {
     const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
     // A frame that changed nothing is only "begin sync, hide cursor, end sync" (22 bytes): ytm never
     // shows the terminal's cursor (it draws its own caret), so that write is skipped.
+    // Sixel images (level 2) go right after the frame that drew the cells under them.
+    const images = after()
     if (text === UNCHANGED_FRAME) {
+      if (images) out.write(images)
       const done = rest.find((r) => typeof r === "function") as (() => void) | undefined
       done?.()
       return true
     }
-    return out.write(text.replaceAll("\x1b[0m\x1b[2J", "\x1b[0m"), ...(rest as []))
+    return out.write(text.replaceAll("\x1b[0m\x1b[2J", "\x1b[0m") + images, ...(rest as []))
   }) as typeof out.write
   let last = 0
   let timer: NodeJS.Timeout | null = null
@@ -2305,10 +2377,12 @@ export async function start(): Promise<number> {
   if (!hasCookies() && !DEMO) process.stdout.write(t("exit.signedOut") + "\n")
   let app: ReturnType<typeof runApp> | null = null
   const ytm = createYtm({ onQuit: () => app?.exit(0) })
-  app = runApp({ ...ytm.options, output: throttledOutput(process.stdout) as never, input: focusInput(process.stdin, (f) => ytm.focusChanged(f), (w, h) => ytm.cellPixels(w, h)) as never })
+  app = runApp({ ...ytm.options, output: throttledOutput(process.stdout, () => ytm.takeSixel()) as never, input: focusInput(process.stdin, (f) => ytm.focusChanged(f), (w, h) => ytm.cellPixels(w, h), () => ytm.sixelSupported()) as never })
   // Focus reporting on (C11: a window in the background draws at ≤ 20 fps).
   // …and ask for the cell's size in pixels (images are decoded to fit it).
-  if (process.stdout.isTTY) process.stdout.write("\x1b[?1004h\x1b[16t")
+  // …the cell's size in pixels, and the device attributes (sixel); sixel leaves the cursor right of
+  // an image instead of scrolling (8452).
+  if (process.stdout.isTTY) process.stdout.write("\x1b[?1004h\x1b[16t\x1b[c\x1b[?8452h")
   const end = () => {
     ytm.dispose()
     app?.exit(0)
@@ -2316,7 +2390,7 @@ export async function start(): Promise<number> {
   process.once("SIGTERM", end)
   process.once("SIGHUP", end)
   const code = await app.done()
-  if (process.stdout.isTTY) process.stdout.write("\x1b[?1004l")
+  if (process.stdout.isTTY) process.stdout.write("\x1b[?1004l\x1b[?8452l")
   // A15: the music keeps playing; say so after the alternate screen is gone.
   const message = ytm.exitMessage()
   if (message) process.stdout.write(message + "\n")

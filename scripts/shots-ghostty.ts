@@ -50,6 +50,7 @@ const main = join(ROOT, "dist", "main.js")
 const ytm = (...args: string[]) => spawnSync(process.execPath, [main, ...args], { env, stdio: "ignore", timeout: 60_000 })
 
 interface Shot {
+  terminal?: "ghostty" | "xterm"
   name: string
   cols: number
   rows: number
@@ -64,6 +65,8 @@ const SHOTS: Shot[] = [
   { name: "settings-160x48", cols: 160, rows: 48, before: [["settings"]] },
   { name: "settings-81x22", cols: 81, rows: 22, before: [["settings"]] },
   { name: "gallery-160x60", cols: 160, rows: 60, cmd: [process.execPath, main, "dev", "components"] },
+  // Level 2: the same screen through sixel (xterm as a VT340).
+  { name: "xterm-sixel-160x48", cols: 160, rows: 48, terminal: "xterm" },
 ]
 
 try {
@@ -75,6 +78,7 @@ try {
     if (only.length && !only.includes(s.name)) continue
     await ghosttyShot({
       cmd: s.cmd ?? [process.execPath, main],
+      terminal: s.terminal,
       cols: s.cols,
       rows: s.rows,
       env,

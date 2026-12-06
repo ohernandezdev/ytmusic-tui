@@ -352,6 +352,8 @@ export const en = {
   "engine.half": "half blocks",
   "engine.octant": "octants",
   "engine.off": "off",
+  "engine.sixel": "sixel",
+  "why.sixel": "the terminal answered with sixel",
   "why.setting": "set in Settings",
   "why.ghostty": "Ghostty detected",
   "why.kitty": "kitty detected",

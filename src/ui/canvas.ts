@@ -94,6 +94,25 @@ export class Canvas {
   /** Sharp images (kitty graphics), placed after the cells in flush. */
   images: { x: number; y: number; w: number; h: number; image: Image }[] = []
 
+  /** "sixel": images aren't handed to tui (it would draw them in half blocks): the app sends them. */
+  imageMode: "kitty" | "sixel" = "kitty"
+  /** The images of the last flush (sixel mode sends them itself). */
+  placed: { x: number; y: number; w: number; h: number; image: Image }[] = []
+  private prevCh = new Int32Array(0)
+  private prevBg = new Int32Array(0)
+  private prevCols = 0
+  /** Whether any cell in `r` differs from the previous flush (text drawn over a sixel image erases it). */
+  changed(r: { x: number; y: number; w: number; h: number }): boolean {
+    if (this.prevCols !== this.cols || this.prevCh.length < this.cols * this.rows) return true
+    for (let y = r.y; y < r.y + r.h && y < this.rows; y++) {
+      for (let x = r.x; x < r.x + r.w && x < this.cols; x++) {
+        const i = y * this.cols + x
+        if (this.ch[i] !== this.prevCh[i] || this.bg[i] !== this.prevBg[i]) return true
+      }
+    }
+    return false
+  }
+
   /** An overlay covers `r`: the images drawn under it so far go (they'd show on top of it). */
   coverImages(r: { x: number; y: number; w: number; h: number }): void {
     this.images = this.images.filter((im) => im.x + im.w <= r.x || im.x >= r.x + r.w || im.y + im.h <= r.y || im.y >= r.y + r.h)
@@ -239,7 +258,20 @@ export class Canvas {
         else setCell(cells, x, y, ch, style)
       }
     }
-    for (const im of this.images) drawImage(frame, { x: im.x, y: im.y, columns: im.w, rows: im.h }, im.image)
+    if (this.imageMode === "kitty") for (const im of this.images) drawImage(frame, { x: im.x, y: im.y, columns: im.w, rows: im.h }, im.image)
+    this.placed = this.images
+  }
+
+  /** After the app has read `changed`: this flush becomes the previous one. */
+  settle(): void {
+    const n = this.cols * this.rows
+    if (this.prevCh.length < n) {
+      this.prevCh = new Int32Array(n)
+      this.prevBg = new Int32Array(n)
+    }
+    this.prevCh.set(this.ch.subarray(0, n))
+    this.prevBg.set(this.bg.subarray(0, n))
+    this.prevCols = this.cols
   }
 }
 

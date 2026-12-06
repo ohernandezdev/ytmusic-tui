@@ -354,6 +354,8 @@ export const es: Record<StringId, string> = {
   "engine.half": "medios bloques",
   "engine.octant": "octantes",
   "engine.off": "desactivadas",
+  "engine.sixel": "sixel",
+  "why.sixel": "el terminal anunció sixel",
   "why.setting": "elegido en Ajustes",
   "why.ghostty": "Ghostty detectado",
   "why.kitty": "kitty detectado",

@@ -24,7 +24,9 @@ export function pixelIcon(ctx: Ctx, x: number, y: number, p: PixelProps): number
   const image = ctx.iconImage?.(p.name, w, h, p.fg, p.bg) ?? null
   if (image) ctx.cv.images.push({ x, y, w, h, image })
   else {
-    const g = p.name === "logo" ? "▶" : icon(ctx, p.name)
+    // A text glyph wider than its cells ("((·))") gives way to a one-cell one.
+    let g = p.name === "logo" ? "▶" : icon(ctx, p.name)
+    if (width(g) > w) g = p.name === "radio" ? "◉" : [...g][0]!
     ctx.cv.put(x + Math.max(0, Math.floor((w - width(g)) / 2)), y + Math.floor((h - 1) / 2), g, p.fg, p.bg)
   }
   hit(ctx, { x, y, w, h }, p.on)

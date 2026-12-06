@@ -25,6 +25,8 @@ export interface GhosttyShot {
   fontSize?: number
   /** An X display number nobody uses. */
   display?: number
+  /** The terminal: Ghostty (kitty graphics), or xterm as a VT340 (sixel). */
+  terminal?: "ghostty" | "xterm"
 }
 
 /** One capture: Xvfb + Ghostty at `cols`×`rows` cells, cropped to the window. */
@@ -42,7 +44,8 @@ export async function ghosttyShot(o: GhosttyShot): Promise<void> {
     const xvfb = spawn("Xvfb", [`:${display}`, "-screen", "0", "2560x1600x24", "-nolisten", "tcp", "-nocursor"], { stdio: "ignore" })
     procs.push(xvfb)
     await sleep(800)
-    const ghostty = spawn("ghostty", ["--config-default-files=false", `--config-file=${join(conf, "config")}`, "-e", ...o.cmd], {
+    const xterm = ["-ti", "vt340", "-geometry", `${o.cols}x${o.rows}+0+0`, "-fa", "DejaVu Sans Mono", "-fs", String(o.fontSize ?? 11), "-bg", "#070b09", "-fg", "#e5f4e9", "-b", "0", "-xrm", "XTerm*numColorRegisters: 256", "-xrm", "XTerm*allowWindowOps: true", "-e", ...o.cmd]
+    const ghostty = spawn(o.terminal === "xterm" ? "xterm" : "ghostty", o.terminal === "xterm" ? xterm : ["--config-default-files=false", `--config-file=${join(conf, "config")}`, "-e", ...o.cmd], {
       env: { ...process.env, ...o.env, DISPLAY: `:${display}`, WAYLAND_DISPLAY: "", XDG_CONFIG_HOME: conf, LIBGL_ALWAYS_SOFTWARE: "1", GDK_BACKEND: "x11" },
       stdio: "ignore",
     })
