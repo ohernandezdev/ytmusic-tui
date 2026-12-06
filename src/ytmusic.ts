@@ -196,7 +196,9 @@ export class YTMusic {
       retrieve_player: player,
       generate_session_locally: true,
       lang: this.lang,
-      ...(player ? { cache: innertubeCache(this.cookie) } : {}),
+      // The cache is for the player's analysed code only: a cached session (visitor data) changes
+      // how YouTube ranks a signed-in search, so every client starts a session of its own.
+      ...(player ? { cache: innertubeCache(this.cookie), enable_session_cache: false } : {}),
     })
     client.catch(() => undefined)
     return client
