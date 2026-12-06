@@ -410,6 +410,7 @@ class Daemon {
         await this.music.rate(id, on, track)
         if (on) this.liked.add(id)
         else this.liked.delete(id)
+        this.emit("liked-changed", { ids: [...this.liked] })
         this.emit("state-changed", this.statusPayload())
         return { liked: on, videoId: id, title: track.title }
       }
@@ -474,6 +475,8 @@ class Daemon {
         return { name: page.name, count: String(page.songs.length), owner: "", kind: "artist", thumb: "", tracks: page.songs }
       }
       case "liked":
+        // C1 (round 2): the TUI draws every heart from these ids.
+        await this.loadLiked()
         return { ids: [...this.liked] }
       case "suggestions":
         return this.music.suggestions(String(params.query ?? ""))
@@ -519,20 +522,25 @@ class Daemon {
       .catch((error) => log(`tier: ${error}`))
   }
 
-  /** The liked songs' ids (the first 500), once: for the LIKE button. */
-  private loadLiked(): void {
-    if (this.likedLoaded || !this.music.signedIn) return
-    this.likedLoaded = true
-    this.music
+  /** The liked songs' ids (the first 500), once: for every heart and the LIKE button. */
+  private likedLoading: Promise<void> | null = null
+  private loadLiked(): Promise<void> {
+    if (this.likedLoaded || !this.music.signedIn) return Promise.resolve()
+    this.likedLoading ??= this.music
       .playlist("VLLM", "playlist", 500)
       .then((view) => {
         for (const t of view.tracks) this.liked.add(t.id)
+        this.likedLoaded = true
+        this.emit("liked-changed", { ids: [...this.liked] })
         this.emit("state-changed", this.statusPayload())
       })
-      .catch(() => {
-        this.likedLoaded = false
+      .catch(() => undefined)
+      .finally(() => {
+        this.likedLoading = null
       })
+    return this.likedLoading
   }
+
 
   private statusPayload(): Record<string, unknown> {
     const track = this.current >= 0 ? (this.queue[this.current] ?? null) : null
@@ -880,7 +888,7 @@ class Daemon {
     const serial = ++this.playSerial
     // The playing track's PCM and the next one's first seconds (a ring each, ~350 kB).
     this.pcm.keep(new Set([track.id, this.queue[index + 1]?.id].filter(Boolean) as string[]))
-    this.loadLiked()
+    void this.loadLiked()
     if (this.player.available) this.player.pending()
     this.emit("track-changed", this.statusPayload())
     if (!this.player.available) return

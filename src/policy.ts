@@ -39,6 +39,7 @@ const READ = new Set([
   "prefetch",
   "debug.mpv",
   "debug.memory",
+  "liked",
   "debug.advance",
 ])
 

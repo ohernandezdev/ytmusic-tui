@@ -148,6 +148,8 @@ export interface State {
   agentUndo: boolean
   /** §18 instant moods: the mood the user just picked (active at once, before the daemon says so). */
   moodPending: string | null
+  /** C1 (round 2): the account's liked songs (every heart and the menu read them). */
+  likedIds: Set<string>
   /** The mood whose upcoming queue the daemon is still refining (a spinner beside it). */
   moodRefining: string | null
   /** C15: when the fullscreen visualizer's info row last appeared (enter, track change, toast). */

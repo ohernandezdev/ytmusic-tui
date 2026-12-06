@@ -65,6 +65,8 @@ export interface SettingsView {
 
 export interface VM {
   settings: () => SettingsView
+  /** C1: whether a song is liked (every heart). */
+  liked: (id: string) => boolean
   ctx: Ctx
   W: number
   H: number

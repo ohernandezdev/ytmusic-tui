@@ -292,15 +292,15 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
     const by = Math.min(y + rows + 1, y + ch - (boxed ? bh : 1))
     // M14: + adds to a playlist (not there yet: disabled), never the playing song again.
     if (bigButtons) {
-      iconButton(v.ctx, tx, by, { icon: "", big: r.liked ? "heartFull" : "heart", state: r.liked ? "active" : "normal", on: v.on.act("like") })
+      iconButton(v.ctx, tx, by, { icon: "", big: r.liked ? "heartFull" : "heart", state: r.liked ? "active" : "normal", on: v.on.act("like", tr ? { videoId: tr.id, track: tr } : {}) })
       iconButton(v.ctx, tx + 9, by, { icon: "", big: "add", state: "disabled" })
       iconButton(v.ctx, tx + 18, by, { icon: "", big: "more", on: v.on.rowMenu("player", 0) })
     } else if (boxed) {
-      iconButton(v.ctx, tx, by, { icon: r.liked ? icon(v.ctx, "heartFull") : icon(v.ctx, "heart"), state: r.liked ? "active" : "normal", on: v.on.act("like") })
+      iconButton(v.ctx, tx, by, { icon: r.liked ? icon(v.ctx, "heartFull") : icon(v.ctx, "heart"), state: r.liked ? "active" : "normal", on: v.on.act("like", tr ? { videoId: tr.id, track: tr } : {}) })
       iconButton(v.ctx, tx + 6, by, { icon: icon(v.ctx, "add"), state: "disabled" })
       iconButton(v.ctx, tx + 12, by, { icon: icon(v.ctx, "more"), on: v.on.rowMenu("player", 0) })
     } else {
-      heart(v.ctx, tx, by, { liked: r.liked, glyphs: [icon(v.ctx, "heart"), icon(v.ctx, "heartFull")], on: v.on.act("like") })
+      heart(v.ctx, tx, by, { liked: r.liked, glyphs: [icon(v.ctx, "heart"), icon(v.ctx, "heartFull")], on: v.on.act("like", tr ? { videoId: tr.id, track: tr } : {}) })
       bareIcon(v.ctx, tx + 2, by, { icon: icon(v.ctx, "add"), state: "disabled" })
       bareIcon(v.ctx, tx + 5, by, { icon: icon(v.ctx, "more"), on: v.on.rowMenu("player", 0) })
     }
@@ -482,7 +482,7 @@ export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: b
         artist: tr.artists,
         album: tr.album,
         duration: tr.duration ? clock(tr.duration) : "",
-        liked: v.s.remote.track?.id === tr.id ? v.s.remote.liked : false,
+        liked: v.liked(tr.id),
         playing: opts.playing === i,
         paused: v.s.remote.paused,
         selected: sel,

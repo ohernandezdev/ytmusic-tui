@@ -107,6 +107,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     stopArmed: -Infinity,
     agentUndo: false,
     moodPending: null,
+    likedIds: new Set(),
     moodRefining: null,
     infoAt: -Infinity,
     helpTop: 0,
@@ -253,6 +254,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         if (data.mood) toast(data.reason ? t("toast.agentMoodWhy", { mood: moodLabel(data.mood), reason: localReason(String(data.reason)) }) : t("toast.agentMood", { mood: moodLabel(data.mood), n: data.added }), "agent", 5000)
         else toast(t("toast.agentAdded", { title: String(data.title ?? ""), reason: data.reason ? localReason(String(data.reason)) : "—" }), "agent", 5000)
         break
+      case "liked-changed":
+        s.likedIds = new Set(data.ids as string[])
+        break
       case "agent-refused":
         // A refusal isn't the agent acting: only the toast.
         toast(data.error === "dj-off" ? t("toast.agentRefusedDj") : t("toast.agentRefused"), "info")
@@ -289,6 +293,11 @@ export function createYtm(options: YtmOptions = {}): Ytm {
             s.account = a.name
             s.signedIn = a.signedIn
             loadLibrary()
+            return call<{ ids: string[] }>("liked")
+          })
+          .then((l) => {
+            if (l) s.likedIds = new Set(l.ids)
+            redraw()
           })
           .catch(() => undefined)
         call<{ artists: { name: string; weight: number }[] } | null>("taste")
@@ -577,7 +586,17 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   const actx: ActionCtx = { call: (m, p = {}) => call(m, { source: "user", ...p }), source: "user", via: "tui", ui: host }
 
   /** Runs a registered action; toasts its result (A9: from the reply, not the old state). */
+  /** Whether a song is liked, as every heart shows it. */
+  const isLiked = (id: string | undefined) => !!id && (s.likedIds.has(id) || (s.remote.track?.id === id && s.remote.liked))
+
   async function run(id: string, args: Record<string, unknown> = {}): Promise<unknown> {
+    if (id === "like" && typeof args.on !== "boolean") {
+      // C1 (round 2): L, ♡ and the menu do what the heart shows: like an empty one, unlike a full
+      // one (never a blind toggle of the daemon's own state); the song travels with the call.
+      const tr = (args.track as Track | undefined) ?? (args.videoId ? undefined : host.target() ?? undefined)
+      const vid = String(args.videoId ?? tr?.id ?? "")
+      if (vid) args = { ...args, videoId: vid, ...(tr ? { track: tr } : {}), on: !isLiked(vid) }
+    }
     const def = ACTIONS.find((a) => a.id === id)
     if (!def) return pageAction(id)
     try {
@@ -599,6 +618,12 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         setRemote({ liked: r.videoId === s.remote.track?.id ? r.liked : s.remote.liked })
         // M10: the toast names the song (L on a row likes that row's song, not the playing one).
         toast(r.liked ? t("toast.liked", { title: r.title ?? "" }) : t("toast.unliked", { title: r.title ?? "" }))
+        if (r.liked) s.likedIds.add(r.videoId)
+        else {
+          s.likedIds.delete(r.videoId)
+          // Unliked in Me gusta: the row goes.
+          s.library.liked = s.library.liked.filter((x) => x.id !== r.videoId)
+        }
         break
       case "shuffle":
         s.remote.shuffle = r.shuffle
@@ -888,7 +913,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       item("menu.album", "B", () => openPage("album", tr.albumId ?? "", `${tr.album} ${tr.artists.split(",")[0]}`), !tr.album, "album"),
       item("menu.artist", "G", () => openPage("artist", tr.artistId ?? "", "", "", tr.artists.split(",")[0]!.trim()), !tr.artists, "explore"),
       sep,
-      item(s.remote.track?.id === tr.id && s.remote.liked ? "menu.unlike" : "menu.like", "L", () => void run("like", { videoId: tr.id, track: tr }), false, s.remote.track?.id === tr.id && s.remote.liked ? "heartFull" : "heart"),
+      item(isLiked(tr.id) ? "menu.unlike" : "menu.like", "L", () => void run("like", { videoId: tr.id, track: tr }), false, isLiked(tr.id) ? "heartFull" : "heart"),
       // Not there yet: disabled, its key kept so the menu teaches it.
       item("menu.addPlaylist", "P", () => undefined, true, "add"),
     )
@@ -1024,7 +1049,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       if (!s.remote.track && row?.kind !== "song") return toast(t("err.likeNothing"), "error"), true
       if (!s.signedIn && !DEMO) return toast(t("err.signedOut"), "error"), true
       const tr = row?.kind === "song" ? row.track : s.remote.track!
-      void run("like", { videoId: tr.id, title: tr.title })
+      void run("like", { videoId: tr.id, track: tr })
       return true
     }
     if (id === "queue.undo") {
@@ -2067,6 +2092,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       date: longDate(new Date()),
       time: shortTime(new Date()),
       on: handlers,
+      liked: (id) => isLiked(id),
       settings: () => {
         const o = s.overlay
         const section = o?.kind === "settings" ? o.section : 0
