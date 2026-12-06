@@ -173,12 +173,39 @@ in `W`, or `ytm theme cyan --bg plum`. Every other color is derived and checked 
 (the menu shows the ratios); changes crossfade in 300 ms.
 
 Covers draw as sextant blocks (2×3 pixels a cell; `ytm config set images half|octant|sextant|off`),
-or as sharp images in terminals with the kitty graphics protocol (kitty, Ghostty, WezTerm).
+or as sharp images in terminals with the kitty graphics protocol (kitty, Ghostty) or sixel (xterm.js,
+xterm, WezTerm, foot, Konsole).
 Nerd Font icons: `ytm config set icons nerd`.
 
 The visualizers analyse the real audio: the daemon decodes the stream with ffmpeg, runs a 2048-point
 FFT at the playback clock and detects beats from the bass. Nothing animates when nothing plays: a
 paused player draws no frames.
+
+### Terminals and platforms
+
+ytm detects the terminal (environment, XTVERSION, DA1) and draws what it draws well there: thick
+frames with rounded corners only where the terminal draws matching box glyphs itself, thin ones
+elsewhere (`ytm config set frames auto|light|heavy|pixel`, or Settings › Appearance › Borders);
+images as kitty graphics or sixel when the terminal has them, glyphs otherwise; and the theme
+quantized to 256 or 16 colors when that's all the terminal shows (roles and contrast kept).
+`YTM_TERMINAL=<profile>` forces a profile, `YTM_COLORS=truecolor|256|16` a color depth.
+
+| Terminal | Frames | Images | Colors | Tested |
+|---|---|---|---|---|
+| Ghostty | thick | kitty | truecolor | yes (Ghostty 1.3) |
+| kitty | thick | kitty | truecolor | no |
+| WezTerm, foot | thick | sixel if offered | truecolor | no |
+| Orca, VS Code (xterm.js) | thin | sixel (addon-image) | truecolor | yes (xterm.js 6 + addon-image) |
+| Ptyxis, GNOME Terminal (VTE) | thin | none on Ubuntu's VTE 0.84 (no sixel) | truecolor | yes (Ptyxis, VTE 0.84) |
+| xterm | thin | sixel with `-ti vt340` | 16, 256 or truecolor | yes (XTerm 407) |
+| Konsole | thin | sixel if offered | truecolor | no |
+| Alacritty | thin | none | truecolor | no |
+| tmux, screen | thin | none | from TERM | no |
+| macOS Terminal.app | thin | none | 256 | emulated only (no Mac yet) |
+| Warp | thin | none | truecolor | no |
+| Windows Terminal | thin | sixel if offered (1.22+) | truecolor | no (native Windows isn't supported yet) |
+| Windows console (cmd, PowerShell) | thin | none | truecolor | no |
+| anything else | thin | sixel if offered | 256 unless COLORTERM | — |
 
 The equalizer (`Alt+G`) is mpv's: a preamp and 10 bands (`lavfi=[volume, superequalizer]`), with
 presets (Flat, Electronic, Rock, Pop, Dance, Club, Classical, Full Bass, Full Treble, Vocal, Soft);

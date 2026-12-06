@@ -49,17 +49,24 @@ Heavy edges with arc corners only where the terminal draws box glyphs itself wit
 
 ## Tasks
 
-- [ ] terminal.ts + XTVERSION probe in focusInput; ctx.frames/octants from the profile + setting.
-- [ ] frames setting (settings.ts, registry config, Settings › Apariencia › Bordes, About line).
-- [ ] pixel frames in box().
-- [ ] color depth quantization in tokens + contrast/role tests per depth.
-- [ ] captures: xterm (16/256/truecolor), xterm vt340, Ptyxis, xterm.js; corner/safe-area checks.
-- [ ] README table.
+- [x] terminal.ts + XTVERSION probe in focusInput; ctx.frames/octants from the profile + setting.
+- [x] frames setting (settings.ts, registry config, Settings › Apariencia › Bordes, About line).
+- [x] pixel frames in box().
+- [x] color depth quantization in tokens + contrast/role tests per depth.
+- [x] captures: xterm (16/256), xterm vt340, Ptyxis (truecolor/256/16, 56×28), xterm.js, Terminal.app emulation.
+- [x] README table.
+- [ ] glyph fallback study for image-less terminals (Ptyxis): heavier glyphs, multi-cell controls; side by side first.
 
 ## Evidence
 
-(filled as tasks land)
+- Ubuntu VTE 0.84 (Ptyxis): DA1 `?61;1;21;22;28c` (no 4: no sixel), DA2 `>61;8400;1c`, XTVERSION
+  `VTE(8400)`, no CSI 16t answer. → glyph icons there.
+- XTerm(407) `-ti vt340`: DA1 `?63;1;2;4;6;9;15;17;22;28c` (sixel), CSI 16t `6;19;9t`.
+- xterm drops TERM_PROGRAM from its child's environment: the Terminal.app emulation uses YTM_TERMINAL.
+- xterm.js 6 + addon-image: heavy edges + arc corners drew a doubled outline; thin frames join.
+- tests: test/terminal.test.ts (profiles, frames, depth, XTVERSION), test/tokens.test.ts (256/16 roles
+  apart + every §3.2 rule, all bg presets × 8 accents).
 
 ## Next step
 
-terminal.ts.
+The glyph fallback study (side by side to the coordinator before choosing).
