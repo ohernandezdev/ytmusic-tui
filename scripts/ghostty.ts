@@ -55,10 +55,9 @@ export async function ghosttyShot(o: GhosttyShot): Promise<void> {
     if (o.before) await sleep(1500)
     const raw = join(conf, "raw.png")
     execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "x11grab", "-video_size", "2560x1600", "-i", `:${display}`, "-frames:v", "1", raw])
-    // Crop to the window: the bounding box of what isn't the root window's black (cropdetect
-    // reports on stderr; its last line covers the whole frame).
-    const detect = spawnSync("ffmpeg", ["-loglevel", "info", "-i", raw, "-vf", "cropdetect=limit=4:round=2:reset=0:skip=0", "-f", "null", "-"], { encoding: "utf8" })
-    const crop = [...String(detect.stderr).matchAll(/crop=(\d+:\d+:\d+:\d+)/g)].at(-1)?.[1] ?? ""
+    // Crop to the terminal's window: its geometry from the X server (no window manager, so it sits
+    // at its own position). cropdetect cut dark rows off small windows; it stays as the fallback.
+    const crop = windowCrop(display) ?? cropDetect(raw)
     execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-i", raw, ...(crop ? ["-vf", `crop=${crop}`] : []), o.out])
   } finally {
     // Ghostty first, then Xvfb with SIGTERM (it removes its socket and lock), SIGKILL if it hangs.
@@ -85,4 +84,26 @@ export async function ghosttyShot(o: GhosttyShot): Promise<void> {
     }
     rmSync(conf, { recursive: true, force: true })
   }
+}
+
+/** The largest mapped top-level window's `w:h:x:y` on the display, from xwininfo. */
+function windowCrop(display: number): string | null {
+  const r = spawnSync("xwininfo", ["-root", "-children", "-display", `:${display}`], { encoding: "utf8" })
+  if (r.status !== 0) return null
+  let best: [number, number, number, number] | null = null
+  for (const id of String(r.stdout).matchAll(/^\s+(0x[0-9a-f]+)/gm)) {
+    const info = spawnSync("xwininfo", ["-id", id[1]!, "-display", `:${display}`], { encoding: "utf8" }).stdout ?? ""
+    if (!/Map State: IsViewable/.test(info)) continue
+    const n = (k: string) => Number(new RegExp(`${k}:\\s+(-?\\d+)`).exec(info)?.[1] ?? NaN)
+    const g: [number, number, number, number] = [n("Width"), n("Height"), n("Absolute upper-left X"), n("Absolute upper-left Y")]
+    if (g.some(Number.isNaN) || g[0] < 50 || g[1] < 50) continue
+    if (!best || g[0] * g[1] > best[0] * best[1]) best = g
+  }
+  return best ? `${best[0]}:${best[1]}:${Math.max(0, best[2])}:${Math.max(0, best[3])}` : null
+}
+
+/** The bounding box of what isn't the root window's black (cropdetect's last line covers it all). */
+function cropDetect(raw: string): string {
+  const detect = spawnSync("ffmpeg", ["-loglevel", "info", "-i", raw, "-vf", "cropdetect=limit=4:round=2:reset=0:skip=0", "-f", "null", "-"], { encoding: "utf8" })
+  return [...String(detect.stderr).matchAll(/crop=(\d+:\d+:\d+:\d+)/g)].at(-1)?.[1] ?? ""
 }
