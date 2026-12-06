@@ -26,6 +26,16 @@ async function login(args: string[]): Promise<number> {
   return 1
 }
 
+const USAGE = `Usage:
+  ytm                         open the player
+  ytm login [--browser chrome] | logout | doctor
+  ytm now | search "<q>" | play "<q>" [--next|--queue] | queue [add "<q>"|rm <n>|clear]
+  ytm pause | resume | toggle | next | prev | seek <s|+s|-s> | vol [<n>|+n|-n] | stop
+  ytm mood <mood> [--reason "..."] [--now] [--agent] | moods | taste [--refresh] | history | dj on|off
+  ytm daemon [--detach] | mcp | agent install|uninstall
+  Add --json for raw results.
+`
+
 async function main(): Promise<number> {
   const [command, ...rest] = process.argv.slice(2)
   switch (command) {
@@ -44,8 +54,50 @@ async function main(): Promise<number> {
       for (const check of list) process.stdout.write(check.line + "\n")
       return list.every((check) => check.ok) ? 0 : 1
     }
+    case "daemon": {
+      const { runDaemon, startDetached } = await import("./daemon.ts")
+      if (rest.includes("--detach")) {
+        await startDetached()
+        return 0
+      }
+      return runDaemon()
+    }
+    case "mcp": {
+      const { runMcp } = await import("./mcp.ts")
+      return runMcp()
+    }
+    case "agent": {
+      const { agentCommand } = await import("./agent.ts")
+      return agentCommand(rest)
+    }
+    case "help":
+    case "--help":
+    case "-h":
+      process.stdout.write(USAGE)
+      return 0
+    case "now":
+    case "search":
+    case "play":
+    case "queue":
+    case "pause":
+    case "resume":
+    case "toggle":
+    case "next":
+    case "prev":
+    case "seek":
+    case "vol":
+    case "volume":
+    case "mood":
+    case "moods":
+    case "taste":
+    case "history":
+    case "dj":
+    case "stop": {
+      const { runCommand } = await import("./cli.ts")
+      return runCommand(command, rest)
+    }
     default:
-      process.stderr.write(`Unknown command: ${command}\nUsage: ytm [login [--browser chrome] | logout | doctor]\n`)
+      process.stderr.write(`Unknown command: ${command}\n${USAGE}`)
       return 2
   }
 }

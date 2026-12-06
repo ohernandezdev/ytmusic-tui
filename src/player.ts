@@ -29,6 +29,8 @@ export class Player {
   /** When the current file was asked for, and when its audio started, in ms. */
   loadStartedAt = 0
   audioStartedAt = 0
+  /** The last ask-to-audio time, in ms. */
+  lastStartup = 0
 
   private process: ChildProcess | null = null
   private socket: Socket | null = null
@@ -53,8 +55,8 @@ export class Player {
     this.socketPath = join(dir, instances === 1 ? `ytm-${process.pid}.sock` : `ytm-${process.pid}-${instances}.sock`)
   }
 
-  /** Starts mpv when it's first needed. */
-  private start(): Promise<void> {
+  /** Starts mpv when it's first needed (or ahead of time, to save its start-up later). */
+  start(): Promise<void> {
     if (this.ready) return this.ready
     this.ready = new Promise<void>((resolve, reject) => {
       const mpv = findExecutable("mpv")
@@ -75,6 +77,10 @@ export class Player {
       if (ytdlp) args.push(`--script-opts=ytdl_hook-ytdl_path=${ytdlp}`)
       const child = spawn(mpv, args, { stdio: "ignore" })
       this.process = child
+      // mpv never outlives this process, even when it crashes.
+      const reap = () => child.kill("SIGKILL")
+      process.once("exit", reap)
+      child.once("exit", () => process.off("exit", reap))
       child.on("exit", () => {
         this.process = null
         this.socket = null
@@ -150,6 +156,8 @@ export class Player {
             if (this.loading && data > 0) {
               this.loading = false
               this.audioStartedAt = performance.now()
+              this.lastStartup = this.audioStartedAt - this.loadStartedAt
+              this.loadStartedAt = 0
               this.events.onChange()
             }
           }
@@ -188,8 +196,8 @@ export class Player {
     return this.send(["get_property", name])
   }
 
-  async load(videoId: string): Promise<void> {
-    this.loadSerial++
+  /** Marks a track as loading before its URL is known, so the view shows it at once. */
+  pending(): void {
     this.loading = true
     this.timePos = 0
     this.timeAt = performance.now()
@@ -197,13 +205,26 @@ export class Player {
     this.loadStartedAt = performance.now()
     this.audioStartedAt = 0
     this.events.onChange()
+  }
+
+  /** Plays a URL: a direct stream, or a watch URL for mpv's ytdl hook. */
+  async load(url: string): Promise<void> {
+    this.loadSerial++
+    this.loading = true
+    this.timePos = 0
+    this.timeAt = performance.now()
+    this.duration = 0
+    if (!this.loadStartedAt) this.loadStartedAt = performance.now()
+    this.audioStartedAt = 0
+    this.events.onChange()
     await this.start()
-    await this.send(["loadfile", `https://music.youtube.com/watch?v=${videoId}`, "replace"])
+    await this.send(["loadfile", url, "replace"])
     await this.send(["set_property", "pause", false])
   }
 
   async stop(): Promise<void> {
     this.loading = false
+    this.loadStartedAt = 0
     this.timePos = 0
     this.duration = 0
     this.events.onChange()

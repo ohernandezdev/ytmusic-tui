@@ -1,0 +1,666 @@
+import { spawn } from "node:child_process"
+import { appendFileSync, chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { connect, createServer, type Socket } from "node:net"
+import { join } from "node:path"
+import { Analyzer, PcmStore } from "./analysis.ts"
+import { Art } from "./art.ts"
+import { cookieHeader } from "./auth.ts"
+import { clampVolume, cookiesPath, hasCookies, loadState, saveState } from "./config.ts"
+import { findMood, MOODS, resolveMood } from "./moods.ts"
+import { pidPath, socketPath, stateDir } from "./paths.ts"
+import { Player } from "./player.ts"
+import { readLines, RpcError, send } from "./rpc.ts"
+import { Streams } from "./stream.ts"
+import {
+  appendHistory,
+  buildTaste,
+  dislikedIds,
+  loadTaste,
+  playedSince,
+  readHistory,
+  type Taste,
+  tasteIsStale,
+  toEntry,
+} from "./taste.ts"
+import { type Track, YTMusic } from "./ytmusic.ts"
+
+type Source = "user" | "agent"
+type Params = Record<string, unknown>
+
+const MINUTE = 60_000
+const LOCK_MS = 20 * MINUTE
+const RATE_MS = 10 * MINUTE
+const IDLE_EXIT_MS = 10 * MINUTE
+/** What an agent may still do with DJ mode off. */
+const DJ_OFF_ALLOWED = new Set(["status", "taste", "moods"])
+
+/** Whether something answers on the daemon's socket. */
+export function daemonAlive(path = socketPath()): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (!existsSync(path)) return resolve(false)
+    const socket = connect(path)
+    socket.once("connect", () => {
+      socket.destroy()
+      resolve(true)
+    })
+    socket.once("error", () => resolve(false))
+  })
+}
+
+/** Starts the daemon in the background and waits until it answers. */
+export async function startDetached(): Promise<void> {
+  if (await daemonAlive()) return
+  const main = join(import.meta.dirname, "main.ts")
+  const child = spawn(process.execPath, [main, "daemon"], { detached: true, stdio: "ignore", env: process.env })
+  child.unref()
+  const started = Date.now()
+  while (Date.now() - started < 8000) {
+    if (await daemonAlive()) return
+    await new Promise((r) => setTimeout(r, 30))
+  }
+  throw new Error("the daemon did not start")
+}
+
+export async function runDaemon(): Promise<number> {
+  const path = socketPath()
+  if (await daemonAlive(path)) return 0
+  rmSync(path, { force: true })
+  const daemon = new Daemon()
+  await daemon.listen(path)
+  writeFileSync(pidPath(), `${process.pid}\n`, { mode: 0o600 })
+  daemon.ready()
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(signal, () => daemon.shutdown())
+  process.on("uncaughtException", (error) => {
+    log(`uncaught: ${error.stack ?? error}`)
+  })
+  return new Promise<number>(() => undefined)
+}
+
+class Daemon {
+  private clients = new Set<Socket>()
+  private subscribers = new Set<Socket>()
+  private music = new YTMusic(cookieHeader())
+  private streams = new Streams(hasCookies() ? cookiesPath() : null)
+  private pcm = new PcmStore()
+  private analyzer = new Analyzer()
+  private art = new Art(() => undefined)
+  private player: Player
+  private server = createServer((socket) => this.connection(socket))
+
+  private queue: Track[] = []
+  private current = -1
+  private source: Source = "user"
+  private mood: string | null = null
+  private moodReason = ""
+  private moodHistory: string[] = []
+  private dj = true
+  private volume: number
+  private userPaused = false
+
+  // Test hook (YTM_TEST_CLOCK=1): moves the etiquette clock forward.
+  private clockOffset = 0
+  private lastUserAction = -Infinity
+  private lastAgentMood = -Infinity
+
+  private playStarted = 0
+  private playSource: Source = "user"
+  private playSerial = 0
+  // Bumped by every call that replaces the queue: a late automix doesn't land on a newer queue.
+  private querySerial = 0
+  private prefetchedNext = ""
+  private idleSince = Date.now()
+  private lastVisAt = 0
+  private vis: Record<string, unknown> | null = null
+  private taste: Taste | null = loadTaste()
+  private tasteBuilding: Promise<Taste> | null = null
+  private heartbeat: NodeJS.Timeout
+
+  constructor() {
+    const state = loadState()
+    this.volume = state.volume
+    this.player = new Player(this.volume, hasCookies() ? cookiesPath() : null, {
+      onChange: () => this.emit("state-changed", this.statusPayload()),
+      onEnd: (reason, message) => {
+        if (reason === "error") {
+          log(`mpv end-file error: ${message}`)
+          this.emit("error", { message: `Error: ${shortError(message)}` })
+        }
+        this.finishTrack(reason === "eof")
+        this.advance()
+      },
+    })
+    this.heartbeat = setInterval(() => this.everySecond(), 1000)
+    setTimeout(() => {
+      if (tasteIsStale(this.taste)) this.refreshTaste().catch(() => undefined)
+    }, 20_000).unref()
+  }
+
+  /** Listening: mpv starts now (~100 ms), not on the first Enter. */
+  ready(): void {
+    if (this.player.available) this.player.start().catch((error) => log(`mpv: ${error}`))
+  }
+
+  listen(path: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      this.server.once("error", reject)
+      this.server.listen(path, () => {
+        chmodSync(path, 0o600)
+        resolve()
+      })
+    })
+  }
+
+  private now(): number {
+    return Date.now() + this.clockOffset
+  }
+
+  // ── Connections ───────────────────────────────────────────────────────────
+
+  private connection(socket: Socket): void {
+    this.clients.add(socket)
+    socket.on("close", () => {
+      this.clients.delete(socket)
+      this.subscribers.delete(socket)
+      this.idleSince = Date.now()
+    })
+    socket.on("error", () => undefined)
+    readLines(socket, (message) => {
+      const id = message.id as number | string | undefined
+      const method = String(message.method ?? "")
+      const params = (message.params ?? {}) as Params
+      this.handle(method, params, socket).then(
+        (result) => {
+          if (id !== undefined) send(socket, { jsonrpc: "2.0", id, result: result ?? null })
+        },
+        (error: unknown) => {
+          if (id === undefined) return
+          const e = error instanceof RpcError ? error : new RpcError(-32000, shortError(error))
+          send(socket, { jsonrpc: "2.0", id, error: { code: e.code, message: e.message, data: e.data } })
+        },
+      )
+    })
+  }
+
+  private emit(event: string, data: unknown): void {
+    for (const socket of this.subscribers) send(socket, { jsonrpc: "2.0", method: "event", params: { event, data } })
+  }
+
+  // ── Methods ───────────────────────────────────────────────────────────────
+
+  private async handle(method: string, params: Params, socket: Socket): Promise<unknown> {
+    const source: Source = params.source === "agent" ? "agent" : "user"
+    const userAsked = params.userAsked === true
+    if (source === "agent" && !this.dj && !DJ_OFF_ALLOWED.has(method)) {
+      throw new RpcError(-32001, "DJ mode is off: agents may only read status, taste and moods", { error: "dj-off" })
+    }
+    const userEdit = () => {
+      if (source === "user") this.lastUserAction = this.now()
+    }
+    switch (method) {
+      case "subscribe":
+        this.subscribers.add(socket)
+        return { ok: true }
+      case "status":
+        return this.statusPayload()
+      case "search": {
+        const query = String(params.query ?? "").trim()
+        if (!query) throw new RpcError(-32602, "query is required")
+        const limit = Number(params.limit ?? 10)
+        return (await this.music.search(query)).slice(0, limit > 0 ? limit : 10)
+      }
+      case "play": {
+        userEdit()
+        return this.play(params, source)
+      }
+      case "queue.list":
+        return { current: this.current, source: this.source, mood: this.mood, tracks: this.queue }
+      case "queue.add": {
+        userEdit()
+        const found = await this.tracksOf(params)
+        const added = params.track || params.videoId || params.query ? found.slice(0, 1) : found
+        const when = params.when === "next" ? "next" : "queue"
+        this.insert(added, when)
+        if (this.current < 0 && params.autoplay === true) this.playIndex(this.queue.length - added.length)
+        return { queued: added.length, length: this.queue.length }
+      }
+      case "queue.remove": {
+        userEdit()
+        this.removeAt(Number(params.index))
+        return { length: this.queue.length }
+      }
+      case "queue.clear": {
+        userEdit()
+        this.queue = this.current >= 0 ? this.queue.slice(0, this.current + 1) : []
+        this.queueChanged()
+        return { length: this.queue.length }
+      }
+      case "queue.jump": {
+        userEdit()
+        const index = Number(params.index)
+        if (!this.queue[index]) throw new RpcError(-32602, "no such row")
+        this.finishTrack(false)
+        this.playIndex(index)
+        return { index }
+      }
+      case "pause":
+        await this.player.send(["set_property", "pause", true]).catch(() => undefined)
+        if (source === "user") this.userPaused = true
+        return this.statusPayload()
+      case "resume":
+      case "toggle": {
+        const resuming = method === "resume" || this.player.paused
+        if (resuming && source === "agent" && this.userPaused && !userAsked) {
+          throw new RpcError(-32003, "the user paused: resume only when the user asks (userAsked: true)", { error: "user-paused" })
+        }
+        if (this.current < 0 && this.queue.length && resuming) {
+          this.playIndex(0)
+          return this.statusPayload()
+        }
+        await this.player.send(["set_property", "pause", !resuming]).catch(() => undefined)
+        if (source === "user") this.userPaused = !resuming
+        return this.statusPayload()
+      }
+      case "next":
+        userEdit()
+        this.finishTrack(false)
+        this.advance()
+        return this.statusPayload()
+      case "prev":
+        userEdit()
+        this.prev()
+        return this.statusPayload()
+      case "seek": {
+        const seconds = Number(params.seconds ?? 0)
+        const mode = params.relative === true ? "relative" : "absolute"
+        await this.player.seek(seconds, mode)
+        this.emit("state-changed", this.statusPayload())
+        return this.statusPayload()
+      }
+      case "volume": {
+        const level = params.delta !== undefined ? this.volume + Number(params.delta) : Number(params.level)
+        if (!Number.isFinite(level)) throw new RpcError(-32602, "level is required")
+        this.volume = clampVolume(level)
+        await this.player.setVolume(this.volume)
+        saveState({ volume: this.volume })
+        this.emit("state-changed", this.statusPayload())
+        return { volume: this.volume }
+      }
+      case "mood.set":
+        return this.setMood(params, source, userAsked)
+      case "moods": {
+        const fixed = MOODS.map((m) => ({ name: m.name, energy: m.energy, vocals: m.vocals, category: m.category, seeds: m.seeds }))
+        const ytmusic = await this.music.moodsAndGenres().catch(() => [])
+        return { moods: fixed, ytmusic: ytmusic.map((m) => ({ title: m.title, section: m.section })) }
+      }
+      case "taste": {
+        if (params.refresh === true || tasteIsStale(this.taste)) return this.refreshTaste()
+        return this.taste
+      }
+      case "history": {
+        const limit = Number(params.limit ?? 50)
+        return readHistory().slice(-(limit > 0 ? limit : 50)).reverse()
+      }
+      case "dj": {
+        const on = params.on ?? params.state
+        if (on !== undefined) this.dj = on === true || on === "on"
+        this.emit("state-changed", this.statusPayload())
+        return { dj: this.dj }
+      }
+      case "stop":
+        setImmediate(() => this.shutdown())
+        return { stopped: true }
+      // For the TUI: browsing, prefetch and the visualizer's analysis.
+      case "account":
+        return { name: this.music.signedIn ? await this.music.accountName().catch(() => "") : "", signedIn: this.music.signedIn }
+      case "home":
+        return this.music.home()
+      case "library":
+        return this.music.library()
+      case "playlist":
+        return this.music.playlist(String(params.id), params.kind === "album" ? "album" : "playlist")
+      case "suggestions":
+        return this.music.suggestions(String(params.query ?? ""))
+      case "prefetch": {
+        for (const id of (params.ids as string[] | undefined) ?? []) this.streams.prefetch(String(id))
+        return { ok: true }
+      }
+      case "vis.frame":
+        return this.visFrame(params)
+      case "debug.advance":
+        if (process.env.YTM_TEST_CLOCK !== "1") throw new RpcError(-32601, "unknown method")
+        this.clockOffset += Number(params.ms ?? 0)
+        return { offset: this.clockOffset }
+      default:
+        throw new RpcError(-32601, `unknown method: ${method}`)
+    }
+  }
+
+  private statusPayload(): Record<string, unknown> {
+    const track = this.current >= 0 ? (this.queue[this.current] ?? null) : null
+    const p = this.player
+    return {
+      track,
+      index: this.current,
+      position: p.position(),
+      duration: p.duration || track?.duration || 0,
+      paused: p.paused,
+      playing: track !== null && !p.paused && !p.loading && !p.idle,
+      loading: track !== null && (p.loading || p.idle),
+      volume: this.volume,
+      mood: this.mood,
+      moodReason: this.moodReason,
+      source: this.source,
+      dj: this.dj,
+      queueLength: this.queue.length,
+      upcoming: Math.max(0, this.queue.length - this.current - 1),
+      mpv: p.available,
+      startupMs: Math.round(p.lastStartup),
+      at: Date.now(),
+    }
+  }
+
+  /** The tracks a call names: `tracks` (+`index`), `track`, `videoId`, `playlistId` or `query`. */
+  private async tracksOf(params: Params): Promise<Track[]> {
+    if (Array.isArray(params.tracks)) return (params.tracks as Track[]).slice(Number(params.index ?? 0))
+    if (params.track && typeof params.track === "object") return [params.track as Track]
+    if (typeof params.videoId === "string" && params.videoId) {
+      const { self, rest } = await this.music.radio(params.videoId)
+      return [self ?? { id: params.videoId, title: params.videoId, artists: "", album: "", duration: 0, thumb: "", year: "" }, ...rest]
+    }
+    if (typeof params.playlistId === "string" && params.playlistId) {
+      const id = params.playlistId
+      const view = await this.music.playlist(id, id.startsWith("MPRE") ? "album" : "playlist")
+      return view.tracks
+    }
+    if (typeof params.query === "string" && params.query.trim()) {
+      const [top] = await this.music.search(params.query)
+      if (!top) throw new RpcError(-32004, `No results for "${params.query}"`, { error: "no-results" })
+      return [top]
+    }
+    throw new RpcError(-32602, "name a query, videoId, playlistId or track")
+  }
+
+  private async play(params: Params, source: Source): Promise<unknown> {
+    const when = params.when === "next" ? "next" : params.when === "queue" ? "queue" : "now"
+    const serial = ++this.querySerial
+    const single = !Array.isArray(params.tracks) && !params.playlistId
+    let tracks = await this.tracksOf(params)
+    if (when !== "now") tracks = single ? tracks.slice(0, 1) : tracks
+    if (!tracks.length) throw new RpcError(-32004, "nothing to play")
+    if (when === "now") {
+      this.finishTrack(false)
+      // A song plays with its automix after it; a list plays from its row.
+      this.queue = single ? tracks.slice(0, 1) : tracks
+      this.source = source
+      this.mood = null
+      this.playIndex(0)
+      if (single) {
+        const seed = tracks[0]!
+        const rest = tracks.length > 1 ? Promise.resolve(tracks.slice(1)) : this.music.upNext(seed.id)
+        rest
+          .then((list) => {
+            if (serial !== this.querySerial || this.queue[0]?.id !== seed.id) return
+            this.queue.push(...list.filter((t) => t.id !== seed.id))
+            this.queueChanged()
+          })
+          .catch(() => undefined)
+      }
+    } else {
+      this.insert(tracks, when)
+      if (this.current < 0) this.playIndex(this.queue.length - tracks.length)
+    }
+    return { track: tracks[0], when, queued: tracks.length }
+  }
+
+  private insert(tracks: Track[], when: "next" | "queue"): void {
+    if (when === "next" && this.current >= 0) this.queue.splice(this.current + 1, 0, ...tracks)
+    else this.queue.push(...tracks)
+    this.queueChanged()
+  }
+
+  private removeAt(index: number): void {
+    if (!Number.isInteger(index) || index < 0 || index >= this.queue.length) throw new RpcError(-32602, "no such row")
+    this.queue.splice(index, 1)
+    if (index < this.current) this.current--
+    else if (index === this.current) {
+      this.finishTrack(false)
+      if (index < this.queue.length) this.playIndex(index)
+      else this.idle()
+    }
+    this.queueChanged()
+  }
+
+  private async setMood(params: Params, source: Source, userAsked: boolean): Promise<unknown> {
+    const mood = findMood(String(params.mood ?? ""))
+    if (!mood) throw new RpcError(-32602, `unknown mood; one of: ${MOODS.map((m) => m.name).join(", ")}`)
+    const when = params.when === "now" ? "now" : "next"
+    const reason = String(params.reason ?? "")
+    const now = this.now()
+    if (source === "agent") {
+      if (when === "now" && !userAsked) {
+        throw new RpcError(-32005, "agents change the music now only when the user asked (userAsked: true)", { error: "user-asked-required" })
+      }
+      if (now - this.lastUserAction < LOCK_MS) {
+        const until = new Date(this.lastUserAction - this.clockOffset + LOCK_MS).toISOString()
+        throw new RpcError(-32006, "the user picked the music: tell them, don't retry", { error: "user-picked", until })
+      }
+      if (now - this.lastAgentMood < RATE_MS) {
+        const retryAfter = Math.ceil((this.lastAgentMood + RATE_MS - now) / 1000)
+        throw new RpcError(-32007, "one agent mood change per 10 minutes", { error: "rate-limited", retryAfter })
+      }
+      this.lastAgentMood = now
+    } else this.lastUserAction = now
+    const history = readHistory()
+    const exclude = playedSince(history, 7)
+    for (const id of this.taste?.disliked ?? dislikedIds(history)) exclude.add(id)
+    const playing = this.current >= 0 ? this.queue[this.current] : undefined
+    if (playing) exclude.add(playing.id)
+    const taste = this.taste ?? (await this.refreshTaste().catch(() => null))
+    const tracks = await resolveMood(mood, { music: this.music, taste, exclude, previous: this.mood })
+    if (!tracks.length) throw new RpcError(-32008, "found nothing for that mood", { error: "no-tracks" })
+    const keep = this.current >= 0 ? this.queue.slice(0, this.current + 1) : []
+    this.querySerial++
+    this.queue = [...keep, ...tracks]
+    if (this.mood && this.mood !== mood.name) this.moodHistory.push(this.mood)
+    this.mood = mood.name
+    this.moodReason = reason
+    this.source = source
+    this.queueChanged()
+    this.emit("mood-changed", { mood: mood.name, reason, source })
+    if (source === "agent") {
+      const action = { at: new Date().toISOString(), method: "mood.set", mood: mood.name, reason, when, added: tracks.length }
+      try {
+        appendFileSync(join(stateDir(), "agent.jsonl"), JSON.stringify(action) + "\n", { mode: 0o600 })
+      } catch {
+        // Logged in memory only.
+      }
+      this.emit("agent-action", action)
+    }
+    const startNow = when === "now" || (this.current < 0 && (source === "user" || userAsked))
+    if (startNow) {
+      this.finishTrack(false)
+      this.playIndex(keep.length)
+    }
+    return {
+      mood: mood.name,
+      reason,
+      when,
+      added: tracks.length,
+      current: this.current >= 0 ? this.queue[this.current] : null,
+      tracks: tracks.map((t) => ({ id: t.id, title: t.title, artists: t.artists })),
+    }
+  }
+
+  private refreshTaste(): Promise<Taste> {
+    this.tasteBuilding ??= buildTaste(this.music)
+      .then((taste) => {
+        this.taste = taste
+        return taste
+      })
+      .finally(() => {
+        this.tasteBuilding = null
+      })
+    return this.tasteBuilding
+  }
+
+  // ── Playback ──────────────────────────────────────────────────────────────
+
+  private playIndex(index: number): void {
+    const track = this.queue[index]
+    if (!track) return this.idle()
+    this.current = index
+    this.playStarted = Date.now()
+    this.playSource = this.source
+    this.prefetchedNext = ""
+    this.analyzer.reset()
+    this.vis = null
+    const serial = ++this.playSerial
+    const window = new Set([this.queue[index - 1]?.id, track.id, this.queue[index + 1]?.id].filter(Boolean) as string[])
+    this.pcm.keep(window)
+    this.emit("track-changed", this.statusPayload())
+    if (!this.player.available) return
+    this.player.pending()
+    this.streams.url(track.id).then(
+      (url) => {
+        if (serial !== this.playSerial) return
+        this.player.load(url).catch((error) => {
+          log(`load ${track.id}: ${error}`)
+          this.emit("error", { message: `Error: ${shortError(error)}` })
+        })
+        this.pcm.ensure(track.id, url)
+      },
+      (error) => {
+        if (serial !== this.playSerial) return
+        // Unplayable: say so and skip it.
+        log(`url ${track.id}: ${error}`)
+        this.emit("error", { message: `Error: ${shortError(error)}` })
+        this.advance()
+      },
+    )
+  }
+
+  private idle(): void {
+    this.current = -1
+    this.playSerial++
+    this.idleSince = Date.now()
+    this.player.stop().catch(() => undefined)
+    this.emit("track-changed", this.statusPayload())
+  }
+
+  private advance(): void {
+    if (this.current >= 0 && this.current + 1 < this.queue.length) this.playIndex(this.current + 1)
+    else this.idle()
+  }
+
+  private prev(): void {
+    if (this.current < 0) return
+    if (this.player.position() > 3 || this.current === 0) {
+      this.player.seek(0, "absolute").catch(() => undefined)
+      return
+    }
+    this.finishTrack(false)
+    this.playIndex(this.current - 1)
+  }
+
+  /** Writes the playing track to the history, as heard to its end or skipped. */
+  private finishTrack(ended: boolean): void {
+    const track = this.current >= 0 ? this.queue[this.current] : undefined
+    if (!track || !this.playStarted) return
+    const played = this.player.position()
+    const duration = this.player.duration || track.duration
+    const skipped = !ended && (duration === 0 || played < duration - 5)
+    if (played > 0.5 || skipped) appendHistory(toEntry(track, this.playStarted, Date.now(), played, skipped, this.playSource))
+    this.playStarted = 0
+  }
+
+  private queueChanged(): void {
+    this.emit("queue-changed", { current: this.current, source: this.source, mood: this.mood, tracks: this.queue })
+  }
+
+  private everySecond(): void {
+    const p = this.player
+    const playing = this.current >= 0 && !p.paused && !p.idle && !p.loading
+    if (playing) {
+      this.idleSince = Date.now()
+      this.emit("state-changed", this.statusPayload())
+      // Past half way: the next track's URL, PCM and art, so `n` starts at once.
+      const next = this.queue[this.current + 1]
+      const duration = p.duration || this.queue[this.current]?.duration || 0
+      if (next && duration > 0 && p.position() > duration / 2 && this.prefetchedNext !== next.id) {
+        this.prefetchedNext = next.id
+        this.streams
+          .url(next.id)
+          .then((url) => {
+            const window = new Set([this.queue[this.current]?.id, next.id].filter(Boolean) as string[])
+            if (window.has(next.id)) this.pcm.ensure(next.id, url)
+          })
+          .catch(() => undefined)
+        if (next.thumb) this.art.rgba(next.thumb, 64)
+      }
+    }
+    if (!playing && this.clients.size === 0 && Date.now() - this.idleSince > IDLE_EXIT_MS) this.shutdown()
+  }
+
+  private visFrame(params: Params): Record<string, unknown> {
+    const count = Math.max(0, Math.min(64, Number(params.count ?? 0) | 0))
+    const points = Math.max(0, Math.min(1024, Number(params.points ?? 0) | 0))
+    const p = this.player
+    const track = this.current >= 0 ? this.queue[this.current] : undefined
+    const playing = track !== undefined && !p.paused && !p.idle && !p.loading
+    const now = performance.now()
+    if (playing || !this.vis) {
+      const dt = this.lastVisAt ? Math.min(0.05, (now - this.lastVisAt) / 1000) : 1 / 60
+      this.analyzer.main.resize(count || 64)
+      this.analyzer.update(track ? (this.pcm.get(track.id) ?? null) : null, p.position(now), now, dt, count > 0)
+      const a = this.analyzer
+      const round = (v: number) => Math.round(v * 1000) / 1000
+      const wave: number[] = []
+      for (let i = 0; i < points; i++) wave.push(round(a.wave[Math.floor((i * a.wave.length) / points)]!))
+      this.vis = {
+        bands: Array.from(a.main.values.subarray(0, count), round),
+        peaks: Array.from(a.main.peaks.subarray(0, count), round),
+        mini: Array.from(a.mini.values.subarray(0, 16), round),
+        beat: round(a.beat),
+        beats: a.beats,
+        energy: round(a.energy),
+        wave,
+        fftMs: round(a.fftMs),
+        playing,
+      }
+    }
+    this.lastVisAt = now
+    return { ...this.vis, playing }
+  }
+
+  shutdown(): void {
+    this.finishTrack(false)
+    clearInterval(this.heartbeat)
+    this.player.quit()
+    this.pcm.keep(new Set())
+    for (const socket of this.clients) socket.destroy()
+    this.server.close()
+    rmSync(socketPath(), { force: true })
+    try {
+      if (readFileSync(pidPath(), "utf8").trim() === String(process.pid)) rmSync(pidPath(), { force: true })
+    } catch {
+      // No pidfile.
+    }
+    setTimeout(() => process.exit(0), 100).unref()
+  }
+}
+
+/** Appends a line to the daemon's log, beside its history. */
+export function log(message: string): void {
+  try {
+    appendFileSync(join(stateDir(), "daemon.log"), `${new Date().toISOString()} ${message}\n`, { mode: 0o600 })
+  } catch {
+    // Nowhere to log.
+  }
+}
+
+export function shortError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+  const line = message.split("\n")[0] ?? message
+  if (/fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|network/i.test(line)) return "network unavailable"
+  return line.length > 60 ? line.slice(0, 59) + "…" : line
+}

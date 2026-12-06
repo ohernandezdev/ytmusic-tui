@@ -137,14 +137,56 @@ export class YTMusic {
 
   /** The automix after a song, without the song itself. */
   async upNext(id: string): Promise<Track[]> {
+    return (await this.radio(id)).rest
+  }
+
+  /** A song's automix: the song itself (with its metadata) and what follows it. */
+  async radio(id: string): Promise<{ self: Track | null; rest: Track[] }> {
     const yt = await this.client
     const panel = (await yt.music.getUpNext(id, true)) as Node
-    const tracks: Track[] = []
+    let self: Track | null = null
+    const rest: Track[] = []
     for (const item of panel.contents ?? []) {
       const track = trackOf(item)
-      if (track && track.id !== id && !tracks.some((t) => t.id === track.id)) tracks.push(track)
+      if (!track) continue
+      if (track.id === id) self ??= track
+      else if (!rest.some((t) => t.id === track.id)) rest.push(track)
     }
-    return tracks
+    return { self, rest }
+  }
+
+  /** YT Music's "Moods & genres" buttons, by section ("Moods & moments", "Genres"…). */
+  async moodsAndGenres(): Promise<{ title: string; section: string; browseId: string; params: string }[]> {
+    const yt = await this.client
+    const res = await yt.actions.execute("/browse", { browseId: "FEmusic_moods_and_genres", client: "YTMUSIC" })
+    const page = Parser.parseResponse(res.data as never) as Node
+    const list = page.contents?.item()?.tabs?.[0]?.content
+    const out: { title: string; section: string; browseId: string; params: string }[] = []
+    for (const grid of list?.contents ?? []) {
+      const section = str(grid.header?.title)
+      for (const button of grid.contents ?? []) {
+        const title = str(button.button_text ?? button.title)
+        const browseId = str(button.endpoint?.payload?.browseId)
+        const params = str(button.endpoint?.payload?.params)
+        if (title && browseId && !out.some((o) => o.title === title)) out.push({ title, section, browseId, params })
+      }
+    }
+    return out
+  }
+
+  /** The playlists of a "Moods & genres" category. */
+  async categoryPlaylists(browseId: string, params: string): Promise<{ id: string; title: string }[]> {
+    const yt = await this.client
+    const res = await yt.actions.execute("/browse", { browseId, params, client: "YTMUSIC" })
+    const page = Parser.parseResponse(res.data as never) as Node
+    const list = page.contents?.item()?.tabs?.[0]?.content
+    const out: { id: string; title: string }[] = []
+    for (const shelf of list?.contents ?? []) {
+      for (const item of shelf.contents ?? []) {
+        if (item.item_type === "playlist" && item.id) out.push({ id: str(item.id), title: str(item.title) })
+      }
+    }
+    return out
   }
 
   /**
@@ -185,7 +227,7 @@ export class YTMusic {
     return out
   }
 
-  async playlist(id: string, kind: "playlist" | "album" = "playlist"): Promise<PlaylistView> {
+  async playlist(id: string, kind: "playlist" | "album" = "playlist", limit = 500): Promise<PlaylistView> {
     const yt = await this.client
     if (kind === "album") {
       const album = (await yt.music.getAlbum(id)) as Node
@@ -223,7 +265,7 @@ export class YTMusic {
         const track = trackOf(item)
         if (track) tracks.push(track)
       }
-      if (!page.has_continuation || tracks.length >= 500) break
+      if (!page.has_continuation || tracks.length >= limit) break
       page = await page.getContinuation()
     }
     const count = (str(header.second_subtitle).match(/([\d.,]+)\s*(songs?|canciones?|tracks?)/i) ?? [])[1] ?? ""
