@@ -71,8 +71,13 @@ class Daemon {
   })
   private analyzer = new Analyzer()
   private art = new Art(() => undefined)
-  // The analysis decodes the same HLS audio (youtubei.js' direct URLs stop after ~1 MB, stream.ts).
-  private features = new FeatureStore(this.music, (id) => this.streams.url(id).then((url) => ({ url, duration: 0 })))
+  // The analysis decodes a song's first 20 s: signed in, youtubei.js' direct URL (0.2 s against
+  // yt-dlp's 2–4 s) asked for its first MB only (`&range=`: the whole file answers 403 past ~1 MB,
+  // stream.ts); signed out, yt-dlp's HLS audio.
+  private features = new FeatureStore(
+    this.music,
+    this.cookies ? (id) => this.music.stream(id).then((s) => ({ ...s, url: `${s.url}&range=0-999999` })) : (id) => this.streams.url(id).then((url) => ({ url, duration: 0 })),
+  )
   private player: Player
   private server = createServer((socket) => this.connection(socket))
 
