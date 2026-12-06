@@ -3,8 +3,17 @@ import { findExecutable } from "./doctor.ts"
 
 export const RATE = 22050
 export const FFT_SIZE = 2048
-const MIN_DB = -85
-const MAX_DB = -12
+// A25: bins are tilt-compensated (+3 dB per octave above 1 kHz), then mapped from −70…−15 dB.
+const MIN_DB = -70
+const MAX_DB = -15
+/** A27: the top band ends at 12 kHz (above it, compressed streams are nearly empty). */
+const TOP_HZ = 12000
+/** A29: smoothing by time, not per call (two UIs must not double the decay). */
+const TAU_ATTACK = 0.021
+const TAU_DECAY = 0.13
+/** A26: a peak holds 250 ms, then falls at 1.6 of the height a second. */
+const PEAK_HOLD = 0.25
+const PEAK_FALL = 1.6
 
 /** A track's audio as mono 16-bit PCM at 22050 Hz, filled in as ffmpeg decodes it. */
 export class Pcm {
@@ -16,15 +25,26 @@ export class Pcm {
   /** After free(), ffmpeg's last chunks are dropped (growing an empty buffer would never end). */
   private freed = false
 
-  constructor(url: string, ffmpeg: string) {
+  /** A23: ffmpeg's exit code and the end of its stderr, when it failed. */
+  failure: { code: number | null; stderr: string } | null = null
+  private stderr = ""
+
+  constructor(url: string, ffmpeg: string, onFail?: (failure: { code: number | null; stderr: string }) => void) {
     const child = spawn(ffmpeg, ["-loglevel", "error", "-i", url, "-ac", "1", "-ar", String(RATE), "-f", "s16le", "-"], {
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: ["ignore", "pipe", "pipe"],
     })
     this.process = child
     child.stdout!.on("data", (chunk: Buffer) => this.push(chunk))
-    child.on("close", () => {
+    child.stderr!.on("data", (chunk: Buffer) => {
+      this.stderr = (this.stderr + chunk.toString()).slice(-300)
+    })
+    child.on("close", (code) => {
       this.done = true
       this.process = null
+      if (code !== 0 && !this.freed) {
+        this.failure = { code, stderr: this.stderr }
+        onFail?.(this.failure)
+      }
     })
     child.on("error", () => {
       this.done = true
@@ -32,6 +52,7 @@ export class Pcm {
   }
 
   private push(chunk: Buffer): void {
+    // Data still buffered after free(): dropped (growing an empty buffer by doubling never ends).
     if (this.freed) return
     let bytes = chunk
     if (this.odd !== null) {
@@ -65,11 +86,31 @@ export class PcmStore {
   private map = new Map<string, Pcm>()
   private ffmpeg = findExecutable("ffmpeg")
 
+  /** Called when a decode fails: (id, failure) → a fresh URL to retry once, or null. */
+  onFail: ((id: string, failure: { code: number | null; stderr: string }) => Promise<string | null>) | null = null
+  private retried = new Set<string>()
+
   ensure(id: string, url: string): Pcm | null {
     if (!this.ffmpeg) return null
     let pcm = this.map.get(id)
     if (!pcm) {
-      pcm = new Pcm(url, this.ffmpeg)
+      const ffmpeg = this.ffmpeg
+      const fail = (failure: { code: number | null; stderr: string }) => {
+        if (this.map.get(id) !== pcm || this.retried.has(id) || !this.onFail) return
+        this.retried.add(id)
+        // A23: once, 2 s later, with a fresh URL.
+        setTimeout(() => {
+          this.onFail?.(id, failure)
+            .then((fresh) => {
+              if (!fresh || this.map.get(id) !== pcm) return
+              pcm!.free()
+              this.map.delete(id)
+              this.ensure(id, fresh)
+            })
+            .catch(() => undefined)
+        }, 2000).unref()
+      }
+      pcm = new Pcm(url, ffmpeg, fail)
       this.map.set(id, pcm)
     }
     return pcm
@@ -113,21 +154,22 @@ export class BandSet {
     const n = norm.length
     const nyquist = RATE / 2
     for (let b = 0; b < this.count; b++) {
-      const f0 = 40 * Math.pow(16000 / 40, b / this.count)
-      const f1 = 40 * Math.pow(16000 / 40, (b + 1) / this.count)
+      const f0 = 40 * Math.pow(TOP_HZ / 40, b / this.count)
+      const f1 = 40 * Math.pow(TOP_HZ / 40, (b + 1) / this.count)
       const i0 = Math.floor((f0 / nyquist) * n)
       const i1 = Math.max(i0 + 1, Math.ceil((f1 / nyquist) * n))
       let m = 0
       for (let i = i0; i < i1 && i < n; i++) if (norm[i]! > m) m = norm[i]!
       const x = Math.pow(m, 1.5)
       const v = this.values[b]!
-      this.values[b] = v + (x - v) * (x > v ? 0.55 : 0.12)
+      const alpha = 1 - Math.exp(-dt / (x > v ? TAU_ATTACK : TAU_DECAY))
+      this.values[b] = v + (x - v) * alpha
       if (this.values[b]! >= this.peaks[b]!) {
         this.peaks[b] = this.values[b]!
-        this.hold[b] = 0.3
+        this.hold[b] = PEAK_HOLD
       } else {
         this.hold[b] = this.hold[b]! - dt
-        if (this.hold[b]! <= 0) this.peaks[b] = Math.max(0, this.peaks[b]! - dt * 0.9)
+        if (this.hold[b]! <= 0) this.peaks[b] = Math.max(this.values[b]!, this.peaks[b]! - dt * PEAK_FALL)
       }
     }
   }
@@ -160,7 +202,7 @@ export class Analyzer {
   private im = new Float64Array(FFT_SIZE)
   private window = new Float64Array(FFT_SIZE)
   private reversed = new Uint32Array(FFT_SIZE)
-  private history: number[] = []
+  private history: { at: number; v: number }[] = []
 
   constructor() {
     for (let i = 0; i < FFT_SIZE; i++) this.window[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (FFT_SIZE - 1))
@@ -170,6 +212,21 @@ export class Analyzer {
       for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b)
       this.reversed[i] = r
     }
+  }
+
+  /** A24: 512 samples from the first rising zero crossing in the newest 1536 (a steady scope). */
+  triggered(points: number): number[] {
+    const n = FFT_SIZE
+    let start = n - 1536
+    for (let i = n - 1536; i < n - 512; i++) {
+      if (this.wave[i - 1]! < 0 && this.wave[i]! >= 0) {
+        start = i
+        break
+      }
+    }
+    const out: number[] = []
+    for (let i = 0; i < points; i++) out.push(this.wave[start + Math.floor((i * 512) / points)]!)
+    return out
   }
 
   reset(): void {
@@ -199,7 +256,8 @@ export class Analyzer {
     const half = FFT_SIZE / 2
     for (let k = 0; k < half; k++) {
       const magnitude = Math.hypot(this.re[k]!, this.im[k]!) / FFT_SIZE
-      const db = magnitude > 0 ? 20 * Math.log10(magnitude) : -Infinity
+      const f = Math.max(20, (k * RATE) / FFT_SIZE)
+      const db = magnitude > 0 ? 20 * Math.log10(magnitude) + 3 * Math.log2(f / 1000) : -Infinity
       this.norm[k] = Math.min(1, Math.max(0, (db - MIN_DB) / (MAX_DB - MIN_DB)))
     }
     this.fftMs = performance.now() - started
@@ -212,10 +270,11 @@ export class Analyzer {
     let bass = 0
     for (let i = i0; i < i1; i++) bass += this.norm[i]! * this.norm[i]!
     bass /= Math.max(1, i1 - i0)
-    this.history.push(bass)
-    if (this.history.length > 43) this.history.shift()
+    // A29: the beat compares with the last 720 ms, whatever the call rate.
+    this.history.push({ at: now, v: bass })
+    while (this.history.length && now - this.history[0]!.at > 720) this.history.shift()
     let mean = 0
-    for (const v of this.history) mean += v
+    for (const h of this.history) mean += h.v
     mean /= this.history.length
     if (bass > mean * 1.45 && bass > 0.02 && now - this.lastBeat >= 250) {
       this.lastBeat = now
@@ -223,7 +282,7 @@ export class Analyzer {
       this.beats++
     } else this.beat = Math.max(0, this.beat - dt / 0.2)
     const e = mainBands ? this.main.mean() : this.mini.mean()
-    this.energy += (e - this.energy) * 0.2
+    this.energy += (e - this.energy) * (1 - Math.exp(-dt / 0.08))
   }
 }
 

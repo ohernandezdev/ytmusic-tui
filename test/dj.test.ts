@@ -55,7 +55,13 @@ for (const name of ["debugging", "deep-work", "shipping", "late-night"]) {
       assert.ok(!FILLER.test(`${t.title} ${t.artists}`) || (taste.libraryIds ?? []).includes(t.id), `filler: ${t.artists} — ${t.title}`)
       assert.ok(!exclude.has(t.id), `played in the last 7 days: ${t.title}`)
       assert.ok(t.reason, `no reason for ${t.title}`)
+      // C5: provenance · energy · vocals, once measured.
+      const f = features.known(t.id)
+      if (f?.energy !== undefined) assert.match(t.reason!, / · (calm|steady|lively|intense)( · |$)/, t.reason)
     }
+    // A11: the energy cap (mood + 0.2) holds for nearly all of them.
+    const over = tracks.filter((t) => (features.known(t.id)?.energy ?? 0) > mood.energy + 0.2)
+    assert.ok(over.length <= 2, `${over.length} tracks over the energy cap: ${over.map((t) => t.title).join(", ")}`)
     assert.equal(new Set(tracks.map((t) => t.id)).size, tracks.length, "duplicate ids")
     const keys = tracks.map((t) => `${normalizeName(t.artists)}|${normalizeName(t.title)}`)
     assert.equal(new Set(keys).size, keys.length, "duplicate songs")

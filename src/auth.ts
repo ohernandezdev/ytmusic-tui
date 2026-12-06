@@ -118,3 +118,16 @@ export async function exportCookies(browser: string): Promise<void> {
 export function deleteCookies(): void {
   rmSync(cookiesPath(), { force: true })
 }
+
+/** Reads the browser's cookies and checks them: the account's name, or "" when not signed in. */
+export async function signIn(browser = "chrome"): Promise<{ name: string; signedIn: boolean }> {
+  await exportCookies(browser)
+  const cookie = cookieHeader()
+  if (!cookie.includes("SAPISID=") && !cookie.includes("__Secure-3PAPISID=")) return { name: "", signedIn: false }
+  const { YTMusic } = await import("./ytmusic.ts")
+  try {
+    return { name: await new YTMusic(cookie).accountName(), signedIn: true }
+  } catch {
+    return { name: "", signedIn: false }
+  }
+}

@@ -2,13 +2,15 @@ import assert from "node:assert/strict"
 import { after, test } from "node:test"
 import { Client as McpClient } from "@modelcontextprotocol/sdk/client/index.js"
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
+import { ACTIONS } from "../src/actions/registry.ts"
+import { mcpName } from "../src/actions/types.ts"
 import { Client } from "../src/client.ts"
 import { isolate, waitFor, YTM, ytm } from "./helpers.ts"
 
 const env = isolate("mcp")
 after(() => env.cleanup())
 
-test("ytm mcp: lists the tools, calls ytm_now_playing and ytm_set_mood", async () => {
+test("ytm mcp: one tool per action; ytm_now_playing, ytm_set_mood, ytm_queue_add, ytm_queue_undo", async () => {
   assert.equal(ytm(["play", "daft punk get lucky"]).code, 0)
   const daemon = await Client.connect()
   await waitFor(async () => (await daemon.call("status")).playing, 15_000, "playing")
@@ -22,7 +24,7 @@ test("ytm mcp: lists the tools, calls ytm_now_playing and ytm_set_mood", async (
   const { tools } = await mcp.listTools()
   const names = tools.map((t) => t.name).sort()
   console.log("tools:", names.join(", "))
-  assert.deepEqual(names, ["ytm_control", "ytm_moods", "ytm_now_playing", "ytm_play", "ytm_queue", "ytm_search", "ytm_set_mood", "ytm_taste"])
+  assert.deepEqual(names, ACTIONS.map(mcpName).sort(), "one tool per registered action")
   assert.ok(tools.every((t) => (t.description ?? "").includes("user-picked")), "every tool states the etiquette")
 
   const now = await mcp.callTool({ name: "ytm_now_playing", arguments: {} })
@@ -34,6 +36,15 @@ test("ytm mcp: lists the tools, calls ytm_now_playing and ytm_set_mood", async (
   const result = JSON.parse((mood.content as { text: string }[])[0]!.text)
   assert.equal(result.mood, "focus")
   assert.ok(result.added >= 10)
+
+  // The agent's mood is undoable (A12), and agents add to the queue through the generated tools.
+  const add = await mcp.callTool({ name: "ytm_queue_add", arguments: { query: "tycho awake" } })
+  assert.ok(!add.isError, JSON.stringify(add.content))
+  assert.ok(JSON.parse((add.content as { text: string }[])[0]!.text).position >= 1)
+  const undo = await mcp.callTool({ name: "ytm_queue_undo", arguments: {} })
+  assert.match((undo.content as { text: string }[])[0]!.text, /add 1/)
+  const login = await mcp.callTool({ name: "ytm_login", arguments: {} })
+  assert.ok(login.isError, "agents can't sign in")
 
   const again = await mcp.callTool({ name: "ytm_set_mood", arguments: { mood: "writing", reason: "docs" } })
   assert.ok(again.isError)

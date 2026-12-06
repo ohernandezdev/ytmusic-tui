@@ -33,12 +33,34 @@ export interface Track {
   match?: "taste" | "related" | "other"
 }
 
+export interface AlbumSummary {
+  id: string
+  title: string
+  artist: string
+  year: string
+  thumb: string
+}
+
+export interface ArtistSummary {
+  id: string
+  name: string
+  thumb: string
+}
+
+export interface SearchGroups {
+  songs: Track[]
+  albums: AlbumSummary[]
+  artists: ArtistSummary[]
+}
+
 export interface ArtistPage {
   id: string
   name: string
   related: { id: string; name: string }[]
   /** Its songs, most played first. */
   songs: Track[]
+  albums?: AlbumSummary[]
+  thumb?: string
 }
 
 export interface ListEntry {
@@ -46,6 +68,8 @@ export interface ListEntry {
   id: string
   title: string
   subtitle: string
+  /** The artist (or owner) from the subtitle, skipping its "Album"/"Playlist"/"Single" kind (A33). */
+  artist: string
   thumb: string
   track?: Track
 }
@@ -115,10 +139,11 @@ export function trackOf(raw: Node): Track | null {
   }
   const videoType = str(config?.musicVideoType)
   if (videoType) track.videoType = videoType
-  const albumId = str(item.album?.id)
-  if (albumId) track.albumId = albumId
-  const artistId = str((Array.isArray(item.artists) ? item.artists[0] : item.author)?.channel_id)
-  if (artistId) track.artistId = artistId
+  const firstArtist = Array.isArray(item.artists) ? item.artists[0] : Array.isArray(item.authors) ? item.authors[0] : item.author
+  const artistId = str(firstArtist?.channel_id ?? firstArtist?.id ?? firstArtist?.endpoint?.payload?.browseId)
+  if (/^UC/.test(artistId)) track.artistId = artistId
+  const albumId = str(item.album?.id ?? item.album?.endpoint?.payload?.browseId)
+  if (/^MPRE/.test(albumId)) track.albumId = albumId
   return track
 }
 
@@ -180,7 +205,15 @@ export class YTMusic {
       songs = ((top?.contents ?? []) as Node[]).map((i) => trackOf(i)).filter((t): t is Track => t !== null)
     }
     for (const t of songs) t.artists ||= name
-    return { id, name, related, songs: songs.slice(0, limit) }
+    const albums: AlbumSummary[] = []
+    for (const section of sections) {
+      if (!/albums|singles|álbumes|sencillos/i.test(str(section.header?.title))) continue
+      for (const item of section.contents ?? []) {
+        const aid = str(item.id ?? item.endpoint?.payload?.browseId)
+        if (/^MPRE/.test(aid)) albums.push({ id: aid, title: str(item.title), artist: name, year: str(item.year ?? item.subtitle).match(/\d{4}/)?.[0] ?? "", thumb: thumbOf(item) })
+      }
+    }
+    return { id, name, related, songs: songs.slice(0, limit), albums, thumb: thumbOf(page.header ?? {}) }
   }
 
   /** Whether YT Music has lyrics for a song: a vocals signal. */
@@ -243,10 +276,10 @@ export class YTMusic {
   }
 
   /** Likes or un-likes a song on the account. */
+  /** Likes or unlikes a song (A6: `interact.like` sends a body YouTube Music rejects with 400). */
   async rate(id: string, like: boolean, _track?: Track): Promise<void> {
     const yt = await this.client
-    if (like) await yt.interact.like(id)
-    else await yt.interact.removeRating(id)
+    await yt.actions.execute(like ? "/like/like" : "/like/removelike", { target: { videoId: id }, client: "YTMUSIC" })
   }
 
   async suggestions(query: string): Promise<string[]> {
@@ -274,6 +307,35 @@ export class YTMusic {
       }
     }
     return tracks
+  }
+
+  /** Songs, albums and artists for a query (A32): the songs search plus the album and artist shelves. */
+  async searchGroups(query: string): Promise<SearchGroups> {
+    const yt = await this.client
+    const [songs, all] = await Promise.all([this.search(query), yt.music.search(query).catch(() => null) as Promise<Node | null>])
+    const albums: AlbumSummary[] = []
+    const artists: ArtistSummary[] = []
+    const visit = (item: Node) => {
+      const id = str(item.id ?? item.endpoint?.payload?.browseId)
+      if (item.item_type === "album" && /^MPRE/.test(id) && !albums.some((a) => a.id === id)) {
+        albums.push({ id, title: str(item.title ?? item.name), artist: names(item.artists) || str(item.author?.name ?? item.author), year: str(item.year), thumb: thumbOf(item) })
+      } else if (item.item_type === "artist" && /^UC/.test(id) && !artists.some((a) => a.id === id)) {
+        artists.push({ id, name: str(item.name ?? item.title), thumb: thumbOf(item) })
+      }
+    }
+    for (const shelf of all?.contents ?? []) {
+      if (shelf.type === "MusicCardShelf") visit({ ...shelf, item_type: shelf.title?.endpoint?.payload?.browseId?.startsWith?.("UC") ? "artist" : shelf.subtitle?.runs?.[0]?.text === "Album" ? "album" : "", id: shelf.title?.endpoint?.payload?.browseId, name: str(shelf.title) })
+      for (const item of shelf.contents ?? []) visit(item)
+    }
+    return { songs, albums: albums.slice(0, 6), artists: artists.slice(0, 4) }
+  }
+
+  /** An album by id, or the first album a search finds. */
+  async albumByQuery(query: string): Promise<string | null> {
+    const yt = await this.client
+    const result = (await yt.music.search(query, { type: "album" })) as Node
+    for (const shelf of result.contents ?? []) for (const item of shelf.contents ?? []) if (item.item_type === "album" && /^MPRE/.test(str(item.id))) return str(item.id)
+    return null
   }
 
   /** The automix after a song, without the song itself. */
@@ -365,6 +427,16 @@ export class YTMusic {
         out.push({ id, name, count: songCount(item), thumb: thumbOf(item) })
       }
     }
+    // A36: Liked Music's shelf item has no count; its page header does.
+    const liked = out.find((p) => p.id === "VLLM" && !p.count)
+    if (liked) {
+      try {
+        const page = (await yt.music.getPlaylist("VLLM")) as Node
+        liked.count = (str(page.header?.second_subtitle).match(/([\d.,]+)\s*(songs?|canciones?|tracks?)/i) ?? [])[1] ?? ""
+      } catch {
+        // Shown without a count.
+      }
+    }
     return out
   }
 
@@ -448,6 +520,14 @@ function collectShelves(contents: Node[], sections: HomeSection[]): void {
   }
 }
 
+const KINDS = /^(album|álbum|playlist|lista|single|sencillo|ep|song|canción|video|vídeo)$/i
+
+/** A33: "Album • Daft Punk • 2013" → "Daft Punk". */
+export function subtitleArtist(subtitle: string): string {
+  const parts = subtitle.split("•").map((p) => p.trim()).filter(Boolean)
+  return parts.find((p) => !KINDS.test(p) && !/^\d{4}$/.test(p) && !/^[\d.,]+\s*(songs?|canciones?|views?|reproducciones)/i.test(p)) ?? ""
+}
+
 function entryOf(item: Node): ListEntry | null {
   const title = str(item.title)
   const itemType = str(item.item_type)
@@ -456,13 +536,13 @@ function entryOf(item: Node): ListEntry | null {
   if (itemType === "song" || itemType === "video") {
     const track = trackOf(item)
     if (!track) return null
-    if (!track.artists) track.artists = subtitle.split("•")[0]?.trim() ?? ""
-    return { kind: "song", id: track.id, title: track.title, subtitle, thumb, track }
+    if (!track.artists) track.artists = subtitleArtist(subtitle)
+    return { kind: "song", id: track.id, title: track.title, subtitle, artist: track.artists, thumb, track }
   }
   if (itemType === "playlist" || itemType === "album") {
     const id = str(item.id)
     if (!id) return null
-    return { kind: itemType, id, title, subtitle, thumb }
+    return { kind: itemType, id, title, subtitle, artist: subtitleArtist(subtitle), thumb }
   }
   return null
 }

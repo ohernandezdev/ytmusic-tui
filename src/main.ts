@@ -68,6 +68,9 @@ const USAGE = `Usage:
   ytm now | search "<q>" | play "<q>" [--next|--queue] | queue [add "<q>"|rm <n>|clear]
   ytm pause | resume | toggle | next | prev | seek <s|+s|-s> | vol [<n>|+n|-n] | stop
   ytm mood <mood> [--reason "..."] [--now] [--agent] | moods | taste [--refresh] | history | dj on|off
+  ytm like | shuffle | repeat | radio | queue next|mv|undo|jump | artist | album | eq | keys
+  ytm theme <accent> [--bg <bg>] | lang es|en | panel <name> [on|off] | view <name> | viz | retry | quit
+  ytm config set <lang|bg|accent|icons|images> <value> | dev components [--print]
   ytm daemon [--detach] | mcp | agent install|uninstall
   Add --json for raw results. YTM_DEMO=1 shows a made-up library (no sign-in).
 `
@@ -120,30 +123,28 @@ async function main(): Promise<number> {
     case "-h":
       process.stdout.write(USAGE)
       return 0
-    case "now":
-    case "search":
-    case "play":
-    case "queue":
-    case "pause":
-    case "resume":
-    case "toggle":
-    case "next":
-    case "prev":
-    case "seek":
-    case "vol":
-    case "volume":
-    case "mood":
-    case "moods":
-    case "taste":
-    case "history":
-    case "dj":
-    case "stop": {
-      const { runCommand } = await import("./cli.ts")
-      return runCommand(command, rest)
+    case "config": {
+      if (rest[0] !== "set" || rest.length < 3) {
+        process.stderr.write("Usage: ytm config set <lang|bg|accent|icons|images> <value>\n")
+        return 2
+      }
+      const { setSetting } = await import("./ui/settings.ts")
+      const error = setSetting(rest[1]!, rest[2]!)
+      if (error) {
+        process.stderr.write(`Error: ${error}\n`)
+        return 2
+      }
+      process.stdout.write(`${rest[1]} = ${rest[2]}\n`)
+      return 0
     }
-    default:
-      process.stderr.write(`Unknown command: ${command}\n${USAGE}`)
-      return 2
+    default: {
+      const { resolveCli, runCommand } = await import("./cli.ts")
+      if (!resolveCli([command, ...rest])) {
+        process.stderr.write(`Unknown command: ${command}\n${USAGE}`)
+        return 2
+      }
+      return runCommand([command, ...rest])
+    }
   }
 }
 

@@ -1,0 +1,717 @@
+/**
+ * Every UI action, once (DESIGN.md §11.1 keys, §6.12 menus, §11 mouse). Handlers talk to the daemon
+ * through `ctx.call`; UI-only actions run in the TUI (`ctx.ui.local`) or, from the CLI and MCP, are
+ * sent to every open TUI through the daemon (`ui.do`).
+ */
+import { clock } from "../i18n/index.ts"
+import { setSetting } from "../ui/settings.ts"
+import type { Track } from "../ytmusic.ts"
+import type { ActionCtx, ActionDef, ArgSpec } from "./types.ts"
+
+const line = (t: Partial<Track> | null | undefined) => (t ? `${t.title ?? ""}${t.artists ? ` · ${t.artists}` : ""}${t.duration ? `  ${clock(t.duration)}` : ""}` : "")
+const playing = (s: any) => (s?.track ? `${s.loading ? "Loading" : s.paused ? "Paused" : "Playing"}: ${line(s.track)}` : "Nothing playing")
+
+const USER_ASKED: ArgSpec = { name: "userAsked", type: "boolean", optional: true, flags: { "--user-asked": true }, description: "The user asked for this (agents only)." }
+const VIDEO: ArgSpec = { name: "videoId", type: "string", optional: true, flags: { "--id": "" }, description: "A song's videoId; the selected or playing song when absent." }
+const PANELS = ["visualizer", "queue", "sidebar", "hints", "eq"] as const
+const VIEWS = ["home", "search", "library", "playlists", "liked", "queue", "explore", "now"] as const
+const VIZ = ["terrain", "spectrum", "waves", "scope"] as const
+
+/** A UI-only action: the TUI runs it, or the daemon relays it to every open TUI. */
+async function ui(ctx: ActionCtx, id: string, args: Record<string, unknown>): Promise<unknown> {
+  if (ctx.ui && (await ctx.ui.local(id, args))) return { ok: true }
+  return ctx.call("ui.do", { action: id, args })
+}
+
+/** The song an action targets: its videoId argument, else the TUI's selection or playing song. */
+function target(ctx: ActionCtx, args: Record<string, any>): { videoId?: string; track?: Track } {
+  if (args.videoId) return { videoId: String(args.videoId) }
+  const t = ctx.ui?.target()
+  return t ? { videoId: t.id, track: t } : {}
+}
+
+const statusArgs = (args: Record<string, any>) => (args.userAsked ? { userAsked: true } : {})
+
+export const ACTIONS: ActionDef[] = [
+  // ── Playback ──────────────────────────────────────────────────────────
+  {
+    id: "toggle",
+    label: "action.toggle",
+    group: "playback",
+    args: [USER_ASKED],
+    keys: [{ key: "space" }],
+    mouse: "click the play/pause button",
+    cli: ["toggle"],
+    description: "Play or pause.",
+    run: (ctx, a) => ctx.call("toggle", statusArgs(a)),
+    format: playing,
+  },
+  {
+    id: "pause",
+    label: "action.pause",
+    group: "playback",
+    args: [],
+    keys: [],
+    mouse: "click the pause button while playing",
+    cli: ["pause"],
+    description: "Pause.",
+    run: (ctx) => ctx.call("pause"),
+    format: playing,
+  },
+  {
+    id: "resume",
+    label: "action.resume",
+    group: "playback",
+    args: [USER_ASKED],
+    keys: [],
+    mouse: "click the play button while paused",
+    cli: ["resume"],
+    description: "Resume. After the user paused, agents need userAsked: true.",
+    run: (ctx, a) => ctx.call("resume", statusArgs(a)),
+    format: playing,
+  },
+  {
+    id: "next",
+    label: "action.next",
+    group: "playback",
+    args: [USER_ASKED],
+    keys: [{ key: "right" }, { key: "n" }],
+    mouse: "click ⏭",
+    cli: ["next"],
+    description: "Skip to the next song (agents: userAsked: true).",
+    run: (ctx, a) => ctx.call("next", statusArgs(a)),
+    format: playing,
+  },
+  {
+    id: "prev",
+    label: "action.prev",
+    group: "playback",
+    args: [USER_ASKED],
+    keys: [{ key: "left" }, { key: "p" }],
+    mouse: "click ⏮",
+    cli: ["prev"],
+    description: "The previous song; after 3 s, the start of this one.",
+    run: (ctx, a) => ctx.call("prev", statusArgs(a)),
+    format: playing,
+  },
+  {
+    id: "seek",
+    label: "action.seek",
+    group: "playback",
+    args: [
+      { name: "seconds", type: "string", positional: true, description: "Seconds: 90 jumps there, +10 / -10 move." },
+      { name: "relative", type: "boolean", optional: true, description: "Move by seconds instead of jumping." },
+    ],
+    keys: [
+      { key: "S-right", args: { seconds: "+5" } },
+      { key: "S-left", args: { seconds: "-5" } },
+      { key: ".", args: { seconds: "+5" } },
+      { key: ",", args: { seconds: "-5" } },
+    ],
+    mouse: "click or drag the progress bar",
+    cli: ["seek"],
+    description: "Seek: an absolute position, or +n / -n seconds.",
+    run: (ctx, a) => {
+      const s = String(a.seconds ?? "0")
+      const relative = a.relative === true || /^[+-]/.test(s)
+      return ctx.call("seek", { seconds: Number(s), relative })
+    },
+    format: (s) => `${clock(s.position)} / ${clock(s.duration)}`,
+  },
+  {
+    id: "volume",
+    label: "action.volume",
+    group: "playback",
+    args: [{ name: "level", type: "string", optional: true, positional: true, description: "0–100, or +n / -n." }],
+    keys: [
+      { key: "+", args: { level: "+5" } },
+      { key: "=", args: { level: "+5" } },
+      { key: "-", args: { level: "-5" } },
+    ],
+    mouse: "click or drag the volume slider",
+    cli: ["vol"],
+    cliAliases: [["volume"]],
+    mcp: "ytm_volume",
+    description: "Set or change the volume (0–100); without a level, report it.",
+    run: async (ctx, a) => {
+      if (a.level === undefined || a.level === "") return { volume: (await ctx.call("status")).volume }
+      const v = String(a.level)
+      return ctx.call("volume", /^[+-]/.test(v) ? { delta: Number(v) } : { level: Number(v) })
+    },
+    format: (r) => `vol ${r.volume}%`,
+  },
+  {
+    id: "stop",
+    label: "action.stop",
+    group: "view",
+    args: [],
+    keys: [{ key: "Q" }],
+    mouse: "none",
+    cli: ["stop"],
+    description: "Stop the music and the player daemon.",
+    run: (ctx) => ctx.call("stop"),
+    format: () => "Stopped.",
+  },
+  {
+    id: "like",
+    label: "action.like",
+    group: "playback",
+    args: [VIDEO, { name: "on", type: "boolean", optional: true, positional: true, description: "on likes, off removes; toggles when absent." }],
+    keys: [{ key: "L" }, { key: "l" }],
+    mouse: "click ♡ (Now Playing or a row)",
+    cli: ["like"],
+    description: "Like or unlike a song (the playing one by default).",
+    run: (ctx, a) => {
+      const t = target(ctx, a)
+      return ctx.call("like", { ...(a.videoId ? { videoId: a.videoId } : t.videoId && ctx.ui ? { videoId: t.videoId } : {}), ...(typeof a.on === "boolean" ? { on: a.on } : {}) })
+    },
+    format: (r) => (r.liked ? "♥ Liked" : "♡ Removed from Liked"),
+  },
+  {
+    id: "shuffle",
+    label: "action.shuffle",
+    group: "playback",
+    args: [{ name: "on", type: "boolean", optional: true, positional: true, description: "on / off; toggles when absent." }],
+    keys: [{ key: "s" }],
+    mouse: "click ⇄",
+    cli: ["shuffle"],
+    description: "Shuffle the upcoming songs on or off.",
+    run: async (ctx, a) => ctx.call("shuffle", { on: typeof a.on === "boolean" ? a.on : !(await ctx.call("status")).shuffle }),
+    format: (r) => `Shuffle ${r.shuffle ? "on" : "off"}`,
+  },
+  {
+    id: "repeat",
+    label: "action.repeat",
+    group: "playback",
+    args: [{ name: "on", type: "boolean", optional: true, positional: true, description: "on / off; toggles when absent." }],
+    keys: [{ key: "r" }],
+    mouse: "click ↻",
+    cli: ["repeat"],
+    description: "Repeat the queue on or off.",
+    run: async (ctx, a) => ctx.call("repeat", { on: typeof a.on === "boolean" ? a.on : !(await ctx.call("status")).repeat }),
+    format: (r) => `Repeat ${r.repeat ? "on" : "off"}`,
+  },
+  {
+    id: "play",
+    label: "action.play",
+    group: "browse",
+    args: [
+      { name: "query", type: "string", optional: true, positional: true, rest: true, description: "A search query (its top song)." },
+      VIDEO,
+      { name: "playlistId", type: "string", optional: true, flags: { "--playlist": "" }, description: "A playlist or album id (VL…, PL…, MPRE…)." },
+      { name: "when", type: "enum", values: ["now", "next", "queue"], optional: true, flags: { "--next": "next", "--queue": "queue" }, description: "now (default for people), next, or queue." },
+      USER_ASKED,
+    ],
+    keys: [{ key: "enter" }],
+    mouse: "double click a row",
+    cli: ["play"],
+    description: "Play a query, a videoId or a playlist. when=now replaces what plays (agents: userAsked).",
+    run: (ctx, a) => {
+      const p: Record<string, unknown> = { when: a.when ?? (ctx.via === "mcp" ? "next" : "now"), ...statusArgs(a) }
+      const q = String(a.query ?? "")
+      if (a.playlistId) p.playlistId = a.playlistId
+      else if (/^(VL|PL|RD|OLAK|MPRE)[\w-]+$/.test(q)) p.playlistId = q
+      else if (a.videoId) p.videoId = a.videoId
+      else if (q) p.query = q
+      else {
+        const t = target(ctx, a)
+        if (!t.videoId) throw new Error("name a query, videoId or playlistId")
+        p.videoId = t.videoId
+      }
+      return ctx.call("play", p)
+    },
+    format: (r) => `${r.when === "now" ? "Playing" : r.when === "next" ? "Up next" : "Queued"}: ${line(r.track)}`,
+  },
+  {
+    id: "shuffle-play",
+    label: "action.shufflePlay",
+    group: "browse",
+    args: [{ name: "playlistId", type: "string", positional: true, description: "A playlist or album id." }],
+    keys: [{ key: "H" }],
+    mouse: "context menu › Shuffle",
+    cli: ["shuffle-play"],
+    description: "Play a playlist or album shuffled, from a random song.",
+    run: (ctx, a) => ctx.call("play", { playlistId: a.playlistId, when: "now", shuffle: true }),
+    format: (r) => `Playing shuffled: ${line(r.track)}`,
+  },
+  {
+    id: "radio",
+    label: "action.radio",
+    group: "browse",
+    args: [VIDEO, { name: "playlistId", type: "string", optional: true, flags: { "--playlist": "" }, description: "Radio from a playlist instead." }, USER_ASKED],
+    keys: [{ key: "o" }],
+    mouse: "context menu › Start radio",
+    cli: ["radio"],
+    description: "Start a radio from a song (the selected or playing one) or a playlist.",
+    run: (ctx, a) => {
+      const t = target(ctx, a)
+      if (!t.videoId && !a.playlistId) throw new Error("nothing to start a radio from")
+      return ctx.call("radio", { ...(a.playlistId ? { playlistId: a.playlistId } : { videoId: t.videoId }), ...statusArgs(a) })
+    },
+    format: (r) => `Radio: ${line(r.track)} · ${r.queued} songs`,
+  },
+  // ── Queue ─────────────────────────────────────────────────────────────
+  {
+    id: "queue.list",
+    label: "action.queueList",
+    group: "queue",
+    args: [],
+    keys: [],
+    mouse: "click the Cola tab",
+    cli: ["queue", "list"],
+    cliAliases: [["queue"]],
+    description: "The queue: every song, the playing one marked.",
+    run: (ctx) => ctx.call("queue.list"),
+    format: (q) =>
+      q.tracks.length
+        ? q.tracks.map((t: Track, i: number) => `${i === q.current ? "▶" : " "} ${String(i + 1).padStart(3)}. ${line(t)}${t.reason ? `   ← ${t.reason}` : ""}`).join("\n")
+        : "Queue is empty",
+  },
+  {
+    id: "queue.add",
+    label: "action.queueAdd",
+    group: "queue",
+    args: [{ name: "query", type: "string", optional: true, positional: true, rest: true, description: "A search query (its top song)." }, VIDEO, { name: "playlistId", type: "string", optional: true, flags: { "--playlist": "" }, description: "Queue a whole playlist or album." }],
+    keys: [{ key: "a" }],
+    mouse: "context menu › Add to queue",
+    cli: ["queue", "add"],
+    description: "Add to the queue: after your picks, before autoplay.",
+    run: (ctx, a) => ctx.call("queue.add", queueTarget(ctx, a)),
+    format: (r) => (r.queued > 1 ? `Queued ${r.queued} songs · #${r.position}–#${r.position + r.queued - 1}` : `Queued #${r.position}: ${line(r.track)}`),
+  },
+  {
+    id: "queue.next",
+    label: "action.queueNext",
+    group: "queue",
+    args: [{ name: "query", type: "string", optional: true, positional: true, rest: true, description: "A search query (its top song)." }, VIDEO],
+    keys: [{ key: "N" }],
+    mouse: "context menu › Play next",
+    cli: ["queue", "next"],
+    description: "Play next, right after the current song.",
+    run: (ctx, a) => ctx.call("queue.add", { ...queueTarget(ctx, a), when: "next" }),
+    format: (r) => `Plays next: ${line(r.track)}`,
+  },
+  {
+    id: "queue.remove",
+    label: "action.queueRemove",
+    group: "queue",
+    args: [{ name: "index", type: "number", positional: true, description: "The row number (1 = first in the queue)." }],
+    keys: [{ key: "d" }],
+    mouse: "context menu › Remove from queue",
+    cli: ["queue", "rm"],
+    cliAliases: [["queue", "remove"]],
+    description: "Remove a row from the queue.",
+    run: (ctx, a) => ctx.call("queue.remove", { index: Number(a.index) - 1 }),
+    format: (r) => `Removed${r.track ? ` ${line(r.track)}` : ""} · ${r.length} in queue`,
+  },
+  {
+    id: "queue.move",
+    label: "action.queueMove",
+    group: "queue",
+    args: [
+      { name: "from", type: "number", positional: true, description: "The row to move (1-based)." },
+      { name: "to", type: "number", positional: true, description: "Where it goes (1-based)." },
+    ],
+    keys: [
+      { key: "S-up", args: { by: -1 } },
+      { key: "S-down", args: { by: 1 } },
+    ],
+    mouse: "none (Shift+↑ ↓ in the queue)",
+    cli: ["queue", "mv"],
+    cliAliases: [["queue", "move"]],
+    description: "Move a queue row.",
+    run: (ctx, a) => ctx.call("queue.move", { from: Number(a.from) - 1, to: Number(a.to) - 1 }),
+    format: (r) => `Moved to #${r.to + 1}`,
+  },
+  {
+    id: "queue.undo",
+    label: "action.undo",
+    group: "queue",
+    args: [],
+    keys: [{ key: "u" }],
+    mouse: "none",
+    cli: ["undo"],
+    cliAliases: [["queue", "undo"]],
+    description: "Undo the last queue add, remove, move or agent mood (within 5 s in the TUI; the last one from the CLI).",
+    run: (ctx) => ctx.call("queue.undo"),
+    format: (r) => (r.undone ? `Undone: ${r.undone}` : "Nothing to undo"),
+  },
+  {
+    id: "queue.clear",
+    label: "action.queueClear",
+    group: "queue",
+    args: [],
+    keys: [],
+    mouse: "none",
+    cli: ["queue", "clear"],
+    description: "Clear the upcoming songs.",
+    run: (ctx) => ctx.call("queue.clear"),
+    format: () => "Cleared the upcoming queue",
+  },
+  {
+    id: "queue.jump",
+    label: "action.queueJump",
+    group: "queue",
+    args: [{ name: "index", type: "number", positional: true, description: "The row to play (1-based)." }, USER_ASKED],
+    keys: [],
+    mouse: "double click a queue row",
+    cli: ["queue", "jump"],
+    description: "Play the queue from a row.",
+    run: (ctx, a) => ctx.call("queue.jump", { index: Number(a.index) - 1, ...statusArgs(a) }),
+    format: (r) => `Playing row ${r.index + 1}`,
+  },
+  // ── Browse ────────────────────────────────────────────────────────────
+  {
+    id: "status",
+    label: "action.status",
+    group: "browse",
+    args: [],
+    keys: [],
+    mouse: "none",
+    cli: ["now"],
+    mcp: "ytm_now_playing",
+    description: "What plays: track, position, volume, mood, who picked it, DJ on/off, tier.",
+    run: (ctx) => ctx.call("status"),
+    format: (s) => {
+      const tier = s.tier && s.tier !== "unknown" ? ` · ${s.tier === "premium" ? "Premium" : s.tier === "free" ? "Free" : "signed out"}` : ""
+      if (!s.track) return "Nothing playing" + (s.mood ? ` · mood ${s.mood}` : "") + ` · dj ${s.dj ? "on" : "off"}${tier}`
+      return [
+        playing(s),
+        `${clock(s.position)} / ${clock(s.duration)} · vol ${s.volume}% · queue ${s.upcoming} up next · source ${s.source}` +
+          (s.mood ? ` · mood ${s.mood}${s.moodReason ? ` (${s.moodReason})` : ""}` : "") +
+          ` · dj ${s.dj ? "on" : "off"}${tier}`,
+      ].join("\n")
+    },
+  },
+  {
+    id: "search",
+    label: "action.search",
+    group: "browse",
+    args: [{ name: "query", type: "string", optional: true, positional: true, rest: true, description: "What to search for." }],
+    keys: [{ key: "/" }],
+    mouse: "click the search field",
+    cli: ["search"],
+    description: "Search songs, albums and artists.",
+    run: async (ctx, a) => {
+      if (ctx.ui && (await ctx.ui.local("search", a))) return { ok: true }
+      const query = String(a.query ?? "").trim()
+      if (!query) return ctx.call("ui.do", { action: "search", args: a })
+      return ctx.call("search", { query, limit: 10, groups: true })
+    },
+    format: (r, a) => {
+      const songs: Track[] = Array.isArray(r) ? r : (r.songs ?? [])
+      const out: string[] = []
+      if (r.artists?.length) out.push(`Artists: ${r.artists.map((x: any) => x.name).join(", ")}`)
+      if (r.albums?.length) out.push(`Albums: ${r.albums.map((x: any) => `${x.title} (${x.artist})`).join(", ")}`)
+      out.push(...songs.map((t, i) => `${String(i + 1).padStart(2)}. ${line(t)}  [${t.id}]`))
+      return out.length ? out.join("\n") : `No results for "${a.query}"`
+    },
+  },
+  {
+    id: "open.artist",
+    label: "action.openArtist",
+    group: "browse",
+    args: [{ name: "name", type: "string", optional: true, positional: true, rest: true, description: "An artist's name; the selected or playing song's artist when absent." }, { name: "artistId", type: "string", optional: true, flags: { "--id": "" }, description: "A channel id (UC…)." }],
+    keys: [{ key: "g a" }],
+    mouse: "click an artist's name",
+    cli: ["artist"],
+    description: "An artist's page: top songs, albums and related artists.",
+    run: async (ctx, a) => {
+      if (ctx.ui && (await ctx.ui.local("open.artist", a))) return { ok: true }
+      const t = ctx.ui?.target()
+      return ctx.call("artist", { id: a.artistId ?? t?.artistId, name: a.name ?? t?.artists?.split(",")[0] })
+    },
+    format: (r) => [`${r.name}`, ...r.songs.slice(0, 10).map((t: Track, i: number) => `${String(i + 1).padStart(2)}. ${line(t)}`), r.albums?.length ? `Albums: ${r.albums.map((x: any) => x.title).join(", ")}` : ""].filter(Boolean).join("\n"),
+  },
+  {
+    id: "open.album",
+    label: "action.openAlbum",
+    group: "browse",
+    args: [{ name: "query", type: "string", optional: true, positional: true, rest: true, description: "An album id (MPRE…) or a search; the selected or playing song's album when absent." }],
+    keys: [{ key: "g b" }],
+    mouse: "click an album's name",
+    cli: ["album"],
+    description: "An album's page: its songs.",
+    run: async (ctx, a) => {
+      if (ctx.ui && (await ctx.ui.local("open.album", a))) return { ok: true }
+      const t = ctx.ui?.target()
+      const q = String(a.query ?? "")
+      return ctx.call("album", /^MPRE/.test(q) ? { id: q } : q ? { query: q } : { id: t?.albumId, query: t?.album })
+    },
+    format: (r) => [`${r.name}${r.owner ? ` · ${r.owner}` : ""}`, ...r.tracks.map((t: Track, i: number) => `${String(i + 1).padStart(2)}. ${line(t)}`)].join("\n"),
+  },
+  {
+    id: "view",
+    label: "action.view",
+    group: "browse",
+    args: [{ name: "name", type: "enum", values: VIEWS, positional: true, description: "The view to show." }],
+    keys: [],
+    mouse: "click a nav item or tab",
+    cli: ["view"],
+    description: "Show a view in the open TUI.",
+    run: (ctx, a) => ui(ctx, "view", a),
+  },
+  {
+    id: "mood.set",
+    label: "action.moodSet",
+    group: "browse",
+    args: [
+      { name: "mood", type: "string", positional: true, description: "A mood (ytm moods lists them)." },
+      { name: "reason", type: "string", optional: true, flags: { "--reason": "" }, description: "Why, in a few words." },
+      { name: "when", type: "enum", values: ["next", "now"], optional: true, flags: { "--now": "now" }, description: "next (default) replaces the upcoming songs; now also skips." },
+      USER_ASKED,
+    ],
+    keys: [],
+    mouse: "click a mood in the sidebar",
+    cli: ["mood"],
+    mcp: "ytm_set_mood",
+    description: "Set a mood: ytm builds 12 songs from the user's taste after the current one; the user's own picks stay.",
+    run: (ctx, a) => ctx.call("mood.set", { mood: a.mood, reason: a.reason ?? "", when: a.when ?? "next", ...statusArgs(a) }),
+    format: (r) => [`Mood ${r.mood}: ${r.added} tracks up next${r.reason ? ` (${r.reason})` : ""}`, ...r.tracks.map((t: Track) => `  ${line(t)}${t.reason ? `   ← ${t.reason}` : ""}`)].join("\n"),
+  },
+  {
+    id: "moods",
+    label: "action.moods",
+    group: "browse",
+    args: [],
+    keys: [{ key: "m" }],
+    mouse: "the sidebar's moods",
+    cli: ["moods"],
+    description: "The moods ytm knows (energy, vocals, seeds) and YouTube Music's moods & genres.",
+    run: async (ctx) => {
+      if (ctx.ui && (await ctx.ui.local("moods", {}))) return { ok: true }
+      return ctx.call("moods")
+    },
+    format: (r) =>
+      [...r.moods.map((m: any) => `${m.name.padEnd(11)} energy ${m.energy.toFixed(2)} · vocals ${m.vocals} · ${m.seeds.join(", ")}`), "", `YT Music: ${r.ytmusic.map((m: any) => m.title).join(", ")}`].join("\n"),
+  },
+  {
+    id: "taste",
+    label: "action.taste",
+    group: "browse",
+    args: [{ name: "refresh", type: "boolean", optional: true, flags: { "--refresh": true }, description: "Rebuild it from the library now." }],
+    keys: [],
+    mouse: "none",
+    cli: ["taste"],
+    description: "The user's taste (local only): top artists, disliked and recent songs.",
+    run: (ctx, a) => ctx.call("taste", { refresh: a.refresh === true }),
+    format: (r) => (r ? [`Top artists (updated ${r.updatedAt}):`, ...r.artists.map((x: any, i: number) => `${String(i + 1).padStart(2)}. ${x.name} (${x.weight})`), `Disliked: ${r.disliked.length} · recent: ${r.recent.length}`].join("\n") : "No taste yet"),
+  },
+  {
+    id: "history",
+    label: "action.history",
+    group: "browse",
+    args: [{ name: "limit", type: "number", optional: true, flags: { "--limit": "" }, description: "How many (50)." }],
+    keys: [],
+    mouse: "none",
+    cli: ["history"],
+    description: "What played lately, newest first.",
+    run: (ctx, a) => ctx.call("history", { limit: a.limit ?? 50 }),
+    format: (r) => (r.length ? r.map((e: any) => `${e.start.slice(0, 16).replace("T", " ")}  ${e.title} · ${e.artists}${e.skipped ? " (skipped)" : ""}${e.source === "agent" ? " [agent]" : ""}`).join("\n") : "No history yet"),
+  },
+  {
+    id: "dj",
+    label: "action.dj",
+    group: "browse",
+    args: [{ name: "on", type: "boolean", optional: true, positional: true, description: "on / off; toggles when absent." }],
+    keys: [{ key: "D" }],
+    mouse: "click the DJ row",
+    cli: ["dj"],
+    description: "DJ mode on (agents may queue) or off (agents only read).",
+    run: async (ctx, a) => ctx.call("dj", { on: typeof a.on === "boolean" ? a.on : !(await ctx.call("status")).dj }),
+    format: (r) => `DJ mode ${r.dj ? "on" : "off"}`,
+  },
+  {
+    id: "eq",
+    label: "action.eq",
+    group: "view",
+    args: [
+      { name: "preset", type: "string", optional: true, positional: true, description: "A preset (Flat, Rock, Pop, Electronic…)." },
+      { name: "band", type: "number", optional: true, flags: { "--band": "" }, description: "A band 0 (preamp)–10." },
+      { name: "delta", type: "number", optional: true, flags: { "--delta": "" }, description: "dB to add to that band." },
+      { name: "on", type: "boolean", optional: true, flags: { "--on": true, "--off": false }, description: "The EQ on or off." },
+    ],
+    keys: [],
+    mouse: "drag a band in the EQ panel",
+    cli: ["eq"],
+    description: "The equalizer (mpv superequalizer): presets, bands, on/off.",
+    run: (ctx, a) => {
+      const p: Record<string, unknown> = {}
+      if (a.preset) p.preset = a.preset
+      if (typeof a.band === "number") p.band = a.band
+      if (typeof a.delta === "number") p.delta = a.delta
+      if (typeof a.on === "boolean") p.on = a.on
+      return ctx.call(Object.keys(p).length ? "eq.set" : "eq.get", p)
+    },
+    format: (r) => `EQ ${r.on ? "on" : "off"} · ${r.preset} · ${r.gains.map((g: number) => (g > 0 ? `+${g}` : g)).join(" ")}`,
+  },
+  // ── View ──────────────────────────────────────────────────────────────
+  {
+    id: "theme",
+    label: "action.theme",
+    group: "view",
+    args: [
+      { name: "bg", type: "string", optional: true, flags: { "--bg": "" }, description: "midnight, black, deepBlue, plum, graphite, warm or #RRGGBB." },
+      { name: "accent", type: "string", optional: true, positional: true, description: "neon, cyan, magenta, amber, album or #RRGGBB." },
+    ],
+    keys: [],
+    mouse: "Windows menu › Theme",
+    cli: ["theme"],
+    description: "Change the background and/or accent (saved; open TUIs crossfade to it).",
+    run: async (ctx, a) => {
+      for (const [k, v] of [["bg", a.bg], ["accent", a.accent]] as const) {
+        if (v === undefined || v === "") continue
+        const error = setSetting(k, String(v))
+        if (error) throw new Error(error)
+      }
+      return ui(ctx, "theme", a)
+    },
+    format: () => "Theme saved",
+  },
+  {
+    id: "lang",
+    label: "action.lang",
+    group: "view",
+    args: [{ name: "lang", type: "enum", values: ["es", "en"], positional: true, description: "es or en." }],
+    keys: [],
+    mouse: "Windows menu › Theme › Language",
+    cli: ["lang"],
+    description: "The interface language (saved).",
+    run: async (ctx, a) => {
+      const error = setSetting("lang", String(a.lang))
+      if (error) throw new Error(error)
+      return ui(ctx, "lang", a)
+    },
+    format: (_, a) => `Language: ${a.lang}`,
+  },
+  {
+    id: "panel",
+    label: "action.panel",
+    group: "view",
+    args: [
+      { name: "name", type: "enum", values: PANELS, positional: true, description: "visualizer, queue, sidebar, hints or eq." },
+      { name: "on", type: "boolean", optional: true, positional: true, description: "on / off; toggles when absent." },
+    ],
+    keys: [
+      { key: "M-v", args: { name: "visualizer" } },
+      { key: "M-e", args: { name: "queue" } },
+      { key: "M-b", args: { name: "sidebar" } },
+      { key: "M-h", args: { name: "hints" } },
+      { key: "M-g", args: { name: "eq" } },
+    ],
+    mouse: "Windows menu (W)",
+    cli: ["panel"],
+    description: "Show or hide a panel in the open TUI (remembered per size class).",
+    run: (ctx, a) => ui(ctx, "panel", a),
+  },
+  {
+    id: "windows",
+    label: "action.windows",
+    group: "view",
+    args: [],
+    keys: [{ key: "W" }],
+    mouse: "Tablet's Más",
+    cli: ["windows"],
+    description: "Open the Windows menu in the TUI.",
+    run: (ctx, a) => ui(ctx, "windows", a),
+  },
+  {
+    id: "fullscreen",
+    label: "action.fullscreen",
+    group: "view",
+    args: [],
+    keys: [{ key: "F" }],
+    mouse: "double click a panel's title",
+    cli: ["fullscreen"],
+    description: "Make the focused panel fullscreen (again: back).",
+    run: (ctx, a) => ui(ctx, "fullscreen", a),
+  },
+  {
+    id: "viz",
+    label: "action.viz",
+    group: "view",
+    args: [{ name: "mode", type: "enum", values: VIZ, optional: true, positional: true, description: "terrain, spectrum, waves or scope; the next one when absent." }],
+    keys: [{ key: "v" }],
+    mouse: "click a visualizer tab",
+    cli: ["viz"],
+    description: "Pick the visualizer.",
+    run: (ctx, a) => ui(ctx, "viz", a),
+  },
+  {
+    id: "viz.overlay",
+    label: "action.vizOverlay",
+    group: "view",
+    args: [],
+    keys: [{ key: "V" }],
+    mouse: "none",
+    cli: ["viz-overlay"],
+    description: "Show the visualizer over the screen (layouts without a visualizer frame).",
+    run: (ctx, a) => ui(ctx, "viz.overlay", a),
+  },
+  {
+    id: "help",
+    label: "action.help",
+    group: "view",
+    args: [],
+    keys: [{ key: "?" }],
+    mouse: "click ? Ayuda",
+    cli: ["keys"],
+    description: "The keys overlay in the TUI; on the CLI, the key table.",
+    run: async (ctx, a) => {
+      if (ctx.ui && (await ctx.ui.local("help", a))) return { ok: true }
+      return { keys: ACTIONS.filter((x) => x.keys.length).map((x) => ({ id: x.id, keys: x.keys.map((k) => k.key) })) }
+    },
+    format: (r) => r.keys.map((k: any) => `${k.keys.join(" ").padEnd(24)} ${k.id}`).join("\n"),
+  },
+  {
+    id: "retry",
+    label: "action.retry",
+    group: "view",
+    args: [],
+    keys: [{ key: "R" }],
+    mouse: "click the fault's keycap",
+    cli: ["retry"],
+    description: "Retry after a fault: reconnect, reload Home, Library and the last search.",
+    run: (ctx, a) => ui(ctx, "retry", a),
+  },
+  {
+    id: "login",
+    label: "action.login",
+    group: "view",
+    args: [{ name: "browser", type: "string", optional: true, flags: { "--browser": "" }, description: "chrome (default), chrome:\"Profile 2\", firefox…" }],
+    keys: [{ key: "C-l" }],
+    mouse: "click the Sin cuenta badge",
+    cli: ["login"],
+    description: "Sign in with the browser's YouTube session (the user only; agents are refused).",
+    run: async (ctx, a) => {
+      if (ctx.source === "agent") throw Object.assign(new Error("only the user signs in: ask them to run ytm login"), { code: "user-only" })
+      if (ctx.ui && (await ctx.ui.local("login", a))) return { ok: true }
+      const { signIn } = await import("../auth.ts")
+      return signIn(String(a.browser ?? "chrome"))
+    },
+    format: (r) => (r.name ? `Signed in as ${r.name}.` : "Not signed in"),
+  },
+  {
+    id: "quit",
+    label: "action.quit",
+    group: "view",
+    args: [],
+    keys: [{ key: "q" }],
+    mouse: "none",
+    cli: ["quit"],
+    description: "Close the TUI (the music keeps playing).",
+    run: (ctx, a) => ui(ctx, "quit", a),
+  },
+]
+
+/** queue.add's target: a query, a videoId, a playlist, else the TUI's selection. */
+function queueTarget(ctx: ActionCtx, a: Record<string, any>): Record<string, unknown> {
+  if (a.playlistId) return { playlistId: a.playlistId }
+  if (a.videoId) return { videoId: a.videoId, single: true }
+  if (a.query) return { query: a.query }
+  const t = ctx.ui?.target()
+  if (!t) throw new Error("name a query or videoId")
+  return { track: t }
+}
+
+export const action = (id: string) => ACTIONS.find((a) => a.id === id)

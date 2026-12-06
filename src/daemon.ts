@@ -66,7 +66,12 @@ class Daemon {
     this.cookies ? (id) => this.music.streamUrl(id, this.tier === "premium" ? PREMIUM_ITAGS : []) : null,
     () => (!this.cookies ? SIGNED_OUT_FORMAT : this.tier === "premium" ? PREMIUM_FORMAT : "bestaudio"),
   )
-  private pcm = new PcmStore()
+  private pcm = Object.assign(new PcmStore(), {
+    onFail: async (id: string, failure: { code: number | null; stderr: string }) => {
+      log(`pcm ${id}: ffmpeg exited ${failure.code}: ${failure.stderr.replace(/\s+/g, " ").trim()}`)
+      return this.streams.url(id).catch(() => null)
+    },
+  })
   private analyzer = new Analyzer()
   private art = new Art(() => undefined)
   private features = new FeatureStore(this.music, this.cookies ? null : (id) => this.streams.url(id).then((url) => ({ url, duration: 0 })))
@@ -87,6 +92,10 @@ class Daemon {
   private shuffle = false
   private liked = new Set<string>()
   private likedLoaded = false
+  /** The last queue edits, newest last, for `u` (add, remove, move, mood). */
+  private undo: Undo[] = []
+  /** A4/C1: what's broken (a state, not a toast), until a successful play clears it. */
+  private fault: "mpv" | "audio" | "offline" | null = null
 
   // Test hook (YTM_TEST_CLOCK=1): moves the etiquette clock forward.
   private clockOffset = 0
@@ -115,7 +124,15 @@ class Daemon {
       onEnd: (reason, message) => {
         if (reason === "error") {
           log(`mpv end-file error: ${message}`)
-          this.emit("error", { message: `Error: ${shortError(message)}` })
+          const id = errorId(message)
+          this.emit("error", { id, message: shortError(message) })
+          // A4: no sound device is a state; skipping through the whole queue would hide it.
+          if (id === "err.audio") {
+            this.setFault("audio")
+            this.finishTrack(false)
+            this.player.stop().catch(() => undefined)
+            return
+          }
         }
         this.finishTrack(reason === "eof")
         this.advance()
@@ -188,6 +205,7 @@ class Daemon {
     const source: Source = params.source === "agent" ? "agent" : "user"
     const userAsked = params.userAsked === true
     if (source === "agent" && !this.dj && !DJ_OFF_ALLOWED.has(method)) {
+      this.emit("agent-refused", { error: "dj-off", method, mood: params.mood ?? null })
       throw new RpcError(-32001, "DJ mode is off: agents may only read status, taste and moods", { error: "dj-off" })
     }
     // Agents never change what plays now unless the user asked.
@@ -209,6 +227,10 @@ class Daemon {
         const query = String(params.query ?? "").trim()
         if (!query) throw new RpcError(-32602, "query is required")
         const limit = Number(params.limit ?? 10)
+        if (params.groups === true) {
+          const g = await this.music.searchGroups(query)
+          return { ...g, songs: g.songs.slice(0, limit > 0 ? limit : 10) }
+        }
         return (await this.music.search(query)).slice(0, limit > 0 ? limit : 10)
       }
       case "play": {
@@ -220,32 +242,35 @@ class Daemon {
       case "queue.add": {
         userEdit()
         const found = await this.tracksOf(params)
-        const added = (params.track || params.videoId || params.query ? found.slice(0, 1) : found).map((t) => ({ ...t, by: source }))
+        const one = params.track || params.videoId || params.query || params.single
+        const added = (one ? found.slice(0, 1) : found).map((t) => ({ ...t, by: source === "agent" ? ("agent" as const) : ("user" as const) }))
         if (!added.length) throw new RpcError(-32004, "nothing to queue")
         const when = params.when === "next" ? "next" : "queue"
         const index = this.insert(added, when)
+        this.pushUndo({ kind: "add", ids: added.map((t) => t.id), index })
         if (this.current < 0 && params.autoplay === true) this.playIndex(index)
-        // position: from the current track, #1 = next.
-        return { queued: added.length, length: this.queue.length, index, position: index - this.current, last: index + added.length - 1 - this.current, track: added[0], ids: added.map((t) => t.id) }
+        // position and last: from the current track, #1 = next.
+        const base = this.current >= 0 ? this.current : -1
+        return { queued: added.length, length: this.queue.length, index, position: index - base, last: index + added.length - 1 - base, track: added[0], ids: added.map((t) => t.id) }
+      }
+      case "queue.remove": {
+        userEdit()
+        const index = Number(params.index)
+        const track = this.queue[index]
+        this.removeAt(index)
+        if (track) this.pushUndo({ kind: "remove", track, index })
+        return { length: this.queue.length, track }
       }
       case "queue.move": {
         userEdit()
         const from = Number(params.from)
-        if (!Number.isInteger(from) || !this.queue[from]) throw new RpcError(-32602, "no such row")
-        if (from === this.current) throw new RpcError(-32602, "that row is playing")
-        const [t] = this.queue.splice(from, 1)
-        if (from < this.current) this.current--
-        const to = params.to === "next" || params.to === undefined ? this.current + 1 : Math.max(0, Math.min(this.queue.length, Number(params.to)))
-        this.queue.splice(to, 0, t!)
-        if (to <= this.current) this.current++
-        this.queueChanged()
-        return { index: to, position: to - this.current }
+        const to = params.to === "next" || params.to === undefined ? (this.current >= 0 ? this.current + (from < this.current ? 0 : 1) : 0) : Number(params.to)
+        const at = this.move(from, to)
+        this.pushUndo({ kind: "move", from: at, to: from })
+        return { from, to: at, index: at, position: at - this.current, length: this.queue.length }
       }
-      case "queue.remove": {
-        userEdit()
-        this.removeAt(Number(params.index))
-        return { length: this.queue.length }
-      }
+      case "queue.undo":
+        return { undone: this.undoLast() }
       case "queue.clear": {
         userEdit()
         this.queue = this.current >= 0 ? this.queue.slice(0, this.current + 1) : []
@@ -366,17 +391,34 @@ class Daemon {
       case "like": {
         const playing = this.current >= 0 ? this.queue[this.current] : undefined
         // A row's song (by id, with its track for the demo library), or what plays.
-        const byId = typeof params.id === "string" && params.id ? params.id : ""
+        const byId = typeof params.videoId === "string" && params.videoId ? params.videoId : typeof params.id === "string" && params.id ? params.id : ""
         const track: Track | undefined = byId ? (this.queue.find((q) => q.id === byId) ?? (params.track as Track | undefined) ?? { id: byId, title: byId, artists: "", album: "", duration: 0, thumb: "", year: "" }) : playing
-        if (!track) throw new RpcError(-32602, "nothing playing")
+        if (!track) throw new RpcError(-32602, "nothing playing", { error: "nothing-playing" })
+        const id = track.id
         if (!this.music.signedIn) throw new RpcError(-32009, "sign in to like songs: run ytm login", { error: "signed-out" })
-        const on = typeof params.on === "boolean" ? params.on : !this.liked.has(track.id)
-        await this.music.rate(track.id, on, track)
-        if (on) this.liked.add(track.id)
-        else this.liked.delete(track.id)
+        const on = typeof params.on === "boolean" ? params.on : !this.liked.has(id)
+        await this.music.rate(id, on, track)
+        if (on) this.liked.add(id)
+        else this.liked.delete(id)
         this.emit("state-changed", this.statusPayload())
-        return { liked: on }
+        return { liked: on, videoId: id }
       }
+      case "radio":
+        userEdit()
+        return this.radio(params, source)
+      case "artist": {
+        const id = typeof params.id === "string" && params.id ? params.id : await this.music.artistId(String(params.name ?? ""))
+        if (!id) throw new RpcError(-32004, "no such artist", { error: "no-results" })
+        return this.music.artist(id, 50)
+      }
+      case "album": {
+        const id = typeof params.id === "string" && params.id ? params.id : params.query ? await this.music.albumByQuery(String(params.query)) : null
+        if (!id) throw new RpcError(-32004, "no such album", { error: "no-results" })
+        return { id, ...(await this.music.playlist(id, "album")) }
+      }
+      case "ui.do":
+        this.emit("ui", { action: String(params.action ?? ""), args: params.args ?? {}, source })
+        return { delivered: this.subscribers.size }
       case "dj": {
         const on = params.on ?? params.state
         if (on !== undefined) this.dj = on === true || on === "on"
@@ -464,7 +506,8 @@ class Daemon {
       track,
       index: this.current,
       position: p.position(),
-      duration: p.duration || track?.duration || 0,
+      // A30: one duration source, the metadata (mpv's only when it has none).
+      duration: track?.duration || p.duration || 0,
       paused: p.paused,
       playing: track !== null && !p.paused && !p.loading && !p.idle,
       loading: track !== null && (p.loading || p.idle),
@@ -484,6 +527,7 @@ class Daemon {
       repeat: this.repeat,
       shuffle: this.shuffle,
       liked: track ? this.liked.has(track.id) : false,
+      fault: !p.available ? "mpv" : (this.fault ?? (this.tier === "signed-out" && !DEMO ? "signedOut" : null)),
       startupMs: Math.round(p.lastStartup),
       at: Date.now(),
     }
@@ -510,51 +554,161 @@ class Daemon {
     throw new RpcError(-32602, "name a query, videoId, playlistId or track")
   }
 
+  /** Upcoming rows the user queued by hand: Enter, moods and radios keep them (A3). */
+  private userPicks(): Track[] {
+    return this.current >= 0 ? this.queue.slice(this.current + 1).filter((t) => t.by === "user") : []
+  }
+
   private async play(params: Params, source: Source): Promise<unknown> {
     const when = params.when === "next" ? "next" : params.when === "queue" ? "queue" : "now"
     const serial = ++this.querySerial
     const single = !Array.isArray(params.tracks) && !params.playlistId
     let tracks = await this.tracksOf(params)
-    if (when !== "now") tracks = single ? tracks.slice(0, 1) : tracks
+    if (when !== "now") tracks = (single ? tracks.slice(0, 1) : tracks).map((t) => ({ ...t, by: source === "agent" ? ("agent" as const) : ("user" as const) }))
     if (!tracks.length) throw new RpcError(-32004, "nothing to play")
     if (when === "now") {
+      const picks = this.userPicks()
       this.finishTrack(false)
-      // A song plays with its automix after it; a list plays from its row.
-      this.queue = single ? tracks.slice(0, 1) : tracks
+      let list = single ? tracks.slice(0, 1) : tracks.slice()
+      // H (shuffle play) starts anywhere; shuffle on (A8) shuffles what follows the first song.
+      if (params.shuffle === true && list.length > 1) {
+        const start = Math.floor(Math.random() * list.length)
+        list = [list[start]!, ...list.slice(0, start), ...list.slice(start + 1)]
+      }
+      if ((this.shuffle || params.shuffle === true) && list.length > 2) list = [list[0]!, ...shuffled(list.slice(1))]
+      const first = { ...list[0]!, by: source === "agent" ? ("agent" as const) : ("user" as const) }
+      this.queue = [first, ...picks, ...list.slice(1).filter((t) => !picks.some((p) => p.id === t.id))]
       this.source = source
       this.mood = null
       this.playIndex(0)
+      // A2: the TUI sees the new queue at once, not the old one.
+      this.queueChanged()
       if (single) {
-        const seed = tracks[0]!
+        const seed = first
         const rest = tracks.length > 1 ? Promise.resolve(tracks.slice(1)) : this.music.upNext(seed.id)
         rest
-          .then((list) => {
+          .then((more) => {
             if (serial !== this.querySerial || this.queue[0]?.id !== seed.id) return
-            this.queue.push(...list.filter((t) => t.id !== seed.id))
+            let add = more.filter((t) => t.id !== seed.id && !this.queue.some((q) => q.id === t.id))
+            if (this.shuffle) add = shuffled(add)
+            this.queue.push(...add)
             this.queueChanged()
           })
           .catch(() => undefined)
       }
-    } else {
-      const index = this.insert(tracks.map((t) => ({ ...t, by: source })), when)
-      if (this.current < 0) this.playIndex(index)
-      return { track: tracks[0], when, queued: tracks.length, index, position: index - this.current }
+      return { track: first, when, queued: this.queue.length, kept: picks.length }
     }
-    return { track: tracks[0], when, queued: tracks.length }
+    const index = this.insert(tracks, when)
+    this.pushUndo({ kind: "add", ids: tracks.map((t) => t.id), index })
+    if (this.current < 0) this.playIndex(index)
+    return { track: tracks[0], when, queued: tracks.length, index, position: this.current >= 0 ? index - this.current : index + 1 }
   }
 
-  /** Adds tracks after the current one (`next`) or at the end; returns the first one's index. */
+  /** A3: `next` goes right after the current song; `queue` after the last of your picks, before autoplay. Returns the first new row. */
   private insert(tracks: Track[], when: "next" | "queue"): number {
-    let index: number
-    if (when === "next" && this.current >= 0) {
-      index = this.current + 1
-      this.queue.splice(index, 0, ...tracks)
-    } else {
-      index = this.queue.length
-      this.queue.push(...tracks)
+    let at = this.queue.length
+    if (this.current >= 0) {
+      if (when === "next") at = this.current + 1
+      else {
+        let last = this.current
+        for (let i = this.current + 1; i < this.queue.length; i++) if (this.queue[i]!.by === "user") last = i
+        at = last + 1
+      }
     }
+    this.queue.splice(at, 0, ...tracks)
     this.queueChanged()
-    return index
+    return at
+  }
+
+  /**
+   * A18: moves row `from` so it ends at index `to` (in the queue after the move), never above the
+   * playing song; the playing index follows. Returns where it landed.
+   */
+  private move(from: number, to: number): number {
+    const n = this.queue.length
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0 || from >= n || to >= n) throw new RpcError(-32602, "no such row")
+    if (from === this.current) throw new RpcError(-32602, "the playing song stays where it is", { error: "playing-row" })
+    const [row] = this.queue.splice(from, 1)
+    let current = this.current
+    if (from < current) current--
+    if (current >= 0 && to <= current) throw (this.queue.splice(from, 0, row!), new RpcError(-32602, "the playing song stays where it is", { error: "playing-row" }))
+    this.queue.splice(to, 0, row!)
+    this.current = current
+    this.queueChanged()
+    return to
+  }
+
+  private setFault(fault: "audio" | "offline" | null): void {
+    if (this.fault === fault) return
+    this.fault = fault
+    this.emit("state-changed", this.statusPayload())
+  }
+
+  private pushUndo(u: Undo): void {
+    this.undo.push({ ...u, at: Date.now() } as Undo)
+    if (this.undo.length > 20) this.undo.shift()
+  }
+
+  /** Undoes the newest edit; what it undid, or "". */
+  private undoLast(): string {
+    const u = this.undo.pop()
+    if (!u) return ""
+    if (u.kind === "add") {
+      for (const id of u.ids) {
+        const i = this.queue.findIndex((t, k) => t.id === id && k !== this.current && k >= u.index)
+        if (i >= 0) {
+          this.queue.splice(i, 1)
+          if (i < this.current) this.current--
+        }
+      }
+      this.queueChanged()
+      return `add ${u.ids.length}`
+    }
+    if (u.kind === "remove") {
+      const at = Math.min(u.index, this.queue.length)
+      this.queue.splice(at, 0, u.track)
+      if (at <= this.current) this.current++
+      this.queueChanged()
+      return `remove ${u.track.title}`
+    }
+    if (u.kind === "move") {
+      try {
+        this.move(u.from, u.to)
+      } catch {
+        return ""
+      }
+      return "move"
+    }
+    // An agent's (or the user's) mood: its songs out, the replaced ones back (A12).
+    const keep = this.current >= 0 ? this.queue.slice(0, this.current + 1) : []
+    this.querySerial++
+    this.queue = [...keep, ...u.tail]
+    this.mood = u.mood
+    this.moodReason = u.reason
+    this.queueChanged()
+    this.emit("mood-changed", { mood: this.mood, reason: this.moodReason, source: "user", undone: true })
+    return `mood`
+  }
+
+  /** A17: a radio from a song (its automix) or a playlist (from one of its songs); your picks stay. */
+  private async radio(params: Params, source: Source): Promise<unknown> {
+    let seed = typeof params.videoId === "string" ? params.videoId : ""
+    if (!seed && typeof params.playlistId === "string") {
+      const id = params.playlistId
+      const view = await this.music.playlist(id, id.startsWith("MPRE") ? "album" : "playlist", 50)
+      seed = view.tracks[Math.floor(Math.random() * view.tracks.length)]?.id ?? ""
+    }
+    if (!seed) throw new RpcError(-32602, "name a videoId or playlistId")
+    if (source === "agent" && params.userAsked !== true) {
+      const { self, rest } = await this.music.radio(seed)
+      const list = [self, ...rest].filter((t): t is Track => !!t).map((t) => ({ ...t, by: "agent" as const }))
+      const index = this.insert(list, "queue")
+      return { track: list[0], queued: list.length, index }
+    }
+    const { self, rest } = await this.music.radio(seed)
+    const tracks = [self ?? { id: seed, title: seed, artists: "", album: "", duration: 0, thumb: "", year: "" }, ...rest]
+    const result = (await this.play({ tracks, when: "now" }, source)) as Record<string, unknown>
+    return { ...result, queued: tracks.length, radio: true }
   }
 
   private removeAt(index: number): void {
@@ -580,6 +734,7 @@ class Daemon {
         throw new RpcError(-32005, "agents change the music now only when the user asked (userAsked: true)", { error: "user-asked-required" })
       }
       if (now - this.lastUserAction < LOCK_MS) {
+        this.emit("agent-refused", { error: "user-picked", mood: mood.name })
         const until = new Date(this.lastUserAction - this.clockOffset + LOCK_MS).toISOString()
         throw new RpcError(-32006, "the user picked the music: tell them, don't retry", { error: "user-picked", until })
       }
@@ -604,8 +759,11 @@ class Daemon {
     }
     if (!tracks.length) throw new RpcError(-32008, "found nothing for that mood", { error: "no-tracks" })
     const keep = this.current >= 0 ? this.queue.slice(0, this.current + 1) : []
+    const picks = this.userPicks()
+    const tail = this.current >= 0 ? this.queue.slice(this.current + 1) : this.queue.slice()
+    this.pushUndo({ kind: "mood", tail, mood: this.mood, reason: this.moodReason })
     this.querySerial++
-    this.queue = [...keep, ...tracks]
+    this.queue = [...keep, ...picks, ...tracks.filter((t) => !picks.some((p) => p.id === t.id))]
     if (this.mood && this.mood !== mood.name) this.moodHistory.push(this.mood)
     this.mood = mood.name
     this.moodReason = reason
@@ -624,7 +782,7 @@ class Daemon {
     const startNow = when === "now" || (this.current < 0 && (source === "user" || userAsked))
     if (startNow) {
       this.finishTrack(false)
-      this.playIndex(keep.length)
+      this.playIndex(keep.length + picks.length)
     }
     return {
       mood: mood.name,
@@ -671,15 +829,20 @@ class Daemon {
         if (serial !== this.playSerial) return
         this.player.load(url).catch((error) => {
           log(`load ${track.id}: ${error}`)
-          this.emit("error", { message: `Error: ${shortError(error)}` })
+          this.emit("error", { id: errorId(error), message: shortError(error) })
         })
         this.pcm.ensure(track.id, url)
       },
       (error) => {
         if (serial !== this.playSerial) return
-        // Unplayable: say so and skip it.
+        // Unplayable: say so and skip it; offline is a state (nothing else would play either).
         log(`url ${track.id}: ${error}`)
-        this.emit("error", { message: `Error: ${shortError(error)}` })
+        const id = errorId(error)
+        this.emit("error", { id, message: shortError(error) })
+        if (id === "err.offline") {
+          this.setFault("offline")
+          return
+        }
         this.advance()
       },
     )
@@ -728,6 +891,7 @@ class Daemon {
     const p = this.player
     const playing = this.current >= 0 && !p.paused && !p.idle && !p.loading
     if (playing) {
+      if (this.fault && p.position() > 0.5) this.setFault(null)
       this.idleSince = Date.now()
       this.emit("state-changed", this.statusPayload())
       // Past half way: the next track's URL, PCM and art, so `n` starts at once.
@@ -755,14 +919,15 @@ class Daemon {
     const track = this.current >= 0 ? this.queue[this.current] : undefined
     const playing = track !== undefined && !p.paused && !p.idle && !p.loading
     const now = performance.now()
+    // A29: one analysis per 16 ms, however many UIs ask.
+    if (this.vis && playing && now - this.lastVisAt < 16) return { ...this.vis, playing }
     if (playing || !this.vis) {
       const dt = this.lastVisAt ? Math.min(0.05, (now - this.lastVisAt) / 1000) : 1 / 60
       this.analyzer.main.resize(count || 64)
       this.analyzer.update(track ? (this.pcm.get(track.id) ?? null) : null, p.position(now), now, dt, count > 0)
       const a = this.analyzer
       const round = (v: number) => Math.round(v * 1000) / 1000
-      const wave: number[] = []
-      for (let i = 0; i < points; i++) wave.push(round(a.wave[Math.floor((i * a.wave.length) / points)]!))
+      const wave = a.triggered(points).map(round)
       this.vis = {
         bands: Array.from(a.main.values.subarray(0, count), round),
         peaks: Array.from(a.main.peaks.subarray(0, count), round),
@@ -776,6 +941,8 @@ class Daemon {
         khz: Math.round(p.samplerate / 1000),
         channels: p.channels,
         playing,
+        // C1: "No signal" when 3 s into a track there's still no PCM.
+        signal: !!track && (this.pcm.get(track.id)?.length ?? 0) > 0,
       }
     }
     this.lastVisAt = now
@@ -799,6 +966,22 @@ class Daemon {
   }
 }
 
+type Undo =
+  | { kind: "add"; ids: string[]; index: number; at?: number }
+  | { kind: "remove"; track: Track; index: number; at?: number }
+  | { kind: "move"; from: number; to: number; at?: number }
+  | { kind: "mood"; tail: Track[]; mood: string | null; reason: string; at?: number }
+
+/** A Fisher–Yates shuffled copy. */
+export function shuffled<T>(list: T[]): T[] {
+  const out = list.slice()
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[out[i], out[j]] = [out[j]!, out[i]!]
+  }
+  return out
+}
+
 /** Appends a line to the daemon's log, beside its history. */
 export function log(message: string): void {
   try {
@@ -806,6 +989,16 @@ export function log(message: string): void {
   } catch {
     // Nowhere to log.
   }
+}
+
+/** A7: an error's string id (C8), so every UI says it the same way. */
+export function errorId(error: unknown): string {
+  const m = error instanceof Error ? error.message : String(error)
+  if (/fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|network|getaddrinfo/i.test(m)) return "err.offline"
+  if (/audio output|ao init|audio device/i.test(m)) return "err.audio"
+  if (/sign in|login|401|403|cookies|confirm you|not a bot/i.test(m)) return "err.auth"
+  if (/unavailable|not available|private video|removed/i.test(m)) return "err.unavailable"
+  return "err.loading"
 }
 
 export function shortError(error: unknown): string {

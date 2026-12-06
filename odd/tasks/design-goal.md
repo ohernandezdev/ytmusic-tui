@@ -24,8 +24,8 @@ QA gate: 3 consecutive blind rounds (5 fresh agents each) with zero medium+; log
 ## Status
 
 - [x] 1 DESIGN.md
-- [ ] 2 components
-- [ ] 3 actions
+- [x] 2 components (683df42)
+- [x] 3 actions
 - [ ] 4 screens
 - [ ] 5 section A
 - [ ] 6 bench
@@ -34,8 +34,12 @@ QA gate: 3 consecutive blind rounds (5 fresh agents each) with zero medium+; log
 
 ## Evidence
 
-(per phase, appended as it lands)
+- Phase 1: 52160ec (+ §15 synced in 683df42).
+- Phase 2: 683df42. 40 catalog components × 4 states = 160 tests + 16 detail tests; contrast over 6 bg × 4 accents + 300 random; gallery PNG checked 1:1.
+- Phase 3: registry of 44 actions → CLI (generic router), MCP (one tool each), TUI keymap (src/actions/keys.ts); parity test; SKILL.md table.
+  Daemon: queue.add after your picks (A3), queue.move (A18), queue.undo (adds, removes, moves, moods: A12), radio (A17), like by id fixed (A6), artist/album pages, grouped search (A32), ui.do relay, faults (A4), error ids (A7), PCM retry (A23), analysis A24–A27/A29, duration source (A30), album subtitle artist (A33), Liked count (A36).
+  Found: Pcm.push spun forever on a chunk after free() (every daemon at 90 % CPU); fixed, regression test A/B'd.
 
 ## Next step
 
-Phase 2: tokens (`src/ui/tokens.ts`), strings (`src/i18n/`), components.
+Phase 4: screens on the item-33 engine (rebased onto 2164366).

@@ -22,7 +22,17 @@ export const MOODS: Mood[] = [
   { name: "late-night", energy: 0.35, vocals: "low", category: "Chill", seeds: ["late night", "synthwave", "chill"] },
   { name: "incident", energy: 0.15, vocals: "no", category: "Sleep", seeds: ["ambient", "drone"] },
   { name: "break", energy: 0.7, vocals: "yes", category: "Feel good", seeds: ["favorites"] },
+  // The sidebar's moods (DESIGN.md §8.1): Focus above, then Coding, Gaming, Workout, Travel.
+  { name: "coding", energy: 0.55, vocals: "low", category: "Focus", seeds: ["electronic", "downtempo", "instrumental"] },
+  { name: "gaming", energy: 0.8, vocals: "yes", category: "Energize", seeds: ["electronic", "synthwave", "upbeat"] },
+  { name: "workout", energy: 0.9, vocals: "yes", category: "Workout", seeds: ["upbeat", "dance"] },
+  { name: "travel", energy: 0.6, vocals: "yes", category: "Feel good", seeds: ["road trip", "indie"] },
 ]
+
+/** The words of a §6.13 reason: the measured energy and the vocals, in English (the TUI translates them). */
+export function energyWord(e: number): "calm" | "steady" | "lively" | "intense" {
+  return e < 0.3 ? "calm" : e < 0.55 ? "steady" : e < 0.75 ? "lively" : "intense"
+}
 
 export function findMood(name: string): Mood | undefined {
   return MOODS.find((m) => m.name === name.toLowerCase())
@@ -67,6 +77,8 @@ interface Candidate {
   match: "taste" | "related" | "other"
   base: number
   score: number
+  energy?: number
+  vocals?: boolean
 }
 
 const primary = (t: Track) => normalizeName(artistsOf(t.artists)[0] ?? t.artists)
@@ -229,7 +241,7 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
   })
 
   // 3. Mood fit: keywords first, then lyrics and measured energy for the 30 best.
-  const rank = async () => {
+  const rank = async (size = 30) => {
     const all = [...pool.values()]
     // Keywords can't lift what isn't his: they count a third for other artists.
     for (const c of all) c.score = c.base + keywordFit(c.track, mood) * (c.match === "other" ? 0.33 : 1)
@@ -241,10 +253,11 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
       if ((perArtist.get(a) ?? 0) >= 4) continue
       perArtist.set(a, (perArtist.get(a) ?? 0) + 1)
       shortlist.push(c)
-      if (shortlist.length >= 30) break
+      if (shortlist.length >= size) break
     }
     await limited(shortlist, 6, async (c) => {
       const f = await ctx.features.audio(c.track.id)
+      if (f) c.energy = f.energy
       if (f) {
         if (!c.track.duration) c.track.duration = f.duration
         // Measured energy outweighs every keyword.
@@ -253,6 +266,7 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
       if (mood.vocals !== "yes") {
         // An "(Instrumental)" title wins over the lyrics YT Music maps from the original song.
         const vocals = /instrumental/i.test(c.track.title) ? false : await ctx.features.vocals(c.track.id)
+        c.vocals = vocals === true
         // Lyrics are missing for many songs on YT Music: a weak signal, under the measured energy.
         if (vocals) c.score -= mood.vocals === "no" ? 0.5 : 0.2
         else c.score += mood.vocals === "no" ? 0.1 : 0.05
@@ -263,7 +277,27 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
     return shortlist.filter((c) => c.score > -Infinity).sort((a, b) => b.score - a.score)
   }
 
-  const pick = (ranked: Candidate[]): Candidate[] => {
+  /** A11: the mood is a rule, not a hint, once enough candidates follow it. */
+  const instrumental = (c: Candidate) => !c.vocals && /instrumental|piano|acoustic|ac[uú]stic|lo-?fi|ambient|orchestral|unplugged/i.test(`${c.track.title} ${c.track.album}`)
+  const enforce = (ranked: Candidate[]): Candidate[] => {
+    // Energy is capped at the mood's + 0.2; short of tracks, the closest above the cap fill in.
+    const cap = mood.energy + 0.2
+    const within = (c: Candidate) => c.energy === undefined || c.energy <= cap
+    let list = ranked.filter(within)
+    if (list.length < WANT) list = [...list, ...ranked.filter((c) => !within(c)).sort((a, b) => a.energy! - b.energy!)]
+    if (mood.vocals === "no") {
+      // A11: no lyrics is a weak signal on YT Music ("Lose Yourself" has none): it takes a marker too.
+      const quiet = (c: Candidate) => !c.vocals && instrumental(c)
+      const quietOnes = list.filter(quiet)
+      // Enough songs without vocals: only those; at least 6: those first.
+      if (quietOnes.length >= WANT) list = quietOnes
+      else if (quietOnes.length >= 6) list = [...quietOnes, ...list.filter((c) => !quiet(c))]
+    }
+    return list
+  }
+
+  const pick = (all: Candidate[]): Candidate[] => {
+    const ranked = enforce(all)
     const perArtist = new Map<string, number>()
     const perReason = new Map<string, number>()
     const out: Candidate[] = []
@@ -281,20 +315,21 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
 
   let chosen = pick(await rank())
   const goodShare = (list: Candidate[]) => list.filter((c) => c.match !== "other").length / Math.max(1, list.length)
-  // 5. Quality gate: widen the taste seeds before anything else.
-  for (let round = 0; (chosen.length < WANT || goodShare(chosen) < QUALITY) && round < 2; round++) {
-    log(`quality ${Math.round(goodShare(chosen) * 100)} % with ${chosen.length} tracks: widening the seeds`)
+  const overCap = (list: Candidate[]) => list.filter((c) => (c.energy ?? 0) > mood.energy + 0.2).length
+  // 5. Quality gate: widen the taste seeds (and measure more of them) before anything else.
+  for (let round = 0; (chosen.length < WANT || goodShare(chosen) < QUALITY || overCap(chosen) > 2) && round < 2; round++) {
+    log(`quality ${Math.round(goodShare(chosen) * 100)} % with ${chosen.length} tracks, ${overCap(chosen)} over the energy cap: widening the seeds`)
     await gather(6)
-    chosen = pick(await rank())
+    chosen = pick(await rank(60))
   }
   // Instrumental moods short of tracks without vocals: his and similar artists' instrumental or
   // acoustic versions, before anything generic.
   const quiet = (list: Candidate[]) => list.filter((c) => ctx.features.known(c.track.id)?.vocals === false).length
-  if (mood.vocals !== "yes" && (chosen.length < WANT || quiet(chosen) < WANT / 2)) {
+  if ((mood.vocals !== "yes" && (chosen.length < WANT || quiet(chosen) < WANT / 2)) || overCap(chosen) > 2) {
     log(`${quiet(chosen)} tracks without vocals: adding instrumental and acoustic versions`)
     const names = [...usedSeeds, ...relatedNames].slice(0, 6)
     await limited(names, 4, async (name) => {
-      const hits = await music.search(`${name} ${mood.vocals === "no" ? "instrumental" : "acústico"}`).catch(() => [] as Track[])
+      const hits = await music.search(`${name} ${mood.vocals === "no" ? "instrumental" : mood.energy <= 0.45 ? "acústico" : "acoustic"}`).catch(() => [] as Track[])
       hits.slice(0, 6).forEach((t, rank) => {
         const m = matchOf(t)
         const kind = /instrumental/i.test(t.title) ? " (instrumental)" : /ac[uú]stic|unplugged/i.test(t.title) ? " (acoustic)" : ""
@@ -304,7 +339,7 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
         else if (m === "related") add(t, `similar to ${like ?? name}${kind}`, m, 0.65, rank)
       })
     })
-    chosen = pick(await rank())
+    chosen = pick(await rank(60))
   }
 
   if (mood.name === "celebrate") {
@@ -318,7 +353,11 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
 }
 
 function toTrack(c: Candidate): Track {
-  return { ...c.track, reason: c.reason, match: c.match } as Track
+  // §6.13 / C5: provenance · energy · vocals.
+  const parts = [c.reason]
+  if (c.energy !== undefined) parts.push(energyWord(c.energy))
+  if (c.vocals !== undefined) parts.push(c.vocals ? "vocals" : "no vocals")
+  return { ...c.track, reason: parts.join(" · "), match: c.match } as Track
 }
 
 function shuffle<T>(list: T[]): T[] {

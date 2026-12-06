@@ -61,10 +61,64 @@ It replaces only the upcoming queue; the current track keeps playing.
   next boundary after `retryAfter`.
 - Never change the current track (`when: "now"`) or resume after the user paused unless the
   user asked you to: then pass `userAsked: true`.
-- When the user asks directly ("play X", "skip", "louder"), do it with `ytm_play` /
-  `ytm_control` and `userAsked: true`.
+- When the user asks directly ("play X", "skip", "louder"), do it with `ytm_play`, `ytm_next`,
+  `ytm_volume`… and `userAsked: true`.
+- `ytm_login` is the user's: you can't sign in for them; ask them to run `ytm login`.
 
 ## After acting
 
 Tell the user in one line what you queued and why, e.g.
 "Queued 12 calm lo-fi tracks for the debugging session (Bonobo, Tycho…)."
+
+## Every tool
+
+One MCP tool per ytm action (the same actions as the TUI's keys and the CLI). Agents pass
+`userAsked: true` only when the user asked for that change. UI tools (`ytm_view`, `ytm_panel`,
+`ytm_theme`…) act on the user's open player; use them only when the user asks.
+
+| MCP tool | CLI | Arguments | TUI key | What it does |
+|---|---|---|---|---|
+| `ytm_toggle` | `ytm toggle` | — | space | Play or pause. |
+| `ytm_pause` | `ytm pause` | — | — | Pause. |
+| `ytm_resume` | `ytm resume` | — | — | Resume. After the user paused, agents need userAsked: true. |
+| `ytm_next` | `ytm next` | — | right n | Skip to the next song (agents: userAsked: true). |
+| `ytm_prev` | `ytm prev` | — | left p | The previous song; after 3 s, the start of this one. |
+| `ytm_seek` | `ytm seek` | seconds, relative? | S-right S-left . , | Seek: an absolute position, or +n / -n seconds. |
+| `ytm_volume` | `ytm vol` | level? | + = - | Set or change the volume (0–100); without a level, report it. |
+| `ytm_stop` | `ytm stop` | — | Q | Stop the music and the player daemon. |
+| `ytm_like` | `ytm like` | videoId?, on? | L l | Like or unlike a song (the playing one by default). |
+| `ytm_shuffle` | `ytm shuffle` | on? | s | Shuffle the upcoming songs on or off. |
+| `ytm_repeat` | `ytm repeat` | on? | r | Repeat the queue on or off. |
+| `ytm_play` | `ytm play` | query?, videoId?, playlistId?, when? | enter | Play a query, a videoId or a playlist. when=now replaces what plays (agents: userAsked). |
+| `ytm_shuffle_play` | `ytm shuffle-play` | playlistId | H | Play a playlist or album shuffled, from a random song. |
+| `ytm_radio` | `ytm radio` | videoId?, playlistId? | o | Start a radio from a song (the selected or playing one) or a playlist. |
+| `ytm_queue_list` | `ytm queue list` | — | — | The queue: every song, the playing one marked. |
+| `ytm_queue_add` | `ytm queue add` | query?, videoId?, playlistId? | a | Add to the queue: after your picks, before autoplay. |
+| `ytm_queue_next` | `ytm queue next` | query?, videoId? | N | Play next, right after the current song. |
+| `ytm_queue_remove` | `ytm queue rm` | index | d | Remove a row from the queue. |
+| `ytm_queue_move` | `ytm queue mv` | from, to | S-up S-down | Move a queue row. |
+| `ytm_queue_undo` | `ytm undo` | — | u | Undo the last queue add, remove, move or agent mood (within 5 s in the TUI; the last one from the CLI). |
+| `ytm_queue_clear` | `ytm queue clear` | — | — | Clear the upcoming songs. |
+| `ytm_queue_jump` | `ytm queue jump` | index | — | Play the queue from a row. |
+| `ytm_now_playing` | `ytm now` | — | — | What plays: track, position, volume, mood, who picked it, DJ on/off, tier. |
+| `ytm_search` | `ytm search` | query? | / | Search songs, albums and artists. |
+| `ytm_open_artist` | `ytm artist` | name?, artistId? | g a | An artist's page: top songs, albums and related artists. |
+| `ytm_open_album` | `ytm album` | query? | g b | An album's page: its songs. |
+| `ytm_view` | `ytm view` | name | — | Show a view in the open TUI. |
+| `ytm_set_mood` | `ytm mood` | mood, reason?, when? | — | Set a mood: ytm builds 12 songs from the user's taste after the current one; the user's own picks stay. |
+| `ytm_moods` | `ytm moods` | — | m | The moods ytm knows (energy, vocals, seeds) and YouTube Music's moods & genres. |
+| `ytm_taste` | `ytm taste` | refresh? | — | The user's taste (local only): top artists, disliked and recent songs. |
+| `ytm_history` | `ytm history` | limit? | — | What played lately, newest first. |
+| `ytm_dj` | `ytm dj` | on? | D | DJ mode on (agents may queue) or off (agents only read). |
+| `ytm_eq` | `ytm eq` | preset?, band?, delta?, on? | — | The equalizer (mpv superequalizer): presets, bands, on/off. |
+| `ytm_theme` | `ytm theme` | bg?, accent? | — | Change the background and/or accent (saved; open TUIs crossfade to it). |
+| `ytm_lang` | `ytm lang` | lang | — | The interface language (saved). |
+| `ytm_panel` | `ytm panel` | name, on? | M-v M-e M-b M-h M-g | Show or hide a panel in the open TUI (remembered per size class). |
+| `ytm_windows` | `ytm windows` | — | W | Open the Windows menu in the TUI. |
+| `ytm_fullscreen` | `ytm fullscreen` | — | F | Make the focused panel fullscreen (again: back). |
+| `ytm_viz` | `ytm viz` | mode? | v | Pick the visualizer. |
+| `ytm_viz_overlay` | `ytm viz-overlay` | — | V | Show the visualizer over the screen (layouts without a visualizer frame). |
+| `ytm_help` | `ytm keys` | — | ? | The keys overlay in the TUI; on the CLI, the key table. |
+| `ytm_retry` | `ytm retry` | — | R | Retry after a fault: reconnect, reload Home, Library and the last search. |
+| `ytm_login` | `ytm login` | browser? | C-l | Sign in with the browser's YouTube session (the user only; agents are refused). |
+| `ytm_quit` | `ytm quit` | — | q | Close the TUI (the music keeps playing). |
