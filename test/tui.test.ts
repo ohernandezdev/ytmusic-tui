@@ -125,12 +125,12 @@ test("14. pause freezes the frame: no redraws for 1 s", async () => {
   await waitFor(() => ytm.state.remote.paused, 5000, "paused")
   await sleep(300)
   screen()
-  const count = ytm.frameTimes.length
+  const count = ytm.frames()
   for (let i = 0; i < 10; i++) {
     await sleep(100)
     screen()
   }
-  assert.equal(ytm.frameTimes.length, count, "frames drawn while paused")
+  assert.equal(ytm.frames(), count, "frames drawn while paused")
   app.press("space")
   await waitFor(() => ytm.state.remote.playing, 5000, "playing again")
 })

@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process"
+import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
@@ -125,7 +125,7 @@ export class Art {
     }
     const source = await this.source(url, Math.max(width, height))
     const rgba = await new Promise<Buffer>((resolve, reject) => {
-      execFile(
+      const child = spawn(
         this.ffmpeg!,
         [
           "-loglevel", "error",
@@ -135,9 +135,17 @@ export class Art {
           "-frames:v", "1",
           "-f", "rawvideo", "-pix_fmt", "rgba", "-",
         ],
-        { encoding: "buffer", maxBuffer: 64 * 1024 * 1024, timeout: 20_000 },
-        (error, stdout) => (error ? reject(error) : resolve(stdout)),
+        { stdio: ["ignore", "pipe", "ignore"] },
       )
+      const chunks: Buffer[] = []
+      const timer = setTimeout(() => child.kill("SIGKILL"), 20_000)
+      child.stdout!.on("data", (chunk: Buffer) => chunks.push(chunk))
+      child.on("error", reject)
+      child.on("close", (code) => {
+        clearTimeout(timer)
+        if (code === 0) resolve(Buffer.concat(chunks))
+        else reject(new Error(`ffmpeg exited ${code}`))
+      })
     })
     if (rgba.length !== width * height * 4) throw new Error("bad decode")
     mkdirSync(dir, { recursive: true })

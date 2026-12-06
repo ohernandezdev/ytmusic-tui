@@ -60,8 +60,16 @@ const press = (key: string) => {
   app.press(key)
 }
 
+/** Picks a palette by index with `c` (Album 0, Synthwave 2). */
+async function palette(index: number): Promise<void> {
+  while (ytm.state.palette !== index) press("c")
+  await sleep(900)
+}
+
 try {
   await waitFor(() => ytm.state.connected && !ytm.state.home.loading, 20_000, "home")
+  // Auto off: the palette must stay the one each capture is named after.
+  press("A")
   await sleep(5000)
   await capture("home-160x48")
   press("/")
@@ -93,11 +101,7 @@ try {
 
   // Visualizers: each mode in Album and Synthwave, in Now Playing and fullscreen.
   for (const paletteName of ["album", "synthwave"]) {
-    if (paletteName === "synthwave") {
-      press("c")
-      press("c")
-      await sleep(900)
-    }
+    await palette(paletteName === "album" ? 0 : 2)
     for (let m = 0; m < 3; m++) {
       while (ytm.state.mode !== m) press("v")
       const mode = ["bars", "scope", "plasma"][m]
@@ -112,10 +116,7 @@ try {
     }
   }
   while (ytm.state.mode !== 0) press("v")
-  press("c")
-  press("c")
-  press("c")
-  press("c")
+  await palette(0)
 
   await size(80, 24)
   for (const [key, name] of [["1", "home"], ["2", "search"], ["3", "library"]] as const) {
@@ -183,3 +184,4 @@ try {
 } finally {
   await browser.close()
 }
+process.exit(0)

@@ -65,10 +65,14 @@ try {
 
   // Enter→audio, cold (no prefetch): play a search result straight away.
   const [cold] = await client.call("search", { query: "Bonobo Kerala" })
+  const audible = (id: string) => async () => {
+    const st = await client.call("status")
+    return st.track?.id === id && st.playing && !st.loading ? st : null
+  }
   let t = performance.now()
   await client.call("play", { track: cold, when: "now" })
-  await waitFor(async () => ((await client.call("debug.mpv", { property: "time-pos" }).catch(() => 0)) as number) > 0, 15_000, "audio")
-  results.push(`Enter→audio cold (yt-dlp on the spot): ${Math.round(performance.now() - t)} ms`)
+  let st = await waitFor(audible(cold.id), 15_000, "audio", 10)
+  results.push(`Enter→audio cold (yt-dlp on the spot): ${Math.round(performance.now() - t)} ms (daemon: ${st.startupMs} ms)`)
 
   // Enter→audio with the stream URL prefetched (what the UI does for the first result and the hovered row).
   const [warm] = await client.call("search", { query: "Tycho Awake" })
@@ -76,23 +80,19 @@ try {
   await sleep(4000)
   t = performance.now()
   await client.call("play", { track: warm, when: "now" })
-  await waitFor(async () => ((await client.call("debug.mpv", { property: "time-pos" }).catch(() => 0)) as number) > 0, 15_000, "audio")
-  results.push(`Enter→audio with the URL prefetched: ${Math.round(performance.now() - t)} ms`)
+  st = await waitFor(audible(warm.id), 15_000, "audio", 10)
+  results.push(`Enter→audio with the URL prefetched: ${Math.round(performance.now() - t)} ms (daemon: ${st.startupMs} ms)`)
 
   // n→audio with the 50 % prefetch: seek past half, let the daemon prefetch, then next.
   await waitFor(async () => (await client.call("queue.list")).tracks.length > 1, 10_000, "automix")
   const s = await client.call("status")
   await client.call("seek", { seconds: Math.floor(s.duration * 0.55) })
   await sleep(5000)
-  const before = (await client.call("status")).track.id
+  const nextId = (await client.call("queue.list")).tracks[(await client.call("status")).index + 1].id
   t = performance.now()
   await client.call("next")
-  await waitFor(async () => {
-    const st = await client.call("status")
-    const pos = (await client.call("debug.mpv", { property: "time-pos" }).catch(() => 0)) as number
-    return st.track?.id !== before && pos > 0
-  }, 15_000, "next audio", 20)
-  results.push(`n→audio with the 50 % prefetch: ${Math.round(performance.now() - t)} ms`)
+  st = await waitFor(audible(nextId), 15_000, "next audio", 10)
+  results.push(`n→audio with the 50 % prefetch: ${Math.round(performance.now() - t)} ms (daemon: ${st.startupMs} ms)`)
   await sleep(3000)
 
   // Key press → frame written to the terminal (UI on Search results, playing).
@@ -116,18 +116,21 @@ try {
     for (let m = 0; m < 3; m++) {
       while (ytm.state.mode !== m) app.press("v")
       await sleep(1500)
-      const from = ytm.frameTimes.length
+      const from = ytm.frames()
+      const fromTimes = ytm.frameTimes.length
       const start = performance.now()
       const w0 = output.writes.length
       ui0 = process.cpuUsage()
       d0 = cpuTicks(daemonPid)
       await sleep(5000)
       const secs = (performance.now() - start) / 1000
-      const times = ytm.frameTimes.slice(from)
+      const drawn = ytm.frames() - from
+      const times = ytm.frameTimes.slice(Math.max(0, fromTimes - (ytm.frameTimes.length < 4000 ? 0 : drawn)))
+      times.splice(0, Math.max(0, times.length - drawn))
       ui = process.cpuUsage(ui0)
       d = cpuTicks(daemonPid) - d0
       results.push(
-        `${where === "full" ? "fullscreen " : "Now Playing"} ${["Bars  ", "Scope ", "Plasma"][m]} 160×48: ${(times.length / secs).toFixed(1)} fps (${((output.writes.length - w0) / secs).toFixed(1)} writes/s), frame p50 ${p(times, 0.5).toFixed(2)} ms, p95 ${p(times, 0.95).toFixed(2)} ms, max ${Math.max(...times).toFixed(2)} ms; CPU UI ${(((ui.user + ui.system) / (secs * 1e6)) * 100).toFixed(1)} %, daemon ${((d / hz / secs) * 100).toFixed(1)} %`,
+        `${where === "full" ? "fullscreen " : "Now Playing"} ${["Bars  ", "Scope ", "Plasma"][m]} 160×48: ${(drawn / secs).toFixed(1)} fps (${((output.writes.length - w0) / secs).toFixed(1)} writes/s), frame p50 ${p(times, 0.5).toFixed(2)} ms, p95 ${p(times, 0.95).toFixed(2)} ms, max ${Math.max(...times).toFixed(2)} ms; CPU UI ${(((ui.user + ui.system) / (secs * 1e6)) * 100).toFixed(1)} %, daemon ${((d / hz / secs) * 100).toFixed(1)} %`,
       )
     }
     if (where === "full") app.press("f")
@@ -138,13 +141,13 @@ try {
   // Paused: no frames, idle CPU.
   app.press("space")
   await sleep(1500)
-  const f0 = ytm.frameTimes.length
+  const f0 = ytm.frames()
   ui0 = process.cpuUsage()
   d0 = cpuTicks(daemonPid)
   await sleep(5000)
   ui = process.cpuUsage(ui0)
   d = cpuTicks(daemonPid) - d0
-  results.push(`paused (Now Playing, 5 s): ${ytm.frameTimes.length - f0} frames; CPU UI ${(((ui.user + ui.system) / 5e6) * 100).toFixed(2)} %, daemon ${((d / hz / 5) * 100).toFixed(2)} %`)
+  results.push(`paused (Now Playing, 5 s): ${ytm.frames() - f0} frames; CPU UI ${(((ui.user + ui.system) / 5e6) * 100).toFixed(2)} %, daemon ${((d / hz / 5) * 100).toFixed(2)} %`)
 } finally {
   console.log(results.join("\n"))
   ytm.dispose()

@@ -255,7 +255,7 @@ export class YTMusic {
     const owner =
       str(header.strapline_text_one) ||
       str(header.author?.name) ||
-      parts.find((part) => !/playlist/i.test(part) && !/^\d{4}$/.test(part)) ||
+      parts.find((part) => !/playlist|^(private|public|unlisted)$/i.test(part) && !/^\d{4}$/.test(part)) ||
       parts[0] ||
       ""
     const thumb = thumbOf(header) || thumbOf(page.background ?? {})

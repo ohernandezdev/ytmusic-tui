@@ -1,5 +1,5 @@
 import { connect, type Socket } from "node:net"
-import { startDetached } from "./daemon.ts"
+import { startDetached } from "./launch.ts"
 import { socketPath } from "./paths.ts"
 import { readLines, RpcError, send } from "./rpc.ts"
 

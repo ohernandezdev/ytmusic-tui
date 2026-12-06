@@ -149,11 +149,23 @@ function mixInt(a: number, b: number, t: number): number {
   return c
 }
 
+/**
+ * Fills the rect with its background in the same packed style the drawing uses: packed colors
+ * keep 32 levels a channel, so cells drawn over an exact background would show as boxes.
+ */
+export function clearPacked(frame: Frame, rect: Rect, bgAt: (y: number) => number): void {
+  for (let r = 0; r < rect.rows; r++) {
+    const style = frame.styles.rgb(bgAt(rect.y + r), bgAt(rect.y + r))
+    for (let c = 0; c < rect.columns; c++) setCell(frame.cells, rect.x + c, rect.y + r, 0x20, style)
+  }
+}
+
 /** Bars: full blocks and an eighth-block top, dark at the bottom, bright at the top, a peak cap. */
 export function drawBars(frame: Frame, rect: Rect, vis: VisFrame, pal: Int32Array, bgAt: (y: number) => number): void {
   const { width, count } = barLayout(rect.columns)
   const n = Math.min(count, vis.bands.length)
   if (!n || rect.rows < 2) return
+  clearPacked(frame, rect, bgAt)
   const maxH = rect.rows - 1
   const bottom = rect.y + rect.rows
   const total = n * (width + 1) - 1
@@ -230,6 +242,7 @@ export class ScopeTrail {
 export function drawScope(frame: Frame, rect: Rect, trail: ScopeTrail, pal: Int32Array, bgAt: (y: number) => number): void {
   const cols = rect.columns
   const rows = rect.rows
+  clearPacked(frame, rect, bgAt)
   const bits = new Uint8Array(cols * rows)
   const newest = new Int8Array(cols * rows).fill(-1)
   const dotRows = rows * 4

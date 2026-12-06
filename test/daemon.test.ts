@@ -76,6 +76,8 @@ test("mood (agent) → ≥ 10 tracks after the current one, current unchanged; e
   await client.call("debug.advance", { ms: 31 * 60_000 })
   const now = ytmJson(["mood", "focus", "--agent", "--now", "--reason", "x"])
   assert.equal(now.data.error, "user-asked-required")
+  assert.equal(ytmJson(["next", "--agent"]).data.error, "user-asked-required")
+  assert.equal(ytmJson(["play", "tycho awake", "--agent"]).data.error, "user-asked-required")
 })
 
 test("dj off rejects agent calls except status, taste and moods", async () => {

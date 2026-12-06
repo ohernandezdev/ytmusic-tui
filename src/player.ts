@@ -31,6 +31,8 @@ export class Player {
   audioStartedAt = 0
   /** The last ask-to-audio time, in ms. */
   lastStartup = 0
+  // Between pending() and the new file's start-file, time-pos still describes the old file.
+  private awaitingStart = false
 
   private process: ChildProcess | null = null
   private socket: Socket | null = null
@@ -150,7 +152,7 @@ export class Player {
       case "property-change": {
         const { name, data } = message
         if (name === "time-pos") {
-          if (typeof data === "number") {
+          if (typeof data === "number" && !this.awaitingStart) {
             this.timePos = data
             this.timeAt = performance.now()
             if (this.loading && data > 0) {
@@ -170,8 +172,12 @@ export class Player {
         this.events.onChange()
         return
       }
+      case "start-file":
+        this.awaitingStart = false
+        return
       case "end-file": {
         const reason = message.reason
+        if (this.awaitingStart) return
         if (reason === "eof" || reason === "error") {
           this.loading = false
           this.events.onEnd(reason, String(message.file_error ?? "playback failed"))
@@ -196,8 +202,13 @@ export class Player {
     return this.send(["get_property", name])
   }
 
-  /** Marks a track as loading before its URL is known, so the view shows it at once. */
+  /**
+   * Marks a track as loading before its URL is known, so the view shows it at once. The track
+   * before it stops now, and its last time-pos reports no longer count.
+   */
   pending(): void {
+    this.awaitingStart = true
+    if (this.socket) this.send(["stop"]).catch(() => undefined)
     this.loading = true
     this.timePos = 0
     this.timeAt = performance.now()

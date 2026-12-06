@@ -45,7 +45,7 @@ export const TABS: { id: Tab; label: string }[] = [
   { id: "now", label: "Now Playing" },
 ]
 
-const HINTS = "space play/pause  n next  p prev  ←/→ seek  +/- vol  / search  f vis  q close  Q stop"
+const HINTS = "space play  n/p next/prev  ←/→ seek  +/- vol  / search  f vis  q close  Q stop"
 const CARD_W = 18
 const CARD_ART_H = 9
 const CARD_GAP = 2
@@ -135,6 +135,8 @@ export interface Ytm {
   state: State
   /** How long each view took, in ms, newest last (up to 4000). */
   frameTimes: number[]
+  /** How many views were drawn in all. */
+  frames: () => number
   /** performance.now() of each view, newest last (up to 4000). */
   frameStamps: number[]
   client: () => Promise<Client>
@@ -208,6 +210,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   const art = new Art(redraw)
   const frameTimes: number[] = []
   const frameStamps: number[] = []
+  let frameCount = 0
   const palette = new Palette()
   const trail = new ScopeTrail()
   const plasma = new PlasmaState()
@@ -346,7 +349,14 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const serial = ++searchSerial
     const s = state.search
     const started = performance.now()
-    Object.assign(s, { value: q, cursor: q.length, submitted: q, loading: true, error: "", results: [], sugOpen: false, sugIndex: -1 })
+    s.value = q
+    s.cursor = q.length
+    s.submitted = q
+    s.loading = true
+    s.error = ""
+    s.results = []
+    s.sugOpen = false
+    s.sugIndex = -1
     s.list = { cursor: 0, offset: 0 }
     clearTimeout(suggestTimer)
     call<Track[]>("search", { query: q, limit: 20 })
@@ -500,11 +510,22 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   // ── Visualizer loop: one analysis frame from the daemon per drawn frame ───
 
   let visRunning = false
+  let visTimer: NodeJS.Timeout | null = null
+  let visLastAsk = 0
   let visWanted: { count: number; points: number } | null = null
+  /** Asks for the next analysis frame at most every 16 ms (60 fps), one request at a time. */
   function visLoop(): void {
-    if (visRunning || !visWanted) return
+    if (visRunning || visTimer || !visWanted) return
+    const wait = visLastAsk + 16 - performance.now()
+    if (wait > 0) {
+      visTimer = setTimeout(() => {
+        visTimer = null
+        visLoop()
+      }, wait)
+      return
+    }
     visRunning = true
-    const started = performance.now()
+    visLastAsk = performance.now()
     call<VisFrame>("vis.frame", visWanted)
       .then((vis) => {
         if (state.auto && beatsSeen >= 0 && Math.floor(vis.beats / 32) > Math.floor(beatsSeen / 32)) {
@@ -517,7 +538,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       .catch(() => undefined)
       .finally(() => {
         visRunning = false
-        if (visWanted) setTimeout(visLoop, Math.max(0, 16 - (performance.now() - started)))
+        visLoop()
       })
   }
 
@@ -1004,6 +1025,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     if (visWanted) visLoop()
     tick(visWanted ? 0 : playing ? 33 : loading || st === "loading" ? 80 : 0)
     const end = performance.now()
+    frameCount++
     frameTimes.push(end - lastViewAt)
     frameStamps.push(end)
     if (frameTimes.length > 4000) {
@@ -1265,6 +1287,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     clearTimeout(prefetchTimer)
     clearTimeout(overlayTimer)
     visWanted = null
+    if (visTimer) clearTimeout(visTimer)
     tick(0)
     clientPromise?.then((c) => {
       c.onClose = null
@@ -1286,7 +1309,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     match: { fg: BG as `#${string}`, bg: ACCENT as `#${string}` },
   }
 
-  return { options: { view, keys, theme }, state, frameTimes, frameStamps, client, dispose }
+  return { options: { view, keys, theme }, state, frameTimes, frames: () => frameCount, frameStamps, client, dispose }
 }
 
 /** Keeps the cursor in view with 3 rows of context above and below. */

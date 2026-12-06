@@ -55,7 +55,8 @@ async function main(): Promise<number> {
       return list.every((check) => check.ok) ? 0 : 1
     }
     case "daemon": {
-      const { runDaemon, startDetached } = await import("./daemon.ts")
+      const { runDaemon } = await import("./daemon.ts")
+      const { startDetached } = await import("./launch.ts")
       if (rest.includes("--detach")) {
         await startDetached()
         return 0

@@ -1,11 +1,11 @@
-import { spawn } from "node:child_process"
-import { appendFileSync, chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { connect, createServer, type Socket } from "node:net"
+import { appendFileSync, chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { createServer, type Socket } from "node:net"
 import { join } from "node:path"
 import { Analyzer, PcmStore } from "./analysis.ts"
 import { Art } from "./art.ts"
 import { cookieHeader } from "./auth.ts"
 import { clampVolume, cookiesPath, hasCookies, loadState, saveState } from "./config.ts"
+import { daemonAlive } from "./launch.ts"
 import { findMood, MOODS, resolveMood } from "./moods.ts"
 import { pidPath, socketPath, stateDir } from "./paths.ts"
 import { Player } from "./player.ts"
@@ -33,33 +33,6 @@ const RATE_MS = 10 * MINUTE
 const IDLE_EXIT_MS = 10 * MINUTE
 /** What an agent may still do with DJ mode off. */
 const DJ_OFF_ALLOWED = new Set(["status", "taste", "moods"])
-
-/** Whether something answers on the daemon's socket. */
-export function daemonAlive(path = socketPath()): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (!existsSync(path)) return resolve(false)
-    const socket = connect(path)
-    socket.once("connect", () => {
-      socket.destroy()
-      resolve(true)
-    })
-    socket.once("error", () => resolve(false))
-  })
-}
-
-/** Starts the daemon in the background and waits until it answers. */
-export async function startDetached(): Promise<void> {
-  if (await daemonAlive()) return
-  const main = join(import.meta.dirname, "main.ts")
-  const child = spawn(process.execPath, [main, "daemon"], { detached: true, stdio: "ignore", env: process.env })
-  child.unref()
-  const started = Date.now()
-  while (Date.now() - started < 8000) {
-    if (await daemonAlive()) return
-    await new Promise((r) => setTimeout(r, 30))
-  }
-  throw new Error("the daemon did not start")
-}
 
 export async function runDaemon(): Promise<number> {
   const path = socketPath()
@@ -192,6 +165,12 @@ class Daemon {
     const userAsked = params.userAsked === true
     if (source === "agent" && !this.dj && !DJ_OFF_ALLOWED.has(method)) {
       throw new RpcError(-32001, "DJ mode is off: agents may only read status, taste and moods", { error: "dj-off" })
+    }
+    // Agents never change what plays now unless the user asked.
+    const changesCurrent =
+      (method === "play" && params.when !== "next" && params.when !== "queue") || ["next", "prev", "queue.jump"].includes(method)
+    if (source === "agent" && changesCurrent && !userAsked) {
+      throw new RpcError(-32005, "agents change the current track only when the user asked (userAsked: true)", { error: "user-asked-required" })
     }
     const userEdit = () => {
       if (source === "user") this.lastUserAction = this.now()
