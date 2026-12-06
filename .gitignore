@@ -3,3 +3,4 @@ cookies.txt
 *.sock
 /ytm
 .tmp/
+*.ll
