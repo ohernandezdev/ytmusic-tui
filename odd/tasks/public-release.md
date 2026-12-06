@@ -26,20 +26,45 @@ whole history are safe to make public.
 
 ## Tasks
 
-- [ ] package.json, LICENSE, build to `dist/`, `npm pack` contents
-- [ ] doctor: node ≥ 24, mpv, ffmpeg, yt-dlp (+ejs), per-OS hints; signed-out is not a failure
-- [ ] demo mode + tier
-- [ ] screens from demo mode, QA each PNG
-- [ ] scrub report/tasks/README; gitleaks over history
-- [ ] skill + install reference; clean-HOME `npx skills add` + tarball install + doctor
-- [ ] README
-- [ ] filter-repo dry run on a mirror; ask
+- [x] package.json, LICENSE, build to `dist/`, `npm pack` contents
+- [x] doctor: node ≥ 24, mpv, ffmpeg, yt-dlp (+ejs), per-OS hints; signed-out is not a failure
+- [x] demo mode + tier (+ signed-out playback fix)
+- [x] screens from demo mode, QA each PNG
+- [x] scrub report/tasks/README; gitleaks + trufflehog over history
+- [x] skill + install reference; clean-HOME `npx skills add` + tarball install + doctor
+- [x] README
+- [x] filter-repo dry run on a mirror; ask
+- [ ] force-push the filtered main (after the other worker finishes; coordinator's go)
 - [ ] publish (owner's npm login)
 
 ## Evidence
 
-(filled in as tasks finish)
+- `npm pack`: 36 files, 89 kB: LICENSE, README.md, package.json, bin/ytm, dist/**/*.js (28),
+  skills/ytm-dj/{SKILL.md,references/install.md}. No tests, docs, odd or sources.
+  `npm publish --dry-run --access public`: only the login is missing; `@ohernandezdev/ytm` is free (404).
+- Node refuses to strip types under node_modules (`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`,
+  reproduced), hence `dist/` built by `tsc -p tsconfig.build.json` on `prepack`.
+- Clean HOME (`HOME=$(mktemp -d)`, PATH without the owner's ytm): `npx skills add <checkout> -g -y`
+  → `~/.agents/skills/ytm-dj/{SKILL.md,references/install.md}` + `~/.claude/skills/ytm-dj` symlink;
+  `command -v ytm` → not found; `npm i -g <tarball>` (prefix ~/.local) → `~/.local/bin/ytm`;
+  `ytm doctor` → all `ok`, `-- account signed out`, exit 0; `ytm agent install` → skill kept,
+  `claude mcp get ytm` → ✔ Connected; `YTM_DEMO=1 ytm play …` → playing, Free.
+- `npm test`: 30 tests; 29 pass on the first full run, the EQ test failed the same way on
+  origin/main (the owner's `state.json` has the EQ off) → the test now turns it on first; then
+  `test/tui.test.ts` 13/13 twice (test 18 failed once in between: flaky, not reproduced).
+- Tier: the owner's account → `premium` (itag 774/141 offered); signed out → `signed-out`;
+  demo → `free`. Signed-out playback was broken before this branch (mpv got 403 on direct
+  URLs); now yt-dlp's HLS audio (itag 234, ~130 kbps).
+- Secrets: gitleaks (git, all refs: no leaks; dir: no leaks), trufflehog (0 verified, 0 unverified),
+  before and after the rewrite. No cookie, .env or credential file ever committed.
+- History rewrite (dry run on a mirror, main = release/public): 45 screenshot blobs and 4 old
+  versions of the v1 report stripped, a handful of text replacements (personal strings and local
+  paths; the list lives outside the repo so it doesn't republish them), author mailmap to
+  `Omar Hernández <271644829+ohernandezdev@users.noreply.github.com>`. 18 → 15 commits (the three
+  report-only commits became empty), surviving messages identical, final tree identical except one
+  local path in `docs/DESIGN-ISSUES.md`, pack 6.34 → 2.08 MiB, 0 hits for every personal string.
 
 ## Next step
 
-package.json + build.
+Coordinator's go → merge release/public into main, clean HEAD of anything new, rerun the filter on
+a fresh mirror, verify, `git push --force-with-lease`; then the owner's `npm login` → publish.
