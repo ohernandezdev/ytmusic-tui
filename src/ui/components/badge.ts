@@ -26,7 +26,8 @@ export function badge(ctx: Ctx, x: number, y: number, p: BadgeProps): number {
   const glyph = p.tier === "premium" ? "✦" : p.tier === "free" ? "◇" : "!"
   let fg = p.tier === "premium" ? tk.accent : p.tier === "free" ? tk.text2 : tk.warn
   if (s === "disabled") fg = tk.disabled
-  const fill = s === "hover" ? tk.raise : s === "active" ? fg : bg
+  // E3: the badge as a tinted cap (active-fill, rounded half-block ends) with its text in color.
+  const fill = s === "hover" ? tk.raise : s === "active" ? fg : tk.activeFill
   if (s === "active") fg = tk.onAccent
   const bold = p.tier === "premium" || s === "active" || s === "hover" ? BOLD : 0
   const max = p.w ?? Infinity

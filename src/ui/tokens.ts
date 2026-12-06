@@ -18,6 +18,12 @@ export interface Tokens {
   disabled: number
   warn: number
   error: number
+  /** FIDELITY-SPEC: panel frames, a muted accent (≈ #325841 on Neon/Midnight). */
+  frame: number
+  /** Active and primary elements: an accent outline over this fill (≈ #00320E). */
+  activeFill: number
+  /** The progress bar's unplayed track: a dim blue-grey (≈ #1F2736). */
+  progressTrack: number
 }
 
 export type TokenName = keyof Tokens
@@ -61,6 +67,15 @@ const ON_ACCENT = 0x04110a
 const TEXT_BASE = 0xecf4ee
 
 /** `mix(a, b, t)` = a·(1−t) + b·t, per sRGB channel (§3.2). */
+/** `c` moved `t` of the way toward its own grey (luma). */
+export function desaturate(c: number, t: number): number {
+  const r = (c >> 16) & 255
+  const g = (c >> 8) & 255
+  const b = c & 255
+  const y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+  return (Math.round(r + (y - r) * t) << 16) | (Math.round(g + (y - g) * t) << 8) | Math.round(b + (y - b) * t)
+}
+
 export function mix(a: number, b: number, t: number): number {
   const ch = (s: number) => {
     const x = (a >> s) & 255
@@ -200,6 +215,9 @@ export function derive(bg: number, accent: number, options: DeriveOptions = {}):
     disabled: mix(text, bg, 0.72),
     warn: hueDistance(accent, WARN) <= 25 ? WARN_ALT : WARN,
     error: options.album && hueDistance(accent, ERROR) <= 25 ? ERROR_ALT : ERROR,
+    frame: desaturate(mix(bg, accent, 0.32), 0.45),
+    activeFill: mix(bg, accent, 0.18),
+    progressTrack: mix(bg, 0x46597a, 0.45),
   }
   return tokens
 }

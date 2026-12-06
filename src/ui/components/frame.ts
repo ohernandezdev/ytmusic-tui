@@ -19,14 +19,16 @@ export interface FrameProps {
 export function frame(ctx: Ctx, r: Rect, p: FrameProps = {}): Rect {
   const { cv, tk } = ctx
   const state = p.state ?? "normal"
-  const line = state === "disabled" ? tk.disabled : state === "hover" || state === "active" ? tk.accent : tk.accentDim
+  // FIDELITY-SPEC gap 3: panel frames in the muted `frame` color; the focused one in accent.
+  const line = state === "disabled" ? tk.disabled : state === "hover" || state === "active" ? tk.accent : tk.frame
   if (!p.noFill) cv.fill(r.x, r.y, r.w, r.h, 0x20, tk.text, tk.panel)
   box(ctx, r, line, tk.bg)
   if (r.h >= 2) {
     // The border's own cells sit on bg; the corners look rounded against it.
+    const vt = ctx.frames === "light" ? 0x2502 : 0x2503
     for (let y = r.y + 1; y < r.y + r.h - 1; y++) {
-      cv.cell(r.x, y, 0x2502, line, tk.panel)
-      cv.cell(r.x + r.w - 1, y, 0x2502, line, tk.panel)
+      cv.cell(r.x, y, vt, line, tk.panel)
+      cv.cell(r.x + r.w - 1, y, vt, line, tk.panel)
     }
   }
   if (p.title && r.w >= 8) {
@@ -47,4 +49,10 @@ export function frame(ctx: Ctx, r: Rect, p: FrameProps = {}): Rect {
 /** §5 separator: `─` in `rule`. */
 export function separator(ctx: Ctx, x: number, y: number, w: number, bg?: number): void {
   hline(ctx, x, y, w, 0x2500, ctx.tk.rule, bg ?? ctx.tk.panel)
+}
+
+/** FIDELITY-SPEC §1: the window shell, a rounded `frame`-colored outline around the whole screen on `bg`. */
+export function shellFrame(ctx: Ctx, r: Rect): void {
+  ctx.cv.fill(r.x, r.y, r.w, r.h, 0x20, ctx.tk.text, ctx.tk.bg)
+  box(ctx, r, ctx.tk.frame, ctx.tk.bg)
 }

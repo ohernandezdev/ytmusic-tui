@@ -83,6 +83,7 @@ export const en = {
   "key.login": "Log in",
 
   "status.connected": "YT Music",
+  "status.online": "Connected",
   "status.kbps": "{n} kbps",
   "status.kbpsLoading": "— kbps",
   "status.hifi": "Hi-Fi · {n} kbps",

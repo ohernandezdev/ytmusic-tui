@@ -20,7 +20,8 @@ export function iconButtonStyle(ctx: Ctx, state: State, primary = false): { line
     case "hover":
       return { line: tk.accent, fill: tk.raise, fg: tk.accent, bold: true }
     case "active":
-      return { line: tk.accent, fill: tk.accent, fg: tk.onAccent, bold: false }
+      // FIDELITY-SPEC gap 2: active = an accent outline over active-fill, the icon in accent.
+      return { line: tk.accent, fill: tk.activeFill, fg: tk.accent, bold: true }
     case "disabled":
       return { line: tk.disabled, fill: tk.panel, fg: tk.disabled, bold: false }
   }
@@ -44,15 +45,15 @@ function boxedPixel(ctx: Ctx, x: number, y: number, w: number, h: number, p: But
   const bg = p.bg ?? ctx.tk.panel
   box(ctx, { x, y, w, h }, s.line, bg)
   ctx.cv.fill(x + 1, y + 1, w - 2, h - 2, 0x20, s.fg, s.fill)
-  const size = primary ? "xl" : "lg"
-  const [iw, ih] = size === "xl" ? [6, 3] : [4, 2]
+  const size = primary ? "xl" : "sm"
+  const [iw, ih] = size === "xl" ? [6, 3] : [2, 1]
   if (!p.blank) pixelIcon(ctx, x + Math.floor((w - iw) / 2), y + Math.floor((h - ih) / 2), { name: p.big!, size, fg: s.fg, bg: s.fill })
   hit(ctx, { x, y, w, h }, state === "disabled" ? undefined : p.on)
 }
 
 /** §6.1: 5×3, `╭───╮ │ ▶ │ ╰───╯`; with `big`, 8×4 around a 4×2 icon (§17 at the ref's size). */
 export function iconButton(ctx: Ctx, x: number, y: number, p: ButtonProps): void {
-  if (p.big) boxedPixel(ctx, x, y, 8, 4, p, false)
+  if (p.big) boxedPixel(ctx, x, y, 8, 3, p, false)
   else boxed(ctx, x, y, 5, p, false)
 }
 

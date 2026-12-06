@@ -63,9 +63,10 @@ export function statusBar(ctx: Ctx, x: number, y: number, w: number, p: StatusPr
   if (p.variant === "desktop" || p.variant === "laptop") {
     if (p.loading || p.kbps === null) parts.push({ s: p.kbpsLoading, fg: tk.text3 })
     else if (p.premium) parts.push({ ...pix("signal", p.icons.signal), fg: tk.accent }, { s: ` ${p.kbpsText}`, fg: tk.accent })
-    else parts.push({ s: p.kbpsText, fg: tk.text2 })
-    parts.push({ s: gap, fg: tk.text2 }, { ...pix("network", p.icons.network), fg: tk.text2 }, { s: gap, fg: tk.text2 })
-    parts.push({ s: p.variant === "desktop" ? p.date : p.time, fg: tk.text2 })
+    // E1: signal bars and the rate in accent, the wifi icon in accent, the date in text.
+    else parts.push({ ...pix("signal", p.icons.signal), fg: tk.accent }, { s: ` ${p.kbpsText}`, fg: tk.accent })
+    parts.push({ s: gap, fg: tk.text2 }, { ...pix("network", p.icons.network), fg: tk.accent }, { s: gap, fg: tk.text2 })
+    parts.push({ s: p.variant === "desktop" ? p.date : p.time, fg: tk.text })
   } else parts.push({ ...pix("clock", p.icons.clock), fg: tk.text2 }, { s: ` ${p.time}`, fg: tk.text2 })
   if (p.settings) parts.push({ s: "  ", fg: tk.text2 }, { ...pix("settings", "⚙"), fg: tk.accent })
   let rightW = parts.reduce((s, q) => s + width(q.s), 0)
@@ -96,12 +97,12 @@ export function statusBar(ctx: Ctx, x: number, y: number, w: number, p: StatusPr
   let cx = x + (p.bigLogo ? logoBig(ctx, x, y, bg) : logo(ctx, x, y, p.icons.play, bg))
   const room = () => rightStart - 2 - cx
   if (room() < 4) return
-  cx = cv.put(cx + 1, y, "ytm", tk.text, bg, BOLD)
+  cx = cv.put(cx + 1, y, "ytm", tk.accent, bg, BOLD)
   const sep = p.variant === "desktop" ? "  " : " "
-  if ((p.variant === "desktop" || p.variant === "laptop") && room() > width(p.version) + 2) cx = cv.put(cx + sep.length, y, p.version, tk.text2, bg)
+  if ((p.variant === "desktop" || p.variant === "laptop") && room() > width(p.version) + 2) cx = cv.put(cx + sep.length, y, p.version, tk.text, bg)
   if (p.variant !== "mobile" && room() > 8) {
     cx = cv.put(cx + sep.length, y, "──→", tk.text2, bg)
     const t = p.variant === "desktop" ? p.title : p.titleShort
-    cv.put(cx + sep.length, y, ellipsize(t, room() - sep.length), tk.text2, bg)
+    cv.put(cx + sep.length, y, ellipsize(t, room() - sep.length), tk.text, bg)
   }
 }

@@ -20,15 +20,18 @@ export function navItem(ctx: Ctx, x: number, y: number, w: number, p: NavProps):
   const bg = tk.panel
   const s = hov(ctx, { x, y, w, h: 1 }, p.state)
   // §17: a 2×1 icon (an image where the terminal shows them) in place of the glyph.
-  const glyph = (gx: number, gy: number, fg: number, bold: boolean) => (p.big ? pixelIcon(ctx, gx, gy, { name: p.big, size: "sm", fg, bg }) : cv.put(gx, gy, p.icon, fg, bg, bold ? BOLD : 0))
+  const glyph = (gx: number, gy: number, fg: number, bold: boolean, on = bg) => (p.big ? pixelIcon(ctx, gx, gy, { name: p.big, size: "sm", fg, bg: on }) : cv.put(gx, gy, p.icon, fg, on, bold ? BOLD : 0))
   if (s === "active") {
+    // FIDELITY-SPEC gap 2 / E2: an accent outline over active-fill.
     box(ctx, { x, y, w, h: 3 }, tk.accent, bg)
-    glyph(x + 2, y + 1, tk.accent, true)
-    cv.put(x + 6, y + 1, ellipsize(p.label, w - 8), tk.accent, bg, BOLD)
+    cv.fill(x + 1, y + 1, w - 2, 1, 0x20, tk.accent, tk.activeFill)
+    glyph(x + 2, y + 1, tk.accent, true, tk.activeFill)
+    cv.put(x + 6, y + 1, ellipsize(p.label, w - 8), tk.accent, tk.activeFill, BOLD)
     hit(ctx, { x, y, w, h: 3 }, p.on)
     return 3
   }
-  const iconFg = s === "disabled" ? tk.disabled : s === "hover" ? tk.accent : tk.text
+  // E2: inactive icons in accent-dim, labels in text.
+  const iconFg = s === "disabled" ? tk.disabled : s === "hover" ? tk.accent : tk.accentDim
   const fg = s === "disabled" ? tk.disabled : tk.text
   glyph(x + 2, y, iconFg, false)
   cv.put(x + 6, y, ellipsize(p.label, w - 8), fg, bg)

@@ -56,18 +56,59 @@ interface Shot {
   rows: number
   cmd?: string[]
   before?: string[][]
+  lang?: "es" | "en"
+  /** A reference crop to compose beside it (docs/fidelity). */
+  ref?: Ref
 }
-const SHOTS: Shot[] = [
-  { name: "np-160x48", cols: 160, rows: 48 },
-  { name: "np-81x22", cols: 81, rows: 22 },
-  { name: "np-56x28", cols: 56, rows: 28 },
-  { name: "np-250x80", cols: 250, rows: 80 },
+
+// The reference sheets (pixel truth, DESIGN goal 38): crops of the responsive sheet, and the Desktop detail.
+const REF_DIR = join(process.env.HOME ?? "", ".orca", "bots", "jesus", "mockups", "ytm", "ref")
+interface Ref {
+  file: string
+  crop?: [number, number, number, number]
+}
+const REFS: Record<string, Ref> = {
+  desktop: { file: "ref-desktop.png" },
+  laptop: { file: "ref-responsive.png", crop: [1080, 8, 682, 410] },
+  tablet: { file: "ref-responsive.png", crop: [60, 442, 496, 312] },
+  mobile: { file: "ref-responsive.png", crop: [616, 442, 268, 312] },
+}
+const THEMES: [string, string, string][] = [
+  ["neon", "midnight", "neon-midnight"],
+  ["cyan", "deepBlue", "cyan-deepblue"],
+  ["magenta", "plum", "magenta-plum"],
+  ["amber", "graphite", "amber-graphite"],
+]
+const SIZES: [number, number, string][] = [
+  [160, 48, "desktop"],
+  [128, 40, "laptop"],
+  [96, 30, "tablet"],
+  [56, 28, "mobile"],
+  [250, 80, "desktop"],
+]
+const SHOTS: Shot[] = []
+// The fidelity matrix (FIDELITY-SPEC §5): every size in ES and EN; Desktop and Mobile in the 4 themes.
+for (const lang of ["es", "en"] as const) for (const [cols, rows, ref] of SIZES) SHOTS.push({ name: `np-${cols}x${rows}-${lang}`, cols, rows, lang, ref: REFS[ref] })
+for (const [accent, bg, id] of THEMES.slice(1)) {
+  for (const [cols, rows, ref] of [SIZES[0]!, SIZES[3]!]) SHOTS.push({ name: `np-${cols}x${rows}-es-${id}`, cols, rows, lang: "es", ref: REFS[ref], before: [["theme", accent, "--bg", bg]] })
+}
+SHOTS.push(
   { name: "settings-160x48", cols: 160, rows: 48, before: [["settings"]] },
   { name: "settings-81x22", cols: 81, rows: 22, before: [["settings"]] },
   { name: "gallery-160x60", cols: 160, rows: 60, cmd: [process.execPath, main, "dev", "components"] },
   // Level 2: the same screen through sixel (xterm as a VT340).
   { name: "xterm-sixel-160x48", cols: 160, rows: 48, terminal: "xterm" },
-]
+)
+
+/** ref | ytm, the ref scaled to the capture's height, into docs/fidelity. */
+function compose(shot: Shot, png: string): void {
+  if (!shot.ref) return
+  const dir = join(ROOT, "docs", "fidelity")
+  mkdirSync(dir, { recursive: true })
+  const h = Number(execFileSync("ffprobe", ["-v", "error", "-select_streams", "v", "-show_entries", "stream=height", "-of", "csv=p=0", png]).toString().trim())
+  const crop = shot.ref.crop ? `crop=${shot.ref.crop[2]}:${shot.ref.crop[3]}:${shot.ref.crop[0]}:${shot.ref.crop[1]},` : ""
+  execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-i", join(REF_DIR, shot.ref.file), "-i", png, "-filter_complex", `[0]${crop}scale=-2:${h}:flags=lanczos[r];[r]pad=iw+16:ih:0:0:color=0x000000[p];[p][1]hstack`, join(dir, `${shot.name}.png`)])
+}
 
 try {
   execFileSync(join(ROOT, "node_modules", ".bin", "tsc"), ["-p", join(ROOT, "tsconfig.build.json")], { stdio: "inherit" })
@@ -81,11 +122,12 @@ try {
       terminal: s.terminal,
       cols: s.cols,
       rows: s.rows,
-      env,
+      env: s.lang ? { ...env, YTM_LANG: s.lang } : env,
       out: join(out, `${s.name}.png`),
       waitMs: s.name.startsWith("gallery") ? 60_000 : 8000,
       before: s.before ? async () => void s.before!.forEach((a) => ytm(...a)) : undefined,
     })
+    compose(s, join(out, `${s.name}.png`))
     console.log("captured", s.name)
   }
 } finally {

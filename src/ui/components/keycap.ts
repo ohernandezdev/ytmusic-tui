@@ -13,7 +13,8 @@ export function keycap(ctx: Ctx, x: number, y: number, p: KeycapProps): number {
   const { cv, tk } = ctx
   const s = p.state ?? "normal"
   const bg = p.bg ?? tk.panel
-  const fill = s === "active" ? tk.accent : tk.raise
+  // E17: a tinted cap (active-fill) with the key in accent; a terminal row can't hold a full outline.
+  const fill = s === "active" ? tk.accent : s === "hover" ? tk.raise : tk.activeFill
   const fg = s === "disabled" ? tk.disabled : s === "active" ? tk.onAccent : tk.accent
   let cx = cv.put(x, y, "▐", fill, bg)
   cx = cv.put(cx, y, p.key, fg, fill, s === "hover" || s === "active" ? BOLD : 0)
@@ -65,11 +66,15 @@ export function hintBar(ctx: Ctx, x: number, y: number, w: number, hints: Hint[]
     shown.splice(drop, 1)
   }
   cv.fill(x, y, w, 1, 0x20, tk.text2, back)
+  // E17: the groups spread across the full width (space-between), never left-packed.
+  const used = shown.reduce((s2, h) => s2 + size(h), 0)
+  const gaps = Math.max(1, shown.length - 1)
+  const gap = shown.length > 1 ? Math.max(3, Math.floor((w - used) / gaps)) : 0
   let cx = x
   for (const h of shown) {
     if (cx + size(h) > x + w) break
     cx += keycap(ctx, cx, y, { key: h.key, on: h.on, bg: back })
     cx = cv.put(cx + 1, y, h.desc, h.fault ? tk.warn : tk.text2, back)
-    cx += 3
+    cx += gap
   }
 }

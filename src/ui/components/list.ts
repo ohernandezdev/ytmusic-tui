@@ -60,7 +60,8 @@ export interface Columns {
 /** Column widths for a row `w` cells wide. */
 export function columns(w: number, tall: boolean): Columns {
   const num = 4
-  const thumb = tall ? 6 : 1
+  // E14: a square 2×1 thumbnail (an image where shown), a cell each side.
+  const thumb = tall ? 4 : 1
   // §18: tall rows carry a 2×1 icon heart, a cell before it (the artist never touches it).
   const heart = tall ? 3 : 2
   const dur = 6
@@ -83,7 +84,7 @@ export function indicatorLevels(now: number, paused: boolean): [number, number, 
 }
 
 /** Rows a track row takes. */
-export const rowHeight = (tall: boolean) => (tall ? 3 : 1)
+export const rowHeight = (tall: boolean) => (tall ? 2 : 1)
 
 /**
  * Draws a track row at (x, y), `w` wide. For the playing row the `accent` frame goes over the rule
@@ -98,9 +99,11 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
   let fill = tk.panel
   if (state === "hover" || state === "active" || p.selected === "focused") fill = tk.raise
   if (p.flash && p.flash > 0) fill = mixFlash(tk.panel, tk.accent, 0.35 * p.flash)
-  const rows = p.tall ? 2 : 1
+  // E14: one content row, then the rule (2 rows a song); E15: the playing row on active-fill.
+  if (p.playing && p.tall && state !== "disabled") fill = tk.activeFill
+  const rows = 1
   cv.fill(x, y, w, rows, 0x20, tk.text, fill)
-  if (p.tall) hline(ctx, x, y + 2, w, 0x2500, tk.rule, tk.panel)
+  if (p.tall) hline(ctx, x, y + 1, w, 0x2500, tk.rule, tk.panel)
 
   // # column: ▶ + number when playing; Qn when queued; ▌ when selected.
   const numFg = disabled ? tk.disabled : p.playing ? tk.accent : tk.text2
@@ -113,18 +116,16 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
 
   let cx = x + c.num
   if (p.tall) {
-    cover(ctx, { x: cx + 1, y, w: 4, h: 2 }, { image: p.thumb ?? null, sharp: p.sharp ?? null, state: disabled ? "disabled" : "normal" })
+    cover(ctx, { x: cx + 1, y, w: 2, h: 1 }, { image: p.thumb ?? null, sharp: p.sharp ?? null, state: disabled ? "disabled" : "normal" })
     cx += c.thumb
   } else cx += c.thumb
   const titleBold = p.playing || p.selected === "focused" || state === "active"
-  cv.put(cx, y, padTo(p.title, c.title), disabled ? tk.disabled : tk.text, fill, titleBold ? BOLD : 0)
-  if (p.tall) {
-    const second = [p.album, p.agent ? p.reason : ""].filter(Boolean).join(" · ")
-    if (second) cv.put(cx, y + 1, ellipsize(second, c.title), disabled ? tk.disabled : tk.text3, fill)
-  }
+  // An agent's reason follows the title in text-3 (the reference has one line a song).
+  const titleW = cv.put(cx, y, ellipsize(p.title, c.title), disabled ? tk.disabled : tk.text, fill, titleBold ? BOLD : 0) - cx
+  if (p.agent && p.reason && c.title - titleW > 6) cv.put(cx + titleW, y, ellipsize(` · ${p.reason}`, c.title - titleW), disabled ? tk.disabled : tk.text3, fill)
   cx += c.title + (c.artist ? 1 : 0)
   if (c.artist) {
-    cv.put(cx, y, padTo(p.artist, c.artist), disabled ? tk.disabled : tk.text2, fill)
+    cv.put(cx, y, padTo(p.artist, c.artist), disabled ? tk.disabled : tk.text, fill)
     hit(ctx, { x: cx, y, w: Math.min(c.artist, width(p.artist)), h: 1 }, disabled ? undefined : p.onArtist)
     cx += c.artist
   }
@@ -139,12 +140,11 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
   else if (p.agent) cv.put(cx + 1, y, p.glyphs.agent, tk.warn, fill)
 
   if (p.playing && p.tall) {
-    // The rounded accent frame over the rule rows above and below.
-    box(ctx, { x, y: y - 1, w, h: 4 }, tk.accent, tk.panel)
-    cv.cell(x, y, 0x2502, tk.accent, fill)
-    cv.cell(x, y + 1, 0x2502, tk.accent, fill)
-    cv.cell(x + w - 1, y, 0x2502, tk.accent, fill)
-    cv.cell(x + w - 1, y + 1, 0x2502, tk.accent, fill)
+    // E15: the rounded accent outline over the rule rows above and below, active-fill inside.
+    box(ctx, { x, y: y - 1, w, h: 3 }, tk.accent, tk.panel)
+    const vt = ctx.frames === "light" ? 0x2502 : 0x2503
+    cv.cell(x, y, vt, tk.accent, fill)
+    cv.cell(x + w - 1, y, vt, tk.accent, fill)
   }
   hit(ctx, { x, y, w, h: rows }, disabled ? undefined : p.on, false, p.onMenu)
 }

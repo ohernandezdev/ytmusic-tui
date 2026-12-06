@@ -24,6 +24,8 @@ export interface Ctx {
   now: number
   /** Where the pointer is, for hover. */
   pointer?: { x: number; y: number } | null
+  /** Frame weight: "heavy" (2 px, the reference's; rounded light corners) or "light" (1 px). */
+  frames?: "heavy" | "light"
   /** §17: an icon as an image (kitty graphics), `cols`×`rows` cells in `color`; null to draw the glyph. */
   iconImage?: (name: string, cols: number, rows: number, color: number, bg: number) => Image | null
 }
@@ -167,17 +169,22 @@ export function box(ctx: Ctx, r: Rect, fg: number, bg: number): void {
   if (r.w < 2 || r.h < 2) return
   const x1 = r.x + r.w - 1
   const y1 = r.y + r.h - 1
+  // FIDELITY-SPEC gap 3: heavy edges (the stroke of a glyph stem), rounded corners (light arcs,
+  // which meet the heavy lines at their centres: the corners join).
+  const heavy = ctx.frames !== "light"
+  const hz = heavy ? 0x2501 : 0x2500
+  const vt = heavy ? 0x2503 : 0x2502
   cv.cell(r.x, r.y, 0x256d, fg, bg)
   cv.cell(x1, r.y, 0x256e, fg, bg)
   cv.cell(r.x, y1, 0x2570, fg, bg)
   cv.cell(x1, y1, 0x256f, fg, bg)
   for (let x = r.x + 1; x < x1; x++) {
-    cv.cell(x, r.y, 0x2500, fg, bg)
-    cv.cell(x, y1, 0x2500, fg, bg)
+    cv.cell(x, r.y, hz, fg, bg)
+    cv.cell(x, y1, hz, fg, bg)
   }
   for (let y = r.y + 1; y < y1; y++) {
-    cv.cell(r.x, y, 0x2502, fg, bg)
-    cv.cell(x1, y, 0x2502, fg, bg)
+    cv.cell(r.x, y, vt, fg, bg)
+    cv.cell(x1, y, vt, fg, bg)
   }
 }
 

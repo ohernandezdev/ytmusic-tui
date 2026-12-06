@@ -27,6 +27,7 @@ import {
   overlayArea,
   separator,
   settingsPanel,
+  shellFrame,
   slider,
   toast,
   toastAlive,
@@ -74,29 +75,40 @@ export function drawScreen(v: VM): void {
   toastLine(v)
 }
 
-/** §8.1 Desktop. */
+/**
+ * FIDELITY-SPEC §1: the window shell (a rounded frame around everything), the status bar on its
+ * first row with a rule under it; what's inside starts at row 3, a column in from each side. The
+ * area left for the panels.
+ */
+function shell(v: VM, bottomRows: number): { x: number; y: number; w: number; h: number } {
+  const { W, H } = v
+  shellFrame(v.ctx, { x: 0, y: 0, w: W, h: H })
+  status(v, 1, 2, W - 4)
+  separator(v.ctx, 1, 2, W - 2, v.ctx.tk.bg)
+  return { x: 2, y: 3, w: W - 4, h: H - 4 - bottomRows }
+}
+
+/** §8.1 Desktop, at the reference's proportions: sidebar 14.5 %, Now Playing 33 %, the queue the rest. */
 function desktop(v: VM): void {
   const { W, H } = v
-  // The rule first: §17's 3×2 logo sits over it.
-  separator(v.ctx, 0, 1, W, v.ctx.tk.bg)
-  status(v)
   const hintsOn = v.panel("hints")
-  const bottom = hintsOn ? H - 3 : H
-  const top = 2
-  const bodyH = bottom - top
-  let x = 0
+  const area = shell(v, hintsOn ? 3 : 0)
+  const top = area.y
+  const bodyH = area.h
+  let x = area.x
+  const right = area.x + area.w
   if (v.panel("sidebar")) {
-    sidebar(v, { x: 0, y: top, w: 24, h: bodyH })
-    x = 25
+    const sw = Math.max(22, Math.min(36, Math.round(W * 0.145)))
+    sidebar(v, { x, y: top, w: sw, h: bodyH })
+    x += sw + 1
   }
   const queueOn = v.panel("queue")
-  // §18 wide terminals (≥ 200 cols): the extra width goes to Now Playing first (its cover grows to
-  // 40×20, so the column to 80), then to the queue.
-  const rightW = !queueOn ? 0 : W >= 200 ? W - x - 1 - 80 : Math.round(W * 0.45)
-  const centerW = W - x - (queueOn ? rightW + 1 : 0)
-  center(v, { x, y: top, w: centerW, h: bodyH }, W >= 200 ? [40, 20] : [26, 13])
-  if (queueOn) contentPanel(v, { x: W - rightW, y: top, w: rightW, h: bodyH }, { tabs: "all" })
-  if (hintsOn) hintFrame(v, { x: 0, y: H - 3, w: W, h: 3 })
+  const centerW = queueOn ? Math.max(44, Math.round(W * 0.33)) : right - x
+  // §18 wide terminals: the cover grows with the column (40 % of it, up to 40×20).
+  const cw = Math.max(12, Math.min(40, Math.round(((centerW - 6) * 0.4) / 2) * 2))
+  center(v, { x, y: top, w: centerW, h: bodyH }, [cw, cw / 2])
+  if (queueOn) contentPanel(v, { x: x + centerW + 1, y: top, w: right - (x + centerW + 1), h: bodyH }, { tabs: "all" })
+  if (hintsOn) hintFrame(v, { x: area.x, y: H - 4, w: area.w, h: 3 })
 }
 
 /** Rows the visualizer frame needs for ≥ 6 rows of picture (frame 2 + tabs 3), and the EQ's. */
@@ -127,7 +139,7 @@ function center(v: VM, r: { x: number; y: number; w: number; h: number }, coverS
 
 /** The cover steps for a Now Playing column `w` wide, from `coverSize` down to 12×6. */
 function coversFor(coverSize: [number, number], w: number): [number, number][] {
-  const all: [number, number][] = [[40, 20], [36, 18], [32, 16], [28, 14], [26, 13], [24, 12], [20, 10], [16, 8], [12, 6]]
+  const all: [number, number][] = [[40, 20], [36, 18], [32, 16], [28, 14], [26, 13], [24, 12], [22, 11], [20, 10], [18, 9], [16, 8], [14, 7], [12, 6]]
   return all.filter((c, i) => c[1] <= coverSize[1] && (c[0] <= w - 20 || i === all.length - 1))
 }
 

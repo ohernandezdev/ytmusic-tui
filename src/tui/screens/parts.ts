@@ -70,10 +70,10 @@ const VIZ_LABELS: StringId[] = ["viz.terrain", "viz.spectrum", "viz.waves", "viz
 const tierOf = (v: VM) => (v.s.remote.tier === "premium" ? "premium" : v.s.remote.tier === "free" ? "free" : "none")
 
 /** §8 status bar on row 0, by layout. */
-export function status(v: VM, y = 0): void {
+export function status(v: VM, y = 0, x = 0, w = v.W): void {
   const variant = v.layout === "desktop" ? "desktop" : v.layout === "laptop" ? "laptop" : v.layout === "tablet" ? "tablet" : "mobile"
   const r = v.s.remote
-  statusBar(v.ctx, 0, y, v.W, {
+  statusBar(v.ctx, x, y, w, {
     variant,
     version: v.version,
     title: t("app.title"),
@@ -108,7 +108,7 @@ export function sidebar(v: VM, r: Rect): void {
   const inner = frame(v.ctx, r, { state: v.focused("nav") ? "hover" : "normal" })
   const x = inner.x - 1
   const w = inner.w + 2
-  const by = r.y + r.h - 4
+  const by = r.y + r.h - 5
   const sy = by - 2
   const hover = (i: number) => v.focused("nav") && v.s.navCursor === i
   let y = inner.y + 1
@@ -130,10 +130,15 @@ export function sidebar(v: VM, r: Rect): void {
   if (v.s.agentActed && y <= sy - 2) djLine(v, inner.x, y, inner.w)
   const sActive = v.s.overlay?.kind === "settings"
   navItem(v.ctx, x, sActive ? sy - 1 : sy, w, { icon: icon(v.ctx, "settings"), big: "settings", label: t("settings.title"), state: sActive ? "active" : hover(NAV_SETTINGS) ? "hover" : "normal", on: v.on.act("settings") })
-  // Bottom: mini spectrum, connection, tier.
-  miniSpectrum(v.ctx, inner.x, by, inner.w, { bands: v.vis.mini })
-  connectionDot(v.ctx, inner.x, by + 1, { status: v.s.daemonDown ? "down" : v.s.offline ? "offline" : "connected", label: t("status.connected") })
-  badge(v.ctx, inner.x, by + 2, { tier: tierOf(v), label: t(`tier.${tierOf(v)}` as StringId), hint: tierOf(v) === "none" ? t("tier.loginHint") : undefined, on: tierOf(v) === "none" ? v.on.act("login") : undefined, w: inner.w })
+  // E3: a 2-row mini waveform, then "● YT Music" with the tier badge right-aligned on its row, and
+  // the connection's state under it.
+  waveform(v.ctx, inner.x, by, inner.w, 2, { levels: v.vis.mini })
+  const conn = v.s.daemonDown ? "down" : v.s.offline ? "offline" : "connected"
+  connectionDot(v.ctx, inner.x, by + 2, { status: conn, label: t("status.connected") })
+  const tierLabel = t(`tier.${tierOf(v)}` as StringId)
+  const bw = Math.min(inner.w - 11, width(tierLabel) + 2)
+  if (bw > 4) badge(v.ctx, inner.x + inner.w - bw, by + 2, { tier: tierOf(v), label: tierLabel, on: tierOf(v) === "none" ? v.on.act("login") : undefined, w: bw })
+  label(v.ctx, inner.x + 2, by + 3, { level: "caption", text: t(conn === "connected" ? "status.online" : conn === "offline" ? "fault.offline.short" : "fault.daemon.short"), w: inner.w - 2 })
 }
 
 /** A sidebar mood's label: its name, and a spinner while its queue is being refined (§18 instant moods). */
@@ -178,14 +183,17 @@ export const localReason = (reason: string) => translateReason(reason)
 /** A mood's name in the UI's language. */
 export const moodName = (m: string) => (hasString(`mood.${m}`) ? t(`mood.${m}` as StringId) : m)
 
-function titleBlock(v: VM, x: number, y: number, w: number, opts: { album: boolean; center?: boolean; room: number }): number {
+function titleBlock(v: VM, x: number, y: number, w: number, opts: { album: boolean; center?: boolean; room: number; spaced?: boolean }): number {
   const tr = v.s.remote.track!
   const align = opts.center ? "center" : "left"
+  // E6: with room, a blank row between the lines (the reference's rhythm).
+  const step = opts.spaced ? 2 : 1
   label(v.ctx, x, y, { level: "h1", text: tr.title, w, align })
-  label(v.ctx, x, y + 1, { level: "body", text: tr.artists, w, align, on: v.on.artist(tr) })
-  let rows = 2
+  label(v.ctx, x, y + step, { level: "body", text: tr.artists, w, align, on: v.on.artist(tr) })
+  let rows = 1 + step
   const sameAsTitle = tr.album && tr.album.replace(/\s*\(feat\..*?\)/i, "").toLowerCase() === tr.title.replace(/\s*\(feat\..*?\)/i, "").toLowerCase()
   if (opts.album && tr.album && !sameAsTitle) {
+    if (opts.spaced) rows++
     label(v.ctx, x, y + rows, { level: "meta", text: t("np.album", { album: tr.album }), w, align, on: v.on.album(tr) })
     rows++
   }
@@ -236,7 +244,7 @@ export function faultHelp(v: VM): string {
  * 7×4 action buttons; otherwise the 7×3 primary (3 rows) and 5×3 buttons. `wave` rows: 2, or 1 when
  * tight (§17: the waveform drops to 1 row before anything else goes).
  */
-export type CardSize = { cover: [number, number]; waveform: boolean; album: boolean; buttons: "boxed" | "bare"; transport: boolean; gaps?: boolean; big?: boolean; wave?: 1 | 2; mid?: boolean }
+export type CardSize = { cover: [number, number]; waveform: boolean; album: boolean; buttons: "boxed" | "bare"; transport: boolean; gaps?: boolean; big?: boolean; wave?: 1 | 2 | 4; mid?: boolean }
 
 /** Rows the transport takes. */
 export const transportRows = (big: boolean) => (big ? 5 : 3)
@@ -254,7 +262,8 @@ export function cardRows(size: CardSize): number {
 export function fitCard(avail: number, covers: [number, number][] = [[20, 10], [16, 8], [12, 6]], big = false): CardSize {
   const steps: CardSize[] = []
   // §17: the waveform drops to 1 row before the cover shrinks.
-  for (const cover of covers) steps.push({ cover, waveform: true, wave: 2, album: true, buttons: "boxed", transport: true, big }, { cover, waveform: true, wave: 1, album: true, buttons: "boxed", transport: true, big })
+  // E8: a 4-row waveform first (the reference's), then 2, then 1, before the cover shrinks.
+  for (const cover of covers) for (const wave of [4, 2, 1] as const) steps.push({ cover, waveform: true, wave, album: true, buttons: "boxed", transport: true, big })
   const small = covers[covers.length - 1]!
   steps.push({ cover: small, waveform: false, album: true, buttons: "boxed", transport: true, big })
   steps.push({ cover: small, waveform: false, album: false, buttons: "boxed", transport: true, big })
@@ -279,10 +288,12 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
   if (showTrack) {
     const boxed = size.buttons === "boxed"
     // §17: 7×4 action buttons with 3×2 pixel icons when the cover is tall enough for them.
-    const bigButtons = boxed && !!size.big && ch >= 8
-    const bh = bigButtons ? 4 : 3
-    const rows = titleBlock(v, tx, y, tw, { album: size.album, room: ch - (boxed ? bh + 1 : 2) })
-    const by = Math.min(y + rows + 1, y + ch - (boxed ? bh : 1))
+    const bigButtons = boxed && !!size.big && ch >= 6
+    const bh = 3
+    // E6 / E7: the text top-aligned with the cover, the buttons bottom-aligned with it.
+    const spaced = ch - (boxed ? bh : 1) >= 6
+    const rows = titleBlock(v, tx, y, tw, { album: size.album, room: ch - (boxed ? bh + 1 : 2), spaced })
+    const by = Math.max(y + rows, y + ch - (boxed ? bh : 1))
     // M14: + adds to a playlist (not there yet: disabled), never the playing song again.
     if (bigButtons) {
       iconButton(v.ctx, tx, by, { icon: "", big: r.liked ? "heartFull" : "heart", state: r.liked ? "active" : "normal", on: v.on.act("like", tr ? { videoId: tr.id, track: tr } : {}) })
@@ -316,7 +327,7 @@ export function progressBlock(v: VM, x: number, y: number, w: number): void {
   label(v.ctx, x, y, { level: "meta", text: r.track ? `${clock(v.pos)} / ${clock(dur)}` : "", w })
   const value = dur > 0 ? v.pos / dur : 0
   const rect = { x, y: y + 1, w, h: 1 }
-  slider(v.ctx, x, y + 1, w, { value, state: !r.track ? "disabled" : v.s.scrub !== null ? "active" : "normal", preview: v.s.scrub !== null ? clock(v.s.scrub) : undefined, on: v.on.seek(rect) })
+  slider(v.ctx, x, y + 1, w, { value, thick: true, state: !r.track ? "disabled" : v.s.scrub !== null ? "active" : "normal", preview: v.s.scrub !== null ? clock(v.s.scrub) : undefined, on: v.on.seek(rect) })
 }
 
 /**
@@ -333,15 +344,16 @@ export function transport(v: VM, x: number, y: number, w: number, mode: "lg" | "
   const primary = { icon: playing ? icon(v.ctx, "pause") : icon(v.ctx, "play"), state: (usable ? (playing ? "active" : "normal") : "disabled") as CState, loading: !v.fault && !!r.track && r.loading, on: v.on.act("toggle") }
   let cx: number
   if (big) {
-    const total = 4 + 2 + 4 + 3 + 10 + 3 + 4 + 2 + 4
-    cx = x + Math.max(0, Math.floor((w - total) / 2))
+    // E11: the five controls spread evenly across the panel, the row centered on the 10×5 primary.
+    const slot = w / 5
+    const at = (i: number, cw: number) => x + Math.round(slot * (i + 0.5) - cw / 2)
     const iy = y + 1
-    cx += toggleIcon(v.ctx, cx, iy, { icon: "", big: "shuffle", state: r.shuffle ? "active" : "normal", on: v.on.act("shuffle") }) + 2
-    cx += bareIcon(v.ctx, cx, iy, { icon: "", big: "prev", state: r.track ? "normal" : "disabled", on: v.on.act("prev") }) + 3
-    primaryButton(v.ctx, cx, y, { ...primary, big: playing ? "pause" : "play" })
-    cx += 10 + 3
-    cx += bareIcon(v.ctx, cx, iy, { icon: "", big: "next", state: r.track ? "normal" : "disabled", on: v.on.act("next") }) + 2
-    cx += toggleIcon(v.ctx, cx, iy, { icon: "", big: "repeat", state: r.repeat ? "active" : "normal", on: v.on.act("repeat") })
+    toggleIcon(v.ctx, at(0, 4), iy, { icon: "", big: "shuffle", state: r.shuffle ? "active" : "normal", on: v.on.act("shuffle") })
+    bareIcon(v.ctx, at(1, 4), iy, { icon: "", big: "prev", state: r.track ? "normal" : "disabled", on: v.on.act("prev") })
+    primaryButton(v.ctx, at(2, 10), y, { ...primary, big: playing ? "pause" : "play" })
+    bareIcon(v.ctx, at(3, 4), iy, { icon: "", big: "next", state: r.track ? "normal" : "disabled", on: v.on.act("next") })
+    toggleIcon(v.ctx, at(4, 4), iy, { icon: "", big: "repeat", state: r.repeat ? "active" : "normal", on: v.on.act("repeat") })
+    return
   } else if (mode === "md") {
     // Tablet under 26 rows: the 7×3 primary between 3×2 pixel secondaries.
     const total = 4 + 2 + 4 + 2 + 7 + 2 + 4 + 2 + 4
@@ -363,13 +375,8 @@ export function transport(v: VM, x: number, y: number, w: number, mode: "lg" | "
     cx += bareIcon(v.ctx, cx, y + 1, { icon: icon(v.ctx, "next"), state: r.track ? "normal" : "disabled", on: v.on.act("next") })
     cx += toggleIcon(v.ctx, cx, y + 1, { icon: icon(v.ctx, "repeat"), state: r.repeat ? "active" : "normal", on: v.on.act("repeat") })
   }
-  // M1: the §6.7 volume slider, 12 cells, right of the transport when there's room.
-  const vx = x + w - 12
-  const vy = y + (big ? 2 : 1)
-  if (vx - cx >= 4) {
-    const rect = { x: vx, y: vy, w: 12, h: 1 }
-    slider(v.ctx, vx, vy, 12, { value: r.volume / 100, state: v.s.volumeDrag ? "active" : "normal", preview: `${r.volume}%`, on: v.on.volume(rect) })
-  }
+  // The reference has no volume control on this row: + / - and the volume toast (DESIGN-ISSUES #24).
+  void cx
 }
 
 export function vizPanel(v: VM, r: Rect, fullscreenHint = false): void {
@@ -445,7 +452,7 @@ export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: b
     separator(v.ctx, r.x, y, w)
     y += 1
   }
-  const rowH = opts.tall ? 3 : 1
+  const rowH = opts.tall ? 2 : 1
   const fit = Math.max(1, Math.floor((r.y + r.h - y) / rowH))
   ls.fit = fit
   ls.cursor = Math.max(0, Math.min(rows.length - 1, ls.cursor))
@@ -484,8 +491,8 @@ export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: b
         agent: tr.by === "agent",
         reason: tr.reason ? localReason(tr.reason) : undefined,
         flash: v.flash(tr.id),
-        thumb: opts.tall && tr.thumb ? v.cover(tr.thumb, 4, 2) : null,
-        sharp: opts.tall && tr.thumb ? v.sharp(tr.thumb, 4, 2) : null,
+        thumb: opts.tall && tr.thumb ? v.cover(tr.thumb, 2, 1) : null,
+        sharp: opts.tall && tr.thumb ? v.sharp(tr.thumb, 2, 1) : null,
         tall: opts.tall,
         glyphs: glyphs(v),
         on: v.on.row(id, i),
@@ -503,8 +510,8 @@ export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: b
         noHeart: true,
         kindIcon: icon(v.ctx, row.kind === "album" ? "album" : row.kind === "playlist" ? "playlists" : "explore"),
         selected: sel,
-        thumb: opts.tall && row.thumb ? v.cover(row.thumb, 4, 2) : null,
-        sharp: opts.tall && row.thumb ? v.sharp(row.thumb, 4, 2) : null,
+        thumb: opts.tall && row.thumb ? v.cover(row.thumb, 2, 1) : null,
+        sharp: opts.tall && row.thumb ? v.sharp(row.thumb, 2, 1) : null,
         tall: opts.tall,
         glyphs: glyphs(v),
         on: v.on.row(id, i),

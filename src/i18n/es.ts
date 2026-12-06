@@ -85,6 +85,7 @@ export const es: Record<StringId, string> = {
   "key.login": "Iniciar sesión",
 
   "status.connected": "YT Music",
+  "status.online": "Conectado",
   "status.kbps": "{n} kbps",
   "status.kbpsLoading": "— kbps",
   "status.hifi": "Hi-Fi · {n} kbps",
