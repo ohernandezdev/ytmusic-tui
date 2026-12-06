@@ -123,7 +123,9 @@ test("A16: playing on Mobile (no visualizer, no waveform) asks no analysis and d
     ytm.state.search.focused = false
     ytm.state.view = "home"
     ytm.state.toast = null
-    await sleep(500)
+    // Steady state: the automix, the cover and the stream info have arrived.
+    await waitFor(() => ytm.state.queue.length > 5, 20_000, "the automix")
+    await sleep(3000)
     app.settle()
     const frames = ytm.frames()
     for (let i = 0; i < 20; i++) {

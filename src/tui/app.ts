@@ -195,12 +195,22 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     if (s.remote.paused && !wasPaused) pausedAt = performance.now()
   }
 
+  /** What a state-changed event can change on screen, besides the position the UI interpolates. */
+  const visible = (r: Remote) => JSON.stringify([r.track?.id, r.paused, r.loading, r.playing, r.liked, r.volume, r.shuffle, r.repeat, r.dj, r.mood, r.tier, r.fault, r.mpv, r.eq, layout === "desktop" || layout === "laptop" ? r.kbps : 0])
+
   function onEvent(event: string, data: any): void {
     switch (event) {
       case "track-changed":
-      case "state-changed":
         setRemote(data as Remote)
         break
+      case "state-changed": {
+        // The daemon's 1 Hz heartbeat: a redraw only when something shown changed or the clock drifted.
+        const before = visible(s.remote)
+        const predicted = position(performance.now())
+        setRemote(data as Remote)
+        if (visible(s.remote) === before && Math.abs(position(performance.now()) - predicted) < 0.5) return
+        break
+      }
       case "queue-changed":
         s.queue = data.tracks as Track[]
         s.remote.index = data.current

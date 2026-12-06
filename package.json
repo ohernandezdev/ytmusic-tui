@@ -49,6 +49,7 @@
     "test": "node --test --test-concurrency=1 --test-force-exit test/*.test.ts",
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "shots": "node scripts/shots.ts docs/screens",
+    "bench": "node scripts/bench.ts",
     "build:native": "scriptc build src/tui-native.ts -o ytm",
     "prepack": "npm run build",
     "audit:public": "node scripts/audit-public.ts"
