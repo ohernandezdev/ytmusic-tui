@@ -132,9 +132,42 @@ Real tests, no mocks, with `node --test` and `tui`'s `createTestApp`, against re
 
 Report: test output, a text dump of the screen for Search, Library and Queue, measured times (first frame, Enter→audio), and anything in this spec that `tui` could not do as written.
 
+## Status (2026-12-06, worker)
+
+Built and pushed to main. `npm test`: 16/16 pass (real YouTube Music, mpv, daemon, MCP; volume 0).
+
+### Evidence results
+
+| # | Result |
+|---|---|
+| 1 | Search → Get Lucky row; results on screen 0.5–0.7 s after Enter |
+| 2 | Enter → mpv time-pos > 1 s (2.6 s to audio, URL still resolving); `▶ Get Lucky…` on the player line |
+| 3 | space → mpv pause true and `❚❚`; again → playing |
+| 4 | n → different video id playing (2.45 s without prefetch) |
+| 5 | `+` from 0 → `5%` on screen and mpv volume 5 |
+| 6 | 60×20 → `Terminal too small` / `need 80×24 · have 60×20` |
+| 7 | Signed in (the owner's account): Library 9 playlists; a playlist shows its tracks |
+| 8 | `ytm doctor` exits 0 |
+| 9 | `tsc --noEmit` clean |
+| 10 | 31 PNGs in `docs/screens/` (xterm.js 6 under chrome-headless-shell, truecolor, half blocks) |
+| 11/13 | 160×48 while playing: 60–62 fps in every mode; view p95 0.09–0.97 ms (fullscreen Plasma worst); UI CPU 1.2–8.4 %, daemon 0.6–0.8 %; FFT 0.07 ms; idle and paused: 0 frames, ≤ 0.05 % CPU; first frame 210 ms (node), 3 ms (native); key → frame written p95 15 ms |
+| 12 | Bars/Scope/Plasma × Album/Synthwave × fullscreen/Now Playing in `docs/screens/vis-*` |
+| 13 | Enter→audio: 257 ms with the URL prefetched, 2.7 s cold; n→audio with the 50 % prefetch: 194 ms |
+| 14 | ≥ 2 beats and non-zero bands in 3 s (5–6 beats, max band 0.83); paused → no frames for 1 s |
+| 15 | play → status playing; agent mood → 12 tracks, current unchanged; rate-limited; user-picked after a manual next (lock clock moved with the test-only `debug.advance`) |
+| 16 | MCP: 8 tools listed; `ytm_now_playing` and `ytm_set_mood` called |
+| 17 | `ytm agent install` from a checkout: skill symlink exists; `claude mcp list` → `ytm ✔ Connected` |
+| 18 | q closes the UI and music keeps playing; Q stops the daemon |
+
+### Known gaps
+
+- Enter→audio cold (row not prefetched yet) is 2.5–3.3 s: yt-dlp's URL resolution alone takes 1.8–3 s. The UI prefetches the first result and the hovered row (150 ms), so Enter after a moment on the row is ~0.25 s.
+- `getHomeFeed` in youtubei.js 18.3.0 throws signed in (`MusicGridCarouselShelfView`): Home is parsed directly and that shelf ("Speed dial") is skipped.
+- yt-dlp needed `secretstorage` (Chrome keyring) and `yt-dlp-ejs` (JS challenges with cookies), installed into its uv env.
+
 ## Next step
 
-Hand to a worker.
+Reskin Home/Search/Library/Queue when the 2000s media-player skin spec lands (layout code is in `src/app.ts` view functions).
 
 ## UI v1 — priority (supersedes "Layout" and "Colors"; album art moves into scope)
 
