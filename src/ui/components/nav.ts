@@ -25,9 +25,6 @@ export function navItem(ctx: Ctx, x: number, y: number, w: number, p: NavProps):
     // FIDELITY-SPEC gap 2 / E2: an accent outline over active-fill.
     box(ctx, { x, y, w, h: 3 }, tk.accent, bg)
     cv.fill(x + 1, y + 1, w - 2, 1, 0x20, tk.accent, tk.activeFill)
-    // The fill reaches the outline: the side edges on the tint (no dark ring inside the box).
-    cv.cell(x, y + 1, cv.ch[(y + 1) * cv.cols + x]!, tk.accent, tk.activeFill)
-    cv.cell(x + w - 1, y + 1, cv.ch[(y + 1) * cv.cols + x + w - 1]!, tk.accent, tk.activeFill)
     glyph(x + 2, y + 1, tk.accent, true, tk.activeFill)
     cv.put(x + 6, y + 1, ellipsize(p.label, w - 8), tk.accent, tk.activeFill, BOLD)
     hit(ctx, { x, y, w, h: 3 }, p.on)

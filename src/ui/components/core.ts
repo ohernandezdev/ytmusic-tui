@@ -41,13 +41,15 @@ export interface Ctx {
   wedges?: boolean
   /** The terminal's font has sextants (default yes); else bars in eighth blocks. */
   sextants?: boolean
+  /** Controls without images: "tall" (one-eighth frame hugging a tinted row) or "chip" (half-block caps). */
+  controls?: "tall" | "chip"
   /**
    * An image drawn in process (kitty/sixel terminals): `key` names its look; `draw` fills RGBA
    * at w×h px (twice the cells' pixels). Cached by key; null where images aren't shown.
    */
   pixImage?: (key: string, cols: number, rows: number, draw: (w: number, h: number) => Uint8Array | null) => Image | null
   /** An icon's coverage mask at w×h px (for in-process buttons); null until it's rasterized. */
-  iconMask?: (name: string, w: number, h: number) => Uint8Array | null
+  iconMask?: (name: string, w: number, h: number, stroke?: number) => Uint8Array | null
 }
 
 
@@ -151,6 +153,7 @@ const ICONS = {
   heartFull: ["\u{F02D1}", "♥"],
   add: ["\u{F0415}", "+"],
   more: ["\u{F01D8}", "⋯"],
+  dots3: ["\u{F01D8}", "⋯"],
   chevronLeft: ["\u{F0141}", "❮"],
   chevronRight: ["\u{F0142}", "❯"],
   play: ["\u{F040A}", "▶"],

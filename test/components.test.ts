@@ -24,7 +24,7 @@ import {
   waveform,
   width,
 } from "../src/ui/components/index.ts"
-import { derive, MIDNIGHT, NEON, type Tokens } from "../src/ui/tokens.ts"
+import { derive, MIDNIGHT, mix, NEON, type Tokens } from "../src/ui/tokens.ts"
 
 setLang("es")
 const tk: Tokens = derive(MIDNIGHT, NEON)
@@ -113,20 +113,21 @@ const CHECKS: Record<string, Check> = {
     color(p.at(3, 0).fg, tk.rule, "rule")
   },
   likeButton: (p, s) => {
-    // Owner rule (ref E7): liked swaps the icon to a filled heart and the outline to accent; the
-    // button is never filled. Here `active` = liked, `normal` = not liked.
-    const outline = { normal: tk.accentDim, hover: tk.accent, active: tk.accent, disabled: tk.disabled }[s]
-    color(p.at(0, 0).fg, outline, "outline")
-    color(p.at(3, 1).bg, { normal: tk.panel, hover: tk.raise, active: tk.panel, disabled: tk.panel }[s], "fill: panel when liked")
-    const heart = p.row(1)
-    assert.ok(heart.includes(s === "active" ? "♥" : "♡"), heart)
-    color(p.at([...heart].findIndex((c) => c === "♥" || c === "♡"), 1).fg, { normal: tk.accent, hover: tk.text, active: tk.accent, disabled: tk.disabled }[s], "heart in accent (text on hover)")
+    // The owner's spec: liked fills the icon, the box is the same as any button.
+    const outline = { normal: tk.control, hover: tk.accent, active: tk.control, disabled: tk.disabled }[s]
+    const heart = [...p.row(1)].findIndex((c) => c === "♥" || c === "♡")
+    assert.ok(heart >= 0, p.row(1))
+    assert.ok(p.row(1).includes(s === "active" ? "♥" : "♡"))
+    color(p.at(heart, 1).fg, s === "disabled" ? tk.disabled : tk.accent, "heart in accent")
+    color(p.at(0, 1).fg, outline, "outline")
   },
-  // The image-sized variants: a hit region and an icon slot of their size (the image itself in a
-  // terminal; the glyph centered in the same cells here).
+  // The image-sized variants (glyph forms here; the image itself in a terminal with images).
   "iconButton.big": (p, s) => {
-    assert.equal(p.at(0, 0).ch, "╭")
-    color(p.at(0, 0).fg, { normal: tk.accentDim, hover: tk.accent, active: tk.accent, disabled: tk.disabled }[s], "outline")
+    // Without images: the tall frame (▕ ▏ sides, ▁ ▔ edges) around a tinted row, 6×3.
+    assert.equal(p.at(0, 1).ch, "▕")
+    assert.equal(p.at(5, 1).ch, "▏")
+    assert.equal(p.at(2, 0).ch, "▁")
+    color(p.at(0, 1).fg, { normal: tk.control, hover: tk.accent, active: tk.accent, disabled: tk.disabled }[s], "outline")
   },
   "primaryButton.big": (p) => {
     assert.equal(p.at(0, 0).ch, "╭")
@@ -140,11 +141,11 @@ const CHECKS: Record<string, Check> = {
     assert.equal(p.row(1), "┃ + ┃")
     assert.equal(p.row(2), "╰━━━╯")
     // FIDELITY-SPEC gap 2: active = an accent outline over active-fill, the icon in accent.
+    // The owner's button spec: a dim control outline on raise; Hover accent on the tint; pressed a step brighter.
     const want = {
-      normal: [tk.accentDim, tk.panel, tk.accent],
-      // Hover distinct from Active (judging #1, E22): neutral raise, the icon in text.
-      hover: [tk.accent, tk.raise, tk.text],
-      active: [tk.accent, tk.activeFill, tk.accent],
+      normal: [tk.control, tk.raise, tk.accent],
+      hover: [tk.accent, tk.activeFill, tk.accent],
+      active: [tk.accent, mix(tk.activeFill, tk.accent, 0.16), tk.accent],
       disabled: [tk.disabled, tk.panel, tk.disabled],
     }[s]
     color(p.at(0, 0).fg, want[0]!, "outline")
@@ -157,7 +158,7 @@ const CHECKS: Record<string, Check> = {
     assert.match(p.row(1), /^┃ ?❚❚ *┃$/)
     // Normal outline is accent (always emphasized).
     color(p.at(0, 0).fg, { normal: tk.accent, hover: tk.accent, active: tk.accent, disabled: tk.disabled }[s], "outline")
-    color(p.at(3, 1).bg, { normal: tk.panel, hover: tk.raise, active: tk.activeFill, disabled: tk.panel }[s], "fill")
+    color(p.at(3, 1).bg, { normal: tk.activeFill, hover: tk.activeFill, active: mix(tk.activeFill, tk.accent, 0.16), disabled: tk.panel }[s], "fill")
   },
   bareIcon: (p, s) => {
     assert.equal(p.at(1, 0).ch, "⏭")
@@ -165,7 +166,7 @@ const CHECKS: Record<string, Check> = {
   },
   toggle: (p, s) => {
     assert.equal(p.at(1, 0).ch, "⇄")
-    color(p.at(1, 0).fg, { normal: tk.accentDim, hover: tk.accent, active: tk.accent, disabled: tk.disabled }[s], "on = accent, off = accent-dim (E11)")
+    color(p.at(1, 0).fg, s === "disabled" ? tk.disabled : tk.accent, "the reference's bright accent, on or off (E11)")
   },
   heart: (p, s) => {
     assert.equal(p.at(0, 0).ch, s === "active" ? "♥" : "♡")
@@ -539,11 +540,11 @@ describe("component details", () => {
     p.ctx.pointer = { x: 2, y: 1 }
     iconButton(p.ctx, 0, 0, { icon: "+", on: () => undefined })
     color(p.at(0, 0).fg, tk.accent, "hover outline")
-    color(p.at(2, 1).bg, tk.raise, "hover fill")
+    color(p.at(2, 1).bg, tk.activeFill, "hover fill")
     const q = probe()
     q.ctx.pointer = { x: 30, y: 9 }
     iconButton(q.ctx, 0, 0, { icon: "+", on: () => undefined })
-    color(q.at(0, 0).fg, tk.accentDim, "normal away from the pointer")
+    color(q.at(0, 0).fg, tk.control, "normal away from the pointer")
   })
   test("every catalog entry has a check", () => {
     assert.deepEqual(

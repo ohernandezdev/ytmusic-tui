@@ -1,5 +1,6 @@
 /** §6.1 icon button, primary button; §6.2 bare icon, toggle, heart; §6.3 text button / pill. */
 import { BOLD, box, type Ctx, ellipsize, hit, hov, type IconName, type OnHit, type State, width } from "./core.ts"
+import { mix } from "../tokens.ts"
 import { pixelIcon } from "./pixel.ts"
 
 export interface ButtonProps {
@@ -16,28 +17,29 @@ export interface ButtonProps {
   toggled?: boolean
 }
 
-/** §6.1 colors: outline, interior fill, icon, icon bold. */
+/**
+ * §6.1 colors (owner's button spec, measured on the reference): Normal a dim control outline over
+ * a barely lifted raise fill with the icon in accent; Hover the outline in accent over the
+ * active-fill tint; Active (pressed) a step brighter; Disabled only when truly unavailable. The
+ * primary keeps an accent outline over the active tint.
+ */
 export function iconButtonStyle(ctx: Ctx, state: State, primary = false): { line: number; fill: number; fg: number; bold: boolean } {
   const tk = ctx.tk
   switch (state) {
     case "normal":
-      return { line: primary ? tk.accent : tk.accentDim, fill: tk.panel, fg: tk.accent, bold: false }
+      return primary ? { line: tk.accent, fill: tk.activeFill, fg: tk.accent, bold: true } : { line: tk.control, fill: tk.raise, fg: tk.accent, bold: false }
     case "hover":
-      // Distinct from Active (accent on the green tint): a neutral raise with the icon in text.
-      return { line: tk.accent, fill: tk.raise, fg: tk.text, bold: true }
-    case "active":
-      // FIDELITY-SPEC gap 2: active = an accent outline over active-fill, the icon in accent.
       return { line: tk.accent, fill: tk.activeFill, fg: tk.accent, bold: true }
+    case "active":
+      return { line: tk.accent, fill: mix(tk.activeFill, tk.accent, 0.16), fg: tk.accent, bold: true }
     case "disabled":
       return { line: tk.disabled, fill: tk.panel, fg: tk.disabled, bold: false }
   }
 }
 
-/** A toggled-on button keeps the panel fill: only its outline (accent) and icon say it is on. */
-function styleOf(ctx: Ctx, state: State, primary: boolean, toggled?: boolean): ReturnType<typeof iconButtonStyle> {
-  const s = iconButtonStyle(ctx, state, primary)
-  if (toggled && state === "normal") return { ...s, line: ctx.tk.accent, fg: ctx.tk.accent }
-  return s
+/** A toggled-on button (liked) looks like any other: only its icon fills (the caller picks it). */
+function styleOf(ctx: Ctx, state: State, primary: boolean, _toggled?: boolean): ReturnType<typeof iconButtonStyle> {
+  return iconButtonStyle(ctx, state, primary)
 }
 
 function boxed(ctx: Ctx, x: number, y: number, w: number, p: ButtonProps, primary: boolean): void {
@@ -51,52 +53,79 @@ function boxed(ctx: Ctx, x: number, y: number, w: number, p: ButtonProps, primar
   hit(ctx, { x, y, w, h: 3 }, state === "disabled" ? undefined : p.on)
 }
 
-/** A rounded w×h frame (§6.1 states) with a pixel icon in its middle. */
+/** The cells an icon button takes: 6×2 as an image (about 1.5:1 in pixels), 7×3 as glyphs. */
+export function iconButtonSize(ctx: Ctx): [number, number] {
+  return ctx.pixImage && ctx.iconMask ? [6, 2] : ctx.controls === "chip" ? [6, 1] : [6, 3]
+}
+
+/** Bold, full-ink glyphs for the controls where there are no images. */
+const BUTTON_GLYPHS: Partial<Record<string, string>> = { heart: "♡", heartFull: "♥", add: "＋", more: "•••", dots3: "•••", pause: "▐▐", play: "▶" }
+
+/** A w×h button (§6.1 states) with an icon centered in it: one image, or the glyph forms. */
 function boxedPixel(ctx: Ctx, x: number, y: number, w: number, h: number, p: ButtonProps & { blank?: boolean }, primary: boolean): void {
   const state = hov(ctx, { x, y, w, h }, p.state)
   const s = styleOf(ctx, state, primary, p.toggled)
   const bg = p.bg ?? ctx.tk.panel
   if (ctx.pixImage && ctx.iconMask && p.big && ctx.cv.inClip({ x, y, w, h })) {
-    // E7 / E11 where images show: the whole button as one image: a continuous rounded outline,
-    // the fill reaching it, the icon optically centered at about half the height.
-    const big = p.big
-    // Null while the icon's mask renders (the cells below meanwhile; the image once it's ready).
-    const image = ctx.pixImage(`button|${big}|${w}x${h}|${s.line},${s.fill},${s.fg},${bg}|${p.blank ? 1 : 0}`, w, h, (pw, ph) => {
-      const isz = Math.round(ph * (primary ? 0.42 : 0.5))
-      const mask = p.blank ? null : ctx.iconMask!(big, isz, isz)
+    // The owner's spec where images show: radius 20 % of the height, a 2 px outline, the fill up
+    // to it, the icon in a box 40 % of the width by 50 % of the height drawn with a 2 px stroke.
+    const big = p.big === "more" ? "dots3" : p.big
+    const image = ctx.pixImage(`button2|${big}|${w}x${h}|${s.line},${s.fill},${s.fg},${bg}|${p.blank ? 1 : 0}`, w, h, (pw, ph) => {
+      const isz = Math.round(Math.min(pw * 0.4, ph * (primary ? 0.42 : 0.5)))
+      // A 2-screen-px stroke: the image is at twice the screen's pixels, the icon spans 90 % of isz.
+      const stroke = Math.round(((4 * 24) / (isz * 0.9)) * 100) / 100
+      const mask = p.blank ? null : ctx.iconMask!(big, isz, isz, stroke)
       if (!p.blank && !mask) return null
       return buttonPixels(pw, ph, { line: s.line, fill: s.fill, fg: s.fg, outer: bg, mask, iconSize: isz })
     })
     if (image) {
       ctx.cv.fill(x, y, w, h, 0x20, s.fg, bg)
       ctx.cv.images.push({ x, y, w, h, image })
-      ctx.cv.iconSlots.push({ x: x + 1, y: y + 1, w: w - 2, h: h - 2 })
+      ctx.cv.iconSlots.push({ x: x + 1, y, w: w - 2, h })
       hit(ctx, { x, y, w, h }, state === "disabled" ? undefined : p.on)
       return
     }
   }
+  const glyph = (p.big && BUTTON_GLYPHS[p.big]) || p.icon
+  if (!primary && ctx.controls === "chip") {
+    // Chip: the fill between half-block caps, the glyph centered (Textual / lipgloss style).
+    const cy = y + Math.floor(h / 2)
+    ctx.cv.put(x, cy, "▐", s.fill, bg)
+    ctx.cv.fill(x + 1, cy, w - 2, 1, 0x20, s.fg, s.fill)
+    ctx.cv.put(x + w - 1, cy, "▌", s.fill, bg)
+    if (!p.blank) ctx.cv.put(x + 1 + Math.floor((w - 2 - width(glyph)) / 2), cy, glyph, s.fg, s.fill, BOLD)
+    hit(ctx, { x, y, w, h }, state === "disabled" ? undefined : p.on)
+    return
+  }
+  if (!primary) {
+    // Tall: one-eighth lines hugging a tinted middle row (▁ above, ▔ below, ▕ ▏ at the sides).
+    const my = y + Math.floor(h / 2)
+    ctx.cv.fill(x, y, w, h, 0x20, s.fg, bg)
+    for (let i = x + 1; i < x + w - 1; i++) {
+      ctx.cv.cell(i, my - 1, 0x2581, s.line, bg)
+      ctx.cv.cell(i, my + 1, 0x2594, s.line, bg)
+    }
+    ctx.cv.cell(x, my, 0x2595, s.line, bg)
+    ctx.cv.fill(x + 1, my, w - 2, 1, 0x20, s.fg, s.fill)
+    ctx.cv.cell(x + w - 1, my, 0x258f, s.line, bg)
+    if (!p.blank) ctx.cv.put(x + 1 + Math.floor((w - 2 - width(glyph)) / 2), my, glyph, s.fg, s.fill, BOLD)
+    hit(ctx, { x, y, w, h }, state === "disabled" ? undefined : p.on)
+    return
+  }
+  // Glyph frames draw their line mid-cell: the fill stays inside the outline's cells (a fill
+  // under the edge cells would show outside the line as "ears").
   box(ctx, { x, y, w, h }, s.line, bg)
   ctx.cv.fill(x + 1, y + 1, w - 2, h - 2, 0x20, s.fg, s.fill)
-  // The outline's straight edges on the fill: no dark ring between the outline and the fill.
-  for (let i = x + 1; i < x + w - 1; i++) {
-    ctx.cv.cell(i, y, ctx.cv.ch[y * ctx.cv.cols + i]!, s.line, s.fill)
-    ctx.cv.cell(i, y + h - 1, ctx.cv.ch[(y + h - 1) * ctx.cv.cols + i]!, s.line, s.fill)
-  }
-  for (let j = y + 1; j < y + h - 1; j++) {
-    ctx.cv.cell(x, j, ctx.cv.ch[j * ctx.cv.cols + x]!, s.line, s.fill)
-    ctx.cv.cell(x + w - 1, j, ctx.cv.ch[j * ctx.cv.cols + x + w - 1]!, s.line, s.fill)
-  }
-  // E11: the primary's icon about half its inner area (4×2 in 10×5), clear padding around it.
-  const size = primary ? "lg" : "sm"
-  const [iw, ih] = size === "lg" ? [4, 2] : [2, 1]
-  if (!p.blank) pixelIcon(ctx, x + Math.floor((w - iw) / 2), y + Math.floor((h - ih) / 2), { name: p.big!, size, fg: s.fg, bg: s.fill })
+  if (!p.blank) pixelIcon(ctx, x + Math.floor((w - 4) / 2), y + Math.floor((h - 2) / 2), { name: p.big!, size: "lg", fg: s.fg, bg: s.fill })
   hit(ctx, { x, y, w, h }, state === "disabled" ? undefined : p.on)
 }
 
-/** §6.1: 5×3, `╭───╮ │ ▶ │ ╰───╯`; with `big`, 8×4 around a 4×2 icon (§17 at the ref's size). */
+/** §6.1 icon button: with `big`, the spec'd button (6×2 image or 7×3 glyph forms); else 5×3 glyph box. */
 export function iconButton(ctx: Ctx, x: number, y: number, p: ButtonProps): void {
-  if (p.big) boxedPixel(ctx, x, y, 7, 3, p, false)
-  else boxed(ctx, x, y, 5, p, false)
+  if (p.big) {
+    const [w, h] = iconButtonSize(ctx)
+    boxedPixel(ctx, x, y, w, h, p, false)
+  } else boxed(ctx, x, y, 5, p, false)
 }
 
 export interface PrimaryProps extends ButtonProps {
@@ -149,7 +178,8 @@ export function bareIcon(ctx: Ctx, x: number, y: number, p: BareProps): number {
 export function toggleIcon(ctx: Ctx, x: number, y: number, p: BareProps): number {
   const tk = ctx.tk
   const state = hov(ctx, p.big ? { x, y, w: 4, h: 2 } : { x, y, w: width(p.icon) + 2, h: 1 }, p.state)
-  const fg = state === "disabled" ? tk.disabled : state === "normal" ? tk.accentDim : tk.accent
+  // The reference's bright accent either way; "on" adds a dot under it (the transport draws it).
+  const fg = state === "disabled" ? tk.disabled : tk.accent
   if (p.big) return barePixel(ctx, x, y, p, state, fg)
   const bg = p.bg ?? tk.panel
   const w = width(p.icon)
@@ -223,8 +253,8 @@ export function pill(ctx: Ctx, x: number, y: number, p: PillProps): number {
 export const pillWidth = (label: string, icon?: string) => width(label) + 4 + (icon ? width(icon) + 1 : 0)
 
 /**
- * An icon button's pixels: a rounded rectangle (radius a quarter of the height) with a continuous
- * outline about 2 px wide, the fill up to it, and the icon mask centered in `fg`. Anti-aliased.
+ * An icon button's pixels: a rounded rectangle (radius 20 % of the height) with a continuous
+ * 2 px outline, the fill up to it, and the icon mask centered in `fg`. Anti-aliased.
  */
 export function buttonPixels(w: number, h: number, o: { line: number; fill: number; fg: number; outer: number; mask: Uint8Array | null; iconSize: number }): Uint8Array {
   const out = new Uint8Array(w * h * 4)
@@ -233,8 +263,9 @@ export function buttonPixels(w: number, h: number, o: { line: number; fill: numb
   const F = rgb(o.fill)
   const G = rgb(o.fg)
   const O = rgb(o.outer)
-  const r = Math.min(w, h) * 0.26
-  const lw = Math.max(3, Math.round(h * 0.035))
+  // The spec: radius 20 % of the height; a 2-screen-px outline (the image is at 2× the pixels).
+  const r = h * 0.2
+  const lw = 4
   const ix = Math.round((w - o.iconSize) / 2)
   const iy = Math.round((h - o.iconSize) / 2)
   const mix = (a: number[], b: number[], t: number) => [a[0]! + (b[0]! - a[0]!) * t, a[1]! + (b[1]! - a[1]!) * t, a[2]! + (b[2]! - a[2]!) * t]

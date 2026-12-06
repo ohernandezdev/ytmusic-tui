@@ -23,7 +23,7 @@ function cacheDir(): string {
 const hex = (c: number) => `#${(c & 0xffffff).toString(16).padStart(6, "0")}`
 
 /** The SVG for an icon in a w×h px canvas: the 24-unit icon scaled to 90 % of the short side, centered. */
-export function iconSvg(name: string, w: number, h: number, color: number, bg: number): string | null {
+export function iconSvg(name: string, w: number, h: number, color: number, bg: number, stroke = 1.75): string | null {
   const inner = LUCIDE[name]
   if (!inner) return null
   const side = Math.min(w, h) * 0.9
@@ -33,7 +33,7 @@ export function iconSvg(name: string, w: number, h: number, color: number, bg: n
   const c = hex(color)
   // Stroke 1.75 of 24: about a text stem at the sizes ytm draws.
   // Opaque on the cell's background: terminals show their default background through transparency.
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="${hex(bg)}"/><g transform="translate(${ox.toFixed(2)},${oy.toFixed(2)}) scale(${scale.toFixed(4)})" fill="${FILLED.has(name) ? c : "none"}" stroke="${c}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${inner}</g></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="${hex(bg)}"/><g transform="translate(${ox.toFixed(2)},${oy.toFixed(2)}) scale(${scale.toFixed(4)})" fill="${FILLED.has(name) ? c : "none"}" stroke="${c}" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round">${inner}</g></svg>`
 }
 
 export class IconImages {
@@ -59,16 +59,19 @@ export class IconImages {
   /** Coverage masks (0–255) by icon and pixel size: rasterized once, tinted for any color. */
   private masks = new Map<string, Uint8Array>()
 
-  /** An icon's coverage mask at w×h px (square icons centered); null until rasterized. */
-  mask(name: string, w: number, h: number): Uint8Array | null {
-    const mk = `${name}|${w}x${h}`
+  /**
+   * An icon's coverage mask at w×h px (square icons centered), its stroke `stroke` units of 24
+   * (the buttons ask for 2 screen px); null until rasterized.
+   */
+  mask(name: string, w: number, h: number, stroke = 1.75): Uint8Array | null {
+    const mk = `${name}|${w}x${h}|${stroke}`
     const found = this.masks.get(mk)
     if (found) return found
     if (!this.ffmpeg || !LUCIDE[name] || this.pending.has(mk) || this.failed.has(mk)) return null
     this.pending.add(mk)
     this.queue.push(async () => {
       try {
-        const rgba = await this.render(name, w, h, 0xffffff, 0x000000)
+        const rgba = await this.render(name, w, h, 0xffffff, 0x000000, stroke)
         const m = new Uint8Array(w * h)
         for (let i = 0; i < m.length; i++) m[i] = rgba[i * 4]!
         this.masks.set(mk, m)
@@ -133,8 +136,8 @@ export class IconImages {
     }
   }
 
-  private async render(name: string, w: number, h: number, color: number, bg: number): Promise<Uint8Array> {
-    const svg = iconSvg(name, w, h, color, bg)!
+  private async render(name: string, w: number, h: number, color: number, bg: number, stroke = 1.75): Promise<Uint8Array> {
+    const svg = iconSvg(name, w, h, color, bg, stroke)!
     const dir = cacheDir()
     const id = createHash("sha1").update(svg).digest("hex")
     const file = join(dir, `${id}.rgba`)

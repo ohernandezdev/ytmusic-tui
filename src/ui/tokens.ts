@@ -24,6 +24,8 @@ export interface Tokens {
   activeFill: number
   /** The progress bar's unplayed track: a dim blue-grey (≈ #1F2736). */
   progressTrack: number
+  /** Controls' outlines (the reference's buttons, ≈ #2F6B47 on Neon): a dim, desaturated green. */
+  control: number
 }
 
 export type TokenName = keyof Tokens
@@ -218,6 +220,7 @@ export function derive(bg: number, accent: number, options: DeriveOptions = {}):
     frame: desaturate(mix(bg, accent, 0.32), 0.45),
     activeFill: mix(bg, accent, 0.18),
     progressTrack: mix(bg, 0x46597a, 0.45),
+    control: desaturate(mix(mix(accent, bg, 0.45), bg, 0.22), 0.35),
   }
   return tokens
 }
@@ -380,7 +383,7 @@ const DISTINCT: [TokenName, TokenName][] = [
   ["bg", "progressTrack"],
   ["accent", "progressTrack"],
 ]
-const ORDER: TokenName[] = ["bg", "panel", "raise", "accent", "onAccent", "text", "text2", "text3", "accentDim", "frame", "activeFill", "rule", "progressTrack", "disabled", "warn", "error"]
+const ORDER: TokenName[] = ["bg", "panel", "raise", "accent", "onAccent", "text", "text2", "text3", "accentDim", "frame", "activeFill", "rule", "progressTrack", "control", "disabled", "warn", "error"]
 
 const labDistance = (a: [number, number, number], b: [number, number, number]) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2
 
@@ -445,5 +448,6 @@ function quantize16(tk: Tokens): Tokens {
     frame: C(8),
     activeFill: C(0),
     progressTrack: C(8),
+    control: dimOk ? C(normal) : C(8),
   }
 }

@@ -24,6 +24,7 @@ import {
   hintPanel,
   icon,
   iconButton,
+  iconButtonSize,
   label,
   listHeader,
   listItem,
@@ -311,8 +312,11 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
   if (showTrack) {
     const boxed = size.buttons === "boxed"
     // §17: 7×4 action buttons with 3×2 pixel icons when the cover is tall enough for them.
-    const bigButtons = boxed && !!size.big && ch >= 6 && tw >= 23
-    const bh = 3
+    // The spec'd buttons (6×2 images or 7×3 glyph forms), gaps of about 27 % of their width.
+    const [bw0, bh0] = iconButtonSize(v.ctx)
+    const step = bw0 + Math.max(1, Math.round(bw0 * 0.27))
+    const bigButtons = boxed && !!size.big && ch >= 6 && tw >= step * 2 + bw0
+    const bh = bigButtons ? bh0 : 3
     // E6 / E7: the text top-aligned with the cover, the buttons bottom-aligned with it.
     const spaced = ch - (boxed ? bh : 1) >= 6
     const rows = titleBlock(v, tx, y, tw, { album: size.album, room: ch - (boxed ? bh + 1 : 2), spaced })
@@ -322,8 +326,8 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
     if (bigButtons) {
       iconButton(v.ctx, tx, by, { icon: "", big: r.liked ? "heartFull" : "heart", toggled: r.liked, on: v.on.act("like", tr ? { videoId: tr.id, track: tr } : {}) })
       // + opens the song's menu (queue it, play next, radio…); adding to a playlist joins it there.
-      iconButton(v.ctx, tx + 8, by, { icon: "", big: "add", on: v.on.rowMenu("player", 0) })
-      iconButton(v.ctx, tx + 16, by, { icon: "", big: "more", on: v.on.rowMenu("player", 0) })
+      iconButton(v.ctx, tx + step, by, { icon: "", big: "add", on: v.on.rowMenu("player", 0) })
+      iconButton(v.ctx, tx + step * 2, by, { icon: "", big: "more", on: v.on.rowMenu("player", 0) })
     } else if (boxed) {
       iconButton(v.ctx, tx, by, { icon: r.liked ? icon(v.ctx, "heartFull") : icon(v.ctx, "heart"), toggled: r.liked, on: v.on.act("like", tr ? { videoId: tr.id, track: tr } : {}) })
       iconButton(v.ctx, tx + 6, by, { icon: icon(v.ctx, "add"), on: v.on.rowMenu("player", 0) })
@@ -381,6 +385,9 @@ export function transport(v: VM, x: number, y: number, w: number, mode: "lg" | "
     const at = (i: number, cw: number) => Math.round(x0 + slot * (i + 0.5) - cw / 2)
     const iy = y + 1
     toggleIcon(v.ctx, at(0, 4), iy, { icon: "", big: "shuffle", state: r.shuffle ? "active" : "normal", on: v.on.act("shuffle") })
+    // On: a dot under the toggle (the icon itself never fills).
+    if (r.shuffle) label(v.ctx, at(0, 4) + 1, iy + 2, { level: "caption", state: "active", text: "•", w: 2, align: "center" })
+    if (r.repeat) label(v.ctx, at(4, 4) + 1, iy + 2, { level: "caption", state: "active", text: "•", w: 2, align: "center" })
     bareIcon(v.ctx, at(1, 4), iy, { icon: "", big: "prev", state: r.track ? "normal" : "disabled", on: v.on.act("prev") })
     primaryButton(v.ctx, at(2, 10), y, { ...primary, big: playing ? "pause" : "play" })
     bareIcon(v.ctx, at(3, 4), iy, { icon: "", big: "next", state: r.track ? "normal" : "disabled", on: v.on.act("next") })
@@ -761,10 +768,12 @@ export function tabletCard(v: VM, r: Rect): void {
   const ww = r.x + r.w - 1 - wx
   if (showTrack) {
     titleBlock(v, tx, y, textW, { album: true, room: ch - 4, spaced: ch >= 11 })
-    const by = y + ch - 3
+    const [bw0, bh0] = iconButtonSize(v.ctx)
+    const step = bw0 + Math.max(1, Math.round(bw0 * 0.27))
+    const by = y + ch - bh0
     iconButton(v.ctx, tx, by, { icon: "", big: rem.liked ? "heartFull" : "heart", toggled: rem.liked, on: v.on.act("like", { videoId: tr!.id, track: tr }) })
-    iconButton(v.ctx, tx + 8, by, { icon: "", big: "add", on: v.on.rowMenu("player", 0) })
-    iconButton(v.ctx, tx + 16, by, { icon: "", big: "more", on: v.on.rowMenu("player", 0) })
+    iconButton(v.ctx, tx + step, by, { icon: "", big: "add", on: v.on.rowMenu("player", 0) })
+    iconButton(v.ctx, tx + step * 2, by, { icon: "", big: "more", on: v.on.rowMenu("player", 0) })
   } else emptyBlock(v, tx, y, textW)
   if (ww >= 12) {
     const wr = ch >= 10 ? 4 : 2

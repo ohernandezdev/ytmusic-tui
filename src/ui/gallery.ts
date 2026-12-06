@@ -3,6 +3,7 @@
  * the current theme and language. ↑ ↓ PgUp PgDn scroll, t next theme, l language, i icons, q quits.
  * `--print` writes one frame as ANSI to stdout and exits (for screenshots and tests).
  */
+import { writeFileSync } from "node:fs"
 import { type Frame, runApp } from "tui"
 import { getLang, setLang, t } from "../i18n/index.ts"
 import { Canvas } from "./canvas.ts"
@@ -34,6 +35,8 @@ export function drawGallery(cv: Canvas, tk: Tokens, icons: IconSet, cols: number
     y += 1
     const colW = Math.max(e.w, 14) + 2
     const across = colW * 4 <= inner.w
+    // The entry's four states, named for the screenshot sheets (YTM_MARKS).
+    if (across) STATES.forEach((s, i) => cv.marks.set(`${e.id}:${s}`, { x: inner.x + i * colW, y: y + 1, w: e.w, h: e.h }))
     STATES.forEach((s, i) => {
       const x = across ? inner.x + i * colW : inner.x
       const sy = across ? y : y + i * (e.h + 1)
@@ -132,7 +135,7 @@ export async function runGallery(args: string[], theme: { bg: number; accent: nu
     ? {
         octants: true,
         wedges: true,
-        iconMask: (name, w, h) => images.mask(name, w, h),
+        iconMask: (name, w, h, stroke) => images.mask(name, w, h, stroke),
         pixImage: (key, c, r, draw) => {
           const w = c * 20
           const h = r * 40
@@ -155,6 +158,7 @@ export async function runGallery(args: string[], theme: { bg: number; accent: nu
       const rows = f.cells.rows
       redraw = () => f.redraw()
       height = drawGallery(cv, tk, icons, cols, rows, top, Date.now(), iconImage, extra)
+      if (process.env.YTM_MARKS) writeFileSync(process.env.YTM_MARKS, JSON.stringify({ cols, rows, marks: Object.fromEntries(cv.marks) }))
       cv.flush(f)
     },
     keys(key) {
