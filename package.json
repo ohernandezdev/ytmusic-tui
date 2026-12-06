@@ -51,7 +51,8 @@
     "screens": "YTM_DEMO=1 node scripts/screens.ts docs/screens",
     "measure": "node scripts/measure.ts",
     "build:native": "scriptc build src/tui-native.ts -o ytm",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "audit:public": "node scripts/audit-public.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

@@ -207,7 +207,10 @@ $ npm install
 $ ./bin/ytm doctor          # runs src/*.ts directly with Node 24+
 $ npm run build             # dist/, what the npm package ships (Node won't strip types under node_modules)
 $ YTM_DEMO=1 npm run screens   # regenerates docs/screens/ from the demo library
+$ YTM_AUDIT_PATTERNS=~/private/patterns.txt npm run audit:public   # fails if a tracked file has a private string
 ```
+
+Screenshots and examples use the demo library or well-known public songs, never a real account.
 
 Real end-to-end tests against YouTube Music, mpv and the daemon (no mocks), at volume 0:
 
