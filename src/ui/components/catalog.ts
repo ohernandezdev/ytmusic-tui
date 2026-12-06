@@ -1,0 +1,188 @@
+/**
+ * Every §6 component with sample props, drawable in any state: the `ytm dev components` gallery
+ * and test/components.test.ts both read this list. Strings come from t(); colors from tokens.
+ */
+import { clock, t } from "../../i18n/index.ts"
+import { renderCells, type RGBA } from "../image.ts"
+import { agentTag, badge, connectionDot, djRow } from "./badge.ts"
+import { bareIcon, heart, iconButton, pill, primaryButton, toggleIcon } from "./buttons.ts"
+import { type Ctx, icon, type State } from "./core.ts"
+import { cover } from "./cover.ts"
+import { frame, separator } from "./frame.ts"
+import { hintBar, keycap, keycapTall } from "./keycap.ts"
+import { listHeader, listItem, scrollbar, trackRow } from "./list.ts"
+import { bottomNav, navItem, railItem } from "./nav.ts"
+import { emptyState, faultBlock, menu, menuSize, toast } from "./overlay.ts"
+import { searchInput } from "./search.ts"
+import { slider, vslider, waveform } from "./slider.ts"
+import { statusBar } from "./status.ts"
+import { compactTabs, tallTabs, underlineTabs } from "./tabs.ts"
+import { label } from "./text.ts"
+
+export interface Entry {
+  /** Stable id (tests, gallery). */
+  id: string
+  /** The DESIGN.md section. */
+  section: string
+  w: number
+  h: number
+  /** Draws it with its top-left at (x, y) in `state`. */
+  draw: (ctx: Ctx, x: number, y: number, state: State) => void
+}
+
+/** A 32×32 sample cover: a diagonal gradient with a disc, so engines show real detail. */
+export function sampleArt(): RGBA {
+  const n = 32
+  const data = new Uint8Array(n * n * 4)
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const i = (y * n + x) * 4
+      const d = Math.hypot(x - 16, y - 16)
+      const disc = d < 9
+      data[i] = disc ? 240 : 30 + x * 5
+      data[i + 1] = disc ? 80 : 20 + y * 3
+      data[i + 2] = disc ? 160 : 120 - x * 2
+      data[i + 3] = 255
+    }
+  }
+  return { width: n, height: n, data }
+}
+
+const sample = sampleArt()
+const thumb = renderCells(sample, 4, 2, "half")
+const coverCells = renderCells(sample, 10, 5, "half")
+const levels = Array.from({ length: 40 }, (_, i) => Math.abs(Math.sin(i * 0.45)) * (0.3 + (i % 7) / 10))
+
+const glyphs = (ctx: Ctx) => ({ play: icon(ctx, "play"), heart: [icon(ctx, "heart"), icon(ctx, "heartFull")] as [string, string], agent: icon(ctx, "agent") })
+
+export const CATALOG: Entry[] = [
+  { id: "label.h1", section: "§4", w: 24, h: 1, draw: (ctx, x, y, s) => void label(ctx, x, y, { level: "h1", text: "Midnight Drive", w: 24, state: s }) },
+  { id: "label.meta", section: "§4", w: 24, h: 1, draw: (ctx, x, y, s) => void label(ctx, x, y, { level: "meta", text: "The Midnight", w: 24, state: s }) },
+  { id: "frame", section: "§5", w: 30, h: 4, draw: (ctx, x, y, s) => void frame(ctx, { x, y, w: 30, h: 4 }, { title: t("np.title"), icon: icon(ctx, "nowPlaying"), state: s }) },
+  { id: "separator", section: "§5", w: 20, h: 1, draw: (ctx, x, y) => separator(ctx, x, y, 20) },
+  { id: "iconButton", section: "§6.1", w: 5, h: 3, draw: (ctx, x, y, s) => iconButton(ctx, x, y, { icon: icon(ctx, "add"), state: s }) },
+  { id: "primaryButton", section: "§6.1", w: 7, h: 3, draw: (ctx, x, y, s) => primaryButton(ctx, x, y, { icon: icon(ctx, "pause"), state: s }) },
+  { id: "bareIcon", section: "§6.2", w: 3, h: 1, draw: (ctx, x, y, s) => void bareIcon(ctx, x, y, { icon: icon(ctx, "next"), state: s }) },
+  { id: "toggle", section: "§6.2", w: 3, h: 1, draw: (ctx, x, y, s) => void toggleIcon(ctx, x, y, { icon: icon(ctx, "shuffle"), state: s }) },
+  { id: "heart", section: "§6.2", w: 1, h: 1, draw: (ctx, x, y, s) => void heart(ctx, x, y, { liked: false, state: s, glyphs: glyphs(ctx).heart }) },
+  { id: "pill", section: "§6.3", w: 18, h: 1, draw: (ctx, x, y, s) => void pill(ctx, x, y, { label: t("nav.newPlaylist"), icon: icon(ctx, "add"), state: s }) },
+  {
+    id: "tabs.tall",
+    section: "§6.4",
+    w: 44,
+    h: 3,
+    draw: (ctx, x, y, s) =>
+      void tallTabs(ctx, x, y, 44, [
+        { label: t("tab.queue", { n: 12 }), icon: icon(ctx, "queue"), state: s },
+        { label: t("tab.explore"), icon: icon(ctx, "explore") },
+      ]),
+  },
+  { id: "tabs.compact", section: "§6.4", w: 34, h: 1, draw: (ctx, x, y, s) => void compactTabs(ctx, x, y, 34, [{ label: t("tab.now"), icon: icon(ctx, "play"), state: s }, { label: t("tab.explore") }]) },
+  { id: "tabs.underline", section: "§6.4", w: 30, h: 2, draw: (ctx, x, y, s) => void underlineTabs(ctx, x, y, 30, [{ label: t("viz.spectrum"), state: s }, { label: t("viz.waves") }]) },
+  { id: "navItem", section: "§6.5", w: 22, h: 3, draw: (ctx, x, y, s) => void navItem(ctx, x, y, 22, { icon: icon(ctx, "home"), label: t("nav.home"), state: s }) },
+  { id: "railItem", section: "§6.5", w: 5, h: 3, draw: (ctx, x, y, s) => railItem(ctx, x, y, { icon: icon(ctx, "search"), state: s }) },
+  {
+    id: "bottomNav",
+    section: "§8.3",
+    w: 40,
+    h: 3,
+    draw: (ctx, x, y, s) =>
+      bottomNav(ctx, x, y, 40, [
+        { icon: icon(ctx, "home"), label: t("nav.home"), state: s },
+        { icon: icon(ctx, "search"), label: t("nav.search") },
+        { icon: icon(ctx, "library"), label: t("nav.library") },
+      ], false),
+  },
+  {
+    id: "trackRow",
+    section: "§6.6",
+    w: 64,
+    h: 4,
+    draw: (ctx, x, y, s) =>
+      trackRow(ctx, x, y + 1, 64, {
+        index: 3,
+        title: "Midnight Drive",
+        artist: "The Midnight",
+        album: "Endless Summer",
+        duration: clock(307),
+        state: s === "active" ? "normal" : s,
+        playing: s === "active",
+        tall: true,
+        thumb,
+        glyphs: glyphs(ctx),
+      }),
+  },
+  { id: "trackRow.compact", section: "§6.6", w: 64, h: 1, draw: (ctx, x, y, s) => trackRow(ctx, x, y, 64, { index: 4, title: "Sunset", artist: "FM-84", duration: clock(244), state: s, tall: false, liked: true, glyphs: glyphs(ctx) }) },
+  { id: "listHeader", section: "§6.6", w: 64, h: 1, draw: (ctx, x, y) => listHeader(ctx, x, y, 64, true, { num: t("col.number"), title: t("col.title"), artist: t("col.artist"), duration: t("col.duration") }) },
+  { id: "listItem", section: "§6.6", w: 30, h: 1, draw: (ctx, x, y, s) => listItem(ctx, x, y, 30, { text: t("nav.liked"), meta: "124", icon: icon(ctx, "liked"), state: s }) },
+  { id: "progress", section: "§6.7", w: 30, h: 2, draw: (ctx, x, y, s) => slider(ctx, x, y + 1, 30, { value: 0.68, state: s, preview: clock(208) }) },
+  { id: "volume", section: "§6.7", w: 12, h: 2, draw: (ctx, x, y, s) => slider(ctx, x, y + 1, 12, { value: 0.4, state: s, preview: "40%" }) },
+  { id: "vslider", section: "§8.9", w: 3, h: 6, draw: (ctx, x, y, s) => vslider(ctx, x + 1, y + 1, 5, { value: 0.6, state: s, preview: "+3" }) },
+  { id: "waveform", section: "§6.8", w: 30, h: 2, draw: (ctx, x, y, s) => waveform(ctx, x, y, 30, 2, { levels, state: s }) },
+  { id: "keycap", section: "§6.9", w: 10, h: 1, draw: (ctx, x, y, s) => void keycap(ctx, x, y, { key: t("key.space"), state: s }) },
+  { id: "keycap.tall", section: "§6.9", w: 10, h: 3, draw: (ctx, x, y, s) => void keycapTall(ctx, x, y, { key: t("key.space"), state: s }) },
+  {
+    id: "hintBar",
+    section: "§6.9",
+    w: 60,
+    h: 1,
+    draw: (ctx, x, y) =>
+      hintBar(ctx, x, y, 60, [
+        { key: t("key.space"), desc: t("key.pause") },
+        { key: "← →", desc: t("key.prevNext") },
+        { key: "/", desc: t("key.search") },
+        { key: "?", desc: t("key.help") },
+      ]),
+  },
+  { id: "badge", section: "§6.10", w: 22, h: 1, draw: (ctx, x, y, s) => void badge(ctx, x, y, { tier: "premium", label: t("tier.premium"), state: s }) },
+  { id: "badge.none", section: "§6.10", w: 26, h: 1, draw: (ctx, x, y, s) => void badge(ctx, x, y, { tier: "none", label: t("tier.none"), hint: t("tier.loginHint"), state: s }) },
+  { id: "connection", section: "§6.10", w: 12, h: 1, draw: (ctx, x, y, s) => void connectionDot(ctx, x, y, { status: "connected", label: t("status.connected"), state: s }) },
+  { id: "toast", section: "§6.11", w: 44, h: 1, draw: (ctx, x, y, s) => void toast(ctx, x + 43, y, 44, { text: `${icon(ctx, "check")} ${t("toast.queued", { n: 3, title: "Sunset", artist: "FM-84" })}`, age: 1000, ttl: 2500, state: s }) },
+  {
+    id: "menu",
+    section: "§6.12",
+    w: 34,
+    h: 6,
+    draw: (ctx, x, y, s) => {
+      const items = [
+        { label: t("menu.play"), key: "Enter" },
+        { label: t("menu.playNext"), key: "N", disabled: s === "disabled" },
+        { separator: true, label: "" },
+        { label: t("menu.radio"), key: "o" },
+      ]
+      const size = menuSize(items)
+      menu(ctx, { x, y, w: Math.min(34, size.w), h: size.h }, items, { selected: s === "hover" || s === "active" ? 0 : -1, state: s })
+    },
+  },
+  { id: "agentTag", section: "§6.13", w: 34, h: 1, draw: (ctx, x, y, s) => void agentTag(ctx, x, y, 34, { text: t("dj.pickTag"), reason: "taste: Bonobo", state: s }) },
+  { id: "djRow", section: "§6.13", w: 22, h: 1, draw: (ctx, x, y, s) => djRow(ctx, x, y, 22, { mode: "queued", text: t("dj.queued", { mood: t("mood.coding") }), state: s }) },
+  { id: "scrollbar", section: "§6.14", w: 1, h: 6, draw: (ctx, x, y, s) => void scrollbar(ctx, x, y, 6, { top: 4, visible: 6, total: 20, state: s }) },
+  { id: "search", section: "§6.15", w: 40, h: 3, draw: (ctx, x, y, s) => searchInput(ctx, x, y, 40, { value: s === "active" ? "bonobo" : "", placeholder: t("search.placeholder"), icon: icon(ctx, "search"), state: s, lastKey: ctx.now }) },
+  { id: "cover", section: "§9", w: 12, h: 6, draw: (ctx, x, y, s) => cover(ctx, { x, y, w: 12, h: 7 }, { image: renderCells(sample, 10, 5, "sextant"), state: s }) },
+  { id: "cover.small", section: "§9", w: 10, h: 5, draw: (ctx, x, y, s) => cover(ctx, { x, y, w: 10, h: 5 }, { image: coverCells, state: s }) },
+  {
+    id: "statusBar",
+    section: "§8.1",
+    w: 100,
+    h: 1,
+    draw: (ctx, x, y, s) =>
+      statusBar(ctx, x, y, 100, {
+        variant: "desktop",
+        version: "v0.1.0",
+        title: t("app.title"),
+        titleShort: t("app.titleShort"),
+        premium: true,
+        kbps: s === "active" ? null : 256,
+        loading: s === "active",
+        kbpsText: t("status.hifi", { n: 256 }),
+        kbpsLoading: t("status.kbpsLoading"),
+        date: "Dom, 06 Dic 12:34",
+        time: "12:34",
+        icons: { signal: icon(ctx, "signal"), network: icon(ctx, "network"), clock: icon(ctx, "clock"), play: icon(ctx, "play") },
+        fault: s === "disabled" ? { short: t("fault.daemon.short"), color: "error" } : null,
+        state: s,
+      }),
+  },
+  { id: "fault", section: "§11.4", w: 40, h: 4, draw: (ctx, x, y, s) => void faultBlock(ctx, x, y, 40, { title: t("fault.offline.title"), help: t("fault.offline.help"), key: "R", color: "warn", state: s }) },
+  { id: "empty", section: "§11.5", w: 40, h: 2, draw: (ctx, x, y, s) => emptyState(ctx, { x, y, w: 40, h: 2 }, { text: t("empty.queue"), state: s }) },
+]

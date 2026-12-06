@@ -104,6 +104,17 @@ async function main(): Promise<number> {
       const { agentCommand } = await import("./agent.ts")
       return agentCommand(rest)
     }
+    case "dev": {
+      if (rest[0] !== "components") {
+        process.stderr.write("Usage: ytm dev components [--print] [--cols N]\n")
+        return 2
+      }
+      const { loadUi } = await import("./ui/settings.ts")
+      const { NEON } = await import("./ui/tokens.ts")
+      const { runGallery } = await import("./ui/gallery.ts")
+      const ui = loadUi()
+      return runGallery(rest.slice(1), { bg: ui.bg, accent: ui.accent === "album" ? NEON : ui.accent, icons: ui.icons })
+    }
     case "help":
     case "--help":
     case "-h":

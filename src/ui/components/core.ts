@@ -1,0 +1,180 @@
+/**
+ * What every component shares (DESIGN.md §6): the drawing context, the four states, text fitting
+ * (§4: `…`, never mid-word when a boundary is within 3 cells, by cells not code points) and icons (§7).
+ * Components are the only code that draws cells; screens compose them (test/screens-lint.test.ts).
+ */
+import { widthOf } from "tui"
+import { BOLD, type Canvas, type Hit } from "../canvas.ts"
+import type { Tokens } from "../tokens.ts"
+
+export { BOLD }
+
+/** §6: Hover and Focus look the same. */
+export type State = "normal" | "hover" | "active" | "disabled"
+export const STATES: State[] = ["normal", "hover", "active", "disabled"]
+
+export type IconSet = "nerd" | "unicode"
+
+export interface Ctx {
+  cv: Canvas
+  tk: Tokens
+  icons: IconSet
+  /** ms, for what animates (indicator, caret, toast, blink). */
+  now: number
+  /** Where the pointer is, for hover. */
+  pointer?: { x: number; y: number } | null
+}
+
+export type OnHit = Hit["fn"]
+
+export interface Rect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** The state from flags, with hover from the pointer when it's over `r`. */
+export function stateOf(ctx: Ctx, r: Rect, f: { active?: boolean; focused?: boolean; disabled?: boolean }): State {
+  if (f.disabled) return "disabled"
+  if (f.active) return "active"
+  if (f.focused) return "hover"
+  const p = ctx.pointer
+  if (p && p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h) return "hover"
+  return "normal"
+}
+
+const segmenter = new Intl.Segmenter()
+
+/** Graphemes with their cell widths. */
+export function cellsOf(s: string): { g: string; w: number }[] {
+  if (s.includes("️")) s = s.replaceAll("️", "")
+  const out: { g: string; w: number }[] = []
+  for (const { segment } of segmenter.segment(s)) {
+    const w = widthOf(segment)
+    if (w > 0) out.push({ g: segment, w })
+  }
+  return out
+}
+
+export const width = (s: string) => widthOf(s.includes("️") ? s.replaceAll("️", "") : s)
+
+/**
+ * `s` in at most `w` cells (§4): cut by cells, ending in `…`; when a word boundary is within 3 cells
+ * of the cut, cut there instead of mid-word.
+ */
+export function ellipsize(s: string, w: number): string {
+  if (w <= 0) return ""
+  if (width(s) <= w) return s
+  if (w === 1) return "…"
+  const cells = cellsOf(s)
+  let used = 0
+  let k = 0
+  while (k < cells.length && used + cells[k]!.w <= w - 1) used += cells[k++]!.w
+  let cut = cells.slice(0, k)
+  // A boundary within 3 cells of the cut: end the text there.
+  let back = 0
+  for (let j = cut.length - 1; j >= 0 && back <= 3; j--) {
+    if (/\s/.test(cut[j]!.g) && j > 0) {
+      cut = cut.slice(0, j)
+      break
+    }
+    back += cut[j]!.w
+  }
+  let text = cut.map((c) => c.g).join("")
+  text = text.replace(/[\s\-·,(—–]+$/u, "")
+  return text + "…"
+}
+
+/** `s` cut or padded to exactly `w` cells. */
+export function padTo(s: string, w: number, align: "left" | "right" | "center" = "left"): string {
+  const t = ellipsize(s, w)
+  const gap = Math.max(0, w - width(t))
+  if (align === "right") return " ".repeat(gap) + t
+  if (align === "center") return " ".repeat(Math.floor(gap / 2)) + t + " ".repeat(gap - Math.floor(gap / 2))
+  return t + " ".repeat(gap)
+}
+
+/** Fills `r` with spaces on `bg`. */
+export function clear(ctx: Ctx, r: Rect, bg: number): void {
+  ctx.cv.fill(r.x, r.y, r.w, r.h, 0x20, ctx.tk.text, bg)
+}
+
+/** Text at (x, y) fitted to `w` cells (no padding); the column after it. */
+export function text(ctx: Ctx, x: number, y: number, w: number, s: string, fg: number, bg: number, bold = false): number {
+  if (w <= 0) return x
+  return ctx.cv.put(x, y, ellipsize(s, w), fg, bg, bold ? BOLD : 0)
+}
+
+/** §7 icons: Nerd Font (nf-md-*) or the single-width Unicode fallback. */
+const ICONS = {
+  home: ["\u{F02DC}", "⌂"],
+  search: ["\u{F0349}", "⌕"],
+  library: ["\u{F0328}", "≡"],
+  playlists: ["\u{F0CB8}", "♫"],
+  liked: ["\u{F02D5}", "♡"],
+  heart: ["\u{F02D5}", "♡"],
+  heartFull: ["\u{F02D1}", "♥"],
+  add: ["\u{F0415}", "+"],
+  more: ["\u{F01D8}", "⋯"],
+  play: ["\u{F040A}", "▶"],
+  pause: ["\u{F03E4}", "❚❚"],
+  prev: ["\u{F04AE}", "⏮"],
+  next: ["\u{F04AD}", "⏭"],
+  shuffle: ["\u{F049F}", "⇄"],
+  repeat: ["\u{F0456}", "↻"],
+  queue: ["\u{F0279}", "≣"],
+  recommended: ["\u{F0674}", "✦"],
+  explore: ["\u{F018C}", "◎"],
+  radio: ["\u{F043B}", "((·))"],
+  nowPlaying: ["\u{F0EA2}", "▐▌"],
+  album: ["\u{F0025}", "◉"],
+  "mood.focus": ["\u{F04FE}", "◎"],
+  "mood.coding": ["\u{F0174}", "‹›"],
+  "mood.gaming": ["\u{F0297}", "◈"],
+  "mood.workout": ["\u{F01E6}", "↯"],
+  "mood.travel": ["\u{F001D}", "✈"],
+  signal: ["\u{F04A2}", "▂▄▆█"],
+  network: ["\u{F05A9}", "⇅"],
+  clock: ["\u{F0150}", "◷"],
+  close: ["\u{F0156}", "✕"],
+  check: ["✓", "✓"],
+  agent: ["◆", "◆"],
+} as const
+
+export type IconName = keyof typeof ICONS
+export const ICON_NAMES = Object.keys(ICONS) as IconName[]
+
+export function icon(ctx: Pick<Ctx, "icons">, name: IconName): string {
+  return ICONS[name][ctx.icons === "nerd" ? 0 : 1]
+}
+
+/** Rounded single-line box (§5) in `fg` on `bg`; the interior is left alone. */
+export function box(ctx: Ctx, r: Rect, fg: number, bg: number): void {
+  const { cv } = ctx
+  if (r.w < 2 || r.h < 2) return
+  const x1 = r.x + r.w - 1
+  const y1 = r.y + r.h - 1
+  cv.cell(r.x, r.y, 0x256d, fg, bg)
+  cv.cell(x1, r.y, 0x256e, fg, bg)
+  cv.cell(r.x, y1, 0x2570, fg, bg)
+  cv.cell(x1, y1, 0x256f, fg, bg)
+  for (let x = r.x + 1; x < x1; x++) {
+    cv.cell(x, r.y, 0x2500, fg, bg)
+    cv.cell(x, y1, 0x2500, fg, bg)
+  }
+  for (let y = r.y + 1; y < y1; y++) {
+    cv.cell(r.x, y, 0x2502, fg, bg)
+    cv.cell(x1, y, 0x2502, fg, bg)
+  }
+}
+
+/** A horizontal run of one glyph. */
+export function hline(ctx: Ctx, x: number, y: number, w: number, ch: number, fg: number, bg: number): void {
+  for (let i = 0; i < w; i++) ctx.cv.cell(x + i, y, ch, fg, bg)
+}
+
+/** Registers a click target. */
+export function hit(ctx: Ctx, r: Rect, on: OnHit | undefined, drag = false): void {
+  if (on && r.w > 0 && r.h > 0) ctx.cv.hit(r.x, r.y, r.w, r.h, on, drag)
+}

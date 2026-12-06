@@ -644,3 +644,18 @@ Nothing else animates. Idle (paused, nothing visible animating) redraws 0 frames
 - No bevel rails (`▏▕▁▔`) next to rounded corners.
 - No text below 4.5:1, no ALL CAPS, no letter-spacing.
 - Never letterbox a cover.
+
+---
+
+## 15. Resolutions v1.1 (2026-12-06, from rendering the v3 mockup; these override earlier sections)
+
+1. Icons: ☰ (U+2630) is double-width in Unicode 16. Queue uses `≣`, Playlists uses `♫`, Library keeps `≡`. Tablet's "Cola" tab uses `≣`.
+2. Tablet degrade order (§8.3): first shrink the cover to 16×8, then to 12×6; then drop the waveform; then drop the album line; then turn icon buttons into bare icons. Keep everything that fits.
+3. Mini (§8.5) needs 7 rows (frame top + 5 content + frame bottom), so it covers rows 7–13. Rows 5–6 use Micro.
+4. List row (§6.6), second content row: the album in `text-3`, aligned under the title.
+5. Corner cutting (§5) applies only to images ≥ 6 cols wide. Thumbnails keep square corners.
+6. Active icon button keeps outline + fill, as rendered.
+7. Badges (§6.10): no `▐…▌` caps. Use a leading glyph instead: `✦ Premium` in accent bold, `◇ Free` in text-2, `! Sin cuenta · ytm login` in warn.
+8. Launch focus (§11): on first run (no play history) ytm opens on Buscar with the field focused. Later runs open on Inicio with no field focused. Any letter key then acts as a hotkey, except that typing while Buscar is focused stays in the field.
+9. Quit: `q` shows the toast "Pulsa q otra vez para salir · la música sigue" / "Press q again to quit · music keeps playing", and a second `q` within 1.5 s closes the UI. `Q` (Shift) stops music and quits. Ctrl+C = q twice.
+10. text-3 below 4.5:1 is auto-nudged per §3.2 (default lands at 4.6:1). Expected.

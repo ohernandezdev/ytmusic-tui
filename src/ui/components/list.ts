@@ -1,0 +1,202 @@
+/**
+ * §6.6 list row (track), its header and playing indicator; §6.14 scrollbar.
+ * Columns: `#` 4 right-aligned · thumbnail 4×2 · gap 2 · Title (flex) · Artist (28 %) · heart 2 ·
+ * Duration 6 right · indicator 3. 3 rows (2 content + a `rule` row), or 1 without thumbnails.
+ */
+import type { CellImage } from "../image.ts"
+import { BOLD, box, type Ctx, ellipsize, hit, hline, type OnHit, padTo, type State, width } from "./core.ts"
+import { cover } from "./cover.ts"
+
+export interface TrackRowProps {
+  index: number
+  title: string
+  artist: string
+  duration: string
+  liked?: boolean
+  /** The playing row (its frame, ▶, bold title, animated indicator). */
+  playing?: boolean
+  paused?: boolean
+  /** Keyboard selection: focused list (`▌` accent + raise fill) or not (`▌` accent-dim). */
+  selected?: "focused" | "unfocused" | null
+  /** Hover / active / disabled; `active` = pressed (raise + bold). */
+  state?: State
+  /** `Q1`, `Q2`… for songs already upcoming. */
+  queuedAt?: number | null
+  /** §15.4: the album on content row 2, `text-3`, under the title. */
+  album?: string
+  /** An agent pick: `◆`, and its reason after the album on row 2. */
+  agent?: boolean
+  reason?: string
+  /** 0–1 left of the 600 ms queue flash (1 = just queued). */
+  flash?: number
+  thumb?: CellImage | null
+  /** With thumbnails: 3 rows; else 1. */
+  tall: boolean
+  glyphs: { play: string; heart: [string, string]; agent: string }
+  on?: OnHit
+  onArtist?: OnHit
+}
+
+export interface Columns {
+  num: number
+  thumb: number
+  title: number
+  artist: number
+  heart: number
+  dur: number
+  ind: number
+}
+
+/** Column widths for a row `w` cells wide. */
+export function columns(w: number, tall: boolean): Columns {
+  const num = 4
+  const thumb = tall ? 6 : 1
+  const heart = 2
+  const dur = 6
+  const ind = 3
+  const artist = w >= 48 ? Math.floor(w * 0.28) : 0
+  const title = Math.max(4, w - num - thumb - artist - heart - dur - ind - (artist ? 1 : 0))
+  return { num, thumb, title, artist, heart, dur, ind }
+}
+
+/** The §6.6 indicator: `▂▅▃ → ▅▃▂ → ▃▂▅` every 300 ms, frozen `▃▃▃` when paused. */
+export function indicatorFrame(now: number, paused: boolean): string {
+  if (paused) return "▃▃▃"
+  return ["▂▅▃", "▅▃▂", "▃▂▅"][Math.floor(now / 300) % 3]!
+}
+
+/** Rows a track row takes. */
+export const rowHeight = (tall: boolean) => (tall ? 3 : 1)
+
+/**
+ * Draws a track row at (x, y), `w` wide. For the playing row the `accent` frame goes over the rule
+ * rows above (y − 1) and below (y + 2) when tall; callers keep one rule row above the first row.
+ */
+export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowProps): void {
+  const { cv, tk } = ctx
+  const state = p.state ?? "normal"
+  // The last column stays free for the playing row's frame.
+  const c = columns(w - 1, p.tall)
+  const disabled = state === "disabled"
+  let fill = tk.panel
+  if (state === "hover" || state === "active" || p.selected === "focused") fill = tk.raise
+  if (p.flash && p.flash > 0) fill = mixFlash(tk.panel, tk.accent, 0.35 * p.flash)
+  const rows = p.tall ? 2 : 1
+  cv.fill(x, y, w, rows, 0x20, tk.text, fill)
+  if (p.tall) hline(ctx, x, y + 2, w, 0x2500, tk.rule, tk.panel)
+
+  // # column: ▶ + number when playing; Qn when queued; ▌ when selected.
+  const numFg = disabled ? tk.disabled : p.playing ? tk.accent : tk.text2
+  let numText = String(p.index)
+  if (p.playing) numText = `${p.glyphs.play} ${p.index}`
+  else if (p.queuedAt) numText = `Q${p.queuedAt}`
+  const qFg = p.queuedAt === 1 ? tk.accent : tk.text2
+  cv.put(x + 1, y, padTo(numText, c.num - 1, "right"), p.queuedAt && !p.playing ? qFg : numFg, fill, p.playing ? BOLD : 0)
+  if (p.selected && !p.playing) cv.put(x, y, "▌", p.selected === "focused" ? tk.accent : tk.accentDim, fill)
+
+  let cx = x + c.num
+  if (p.tall) {
+    cover(ctx, { x: cx + 1, y, w: 4, h: 2 }, { image: p.thumb ?? null, state: disabled ? "disabled" : "normal" })
+    cx += c.thumb
+  } else cx += c.thumb
+  const titleBold = p.playing || p.selected === "focused" || state === "active"
+  cv.put(cx, y, padTo(p.title, c.title), disabled ? tk.disabled : tk.text, fill, titleBold ? BOLD : 0)
+  if (p.tall) {
+    const second = [p.album, p.agent ? p.reason : ""].filter(Boolean).join(" · ")
+    if (second) cv.put(cx, y + 1, ellipsize(second, c.title), disabled ? tk.disabled : tk.text3, fill)
+  }
+  cx += c.title + (c.artist ? 1 : 0)
+  if (c.artist) {
+    cv.put(cx, y, padTo(p.artist, c.artist), disabled ? tk.disabled : tk.text2, fill)
+    hit(ctx, { x: cx, y, w: Math.min(c.artist, width(p.artist)), h: 1 }, disabled ? undefined : p.onArtist)
+    cx += c.artist
+  }
+  const liked = !!p.liked
+  cv.put(cx, y, liked ? p.glyphs.heart[1] : p.glyphs.heart[0], disabled ? tk.disabled : liked ? tk.accent : tk.accentDim, fill)
+  cx += c.heart
+  cv.put(cx, y, padTo(p.duration, c.dur - 1, "right"), disabled ? tk.disabled : tk.text2, fill)
+  cx += c.dur
+  if (p.playing) cv.put(cx, y, indicatorFrame(ctx.now, !!p.paused), p.paused ? tk.text2 : tk.accent, fill)
+  else if (p.agent) cv.put(cx + 1, y, p.glyphs.agent, tk.warn, fill)
+
+  if (p.playing && p.tall) {
+    // The rounded accent frame over the rule rows above and below.
+    box(ctx, { x, y: y - 1, w, h: 4 }, tk.accent, tk.panel)
+    cv.cell(x, y, 0x2502, tk.accent, fill)
+    cv.cell(x, y + 1, 0x2502, tk.accent, fill)
+    cv.cell(x + w - 1, y, 0x2502, tk.accent, fill)
+    cv.cell(x + w - 1, y + 1, 0x2502, tk.accent, fill)
+  }
+  hit(ctx, { x, y, w, h: rows }, disabled ? undefined : p.on)
+}
+
+function mixFlash(a: number, b: number, t: number): number {
+  const ch = (s: number) => Math.round(((a >> s) & 255) + (((b >> s) & 255) - ((a >> s) & 255)) * t) & 255
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0)
+}
+
+/** The header row `#  Título  Artista  Duración` in caption (`text-3`). */
+export function listHeader(ctx: Ctx, x: number, y: number, w: number, tall: boolean, labels: { num: string; title: string; artist: string; duration: string }): void {
+  const { cv, tk } = ctx
+  const c = columns(w - 1, tall)
+  cv.fill(x, y, w, 1, 0x20, tk.text3, tk.panel)
+  cv.put(x + 1, y, padTo(labels.num, c.num - 1, "right"), tk.text3, tk.panel)
+  let cx = x + c.num + c.thumb
+  cv.put(cx, y, padTo(labels.title, c.title), tk.text3, tk.panel)
+  cx += c.title + (c.artist ? 1 : 0)
+  if (c.artist) cv.put(cx, y, padTo(labels.artist, c.artist), tk.text3, tk.panel)
+  cx += c.artist + c.heart
+  cv.put(cx, y, padTo(labels.duration, c.dur + c.ind - 1, "left"), tk.text3, tk.panel)
+}
+
+/** One-line list item (playlists, albums, moods, menus without keycaps): ▌ + text, raise when selected. */
+export interface ItemProps {
+  text: string
+  meta?: string
+  icon?: string
+  state?: State
+  selected?: "focused" | "unfocused" | null
+  on?: OnHit
+}
+
+export function listItem(ctx: Ctx, x: number, y: number, w: number, p: ItemProps): void {
+  const { cv, tk } = ctx
+  const s = p.state ?? "normal"
+  const fill = s === "hover" || s === "active" || p.selected === "focused" ? tk.raise : tk.panel
+  cv.fill(x, y, w, 1, 0x20, tk.text, fill)
+  if (p.selected) cv.put(x, y, "▌", p.selected === "focused" ? tk.accent : tk.accentDim, fill)
+  let cx = x + 2
+  if (p.icon) cx = cv.put(cx, y, p.icon + " ", s === "disabled" ? tk.disabled : tk.accent, fill)
+  const metaW = p.meta ? Math.min(width(p.meta), Math.floor(w / 3)) : 0
+  cv.put(cx, y, ellipsize(p.text, x + w - cx - (metaW ? metaW + 2 : 0)), s === "disabled" ? tk.disabled : tk.text, fill, p.selected === "focused" || s === "active" ? BOLD : 0)
+  if (p.meta) cv.put(x + w - metaW, y, ellipsize(p.meta, metaW), s === "disabled" ? tk.disabled : tk.text2, fill)
+  hit(ctx, { x, y, w, h: 1 }, s === "disabled" ? undefined : p.on)
+}
+
+export interface ScrollProps {
+  /** First visible row, visible rows, total rows. */
+  top: number
+  visible: number
+  total: number
+  /** The list has focus: thumb in `accent`. */
+  focused?: boolean
+  state?: State
+  on?: OnHit
+}
+
+/** §6.14 scrollbar at column x, rows y…y+h−1: none when everything fits. */
+export function scrollbar(ctx: Ctx, x: number, y: number, h: number, p: ScrollProps): boolean {
+  const { cv, tk } = ctx
+  if (p.total <= p.visible || h <= 0) return false
+  const thumb = Math.max(1, Math.round((p.visible * p.visible) / p.total))
+  const span = Math.max(1, p.total - p.visible)
+  const at = Math.round((Math.min(p.top, span) / span) * (h - Math.min(thumb, h)))
+  const s = p.state ?? "normal"
+  const thumbFg = s === "disabled" ? tk.disabled : p.focused || s === "hover" || s === "active" ? tk.accent : tk.accentDim
+  for (let j = 0; j < h; j++) {
+    const on = j >= at && j < at + thumb
+    cv.cell(x, y + j, on ? 0x2503 : 0x2502, on ? thumbFg : tk.rule, tk.panel)
+  }
+  hit(ctx, { x, y, w: 1, h }, p.on, true)
+  return true
+}

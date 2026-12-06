@@ -1,0 +1,141 @@
+/** §6.1 icon button, primary button; §6.2 bare icon, toggle, heart; §6.3 text button / pill. */
+import { BOLD, box, type Ctx, ellipsize, hit, type OnHit, type State, width } from "./core.ts"
+
+export interface ButtonProps {
+  icon: string
+  state?: State
+  on?: OnHit
+  bg?: number
+}
+
+/** §6.1 colors: outline, interior fill, icon, icon bold. */
+export function iconButtonStyle(ctx: Ctx, state: State, primary = false): { line: number; fill: number; fg: number; bold: boolean } {
+  const tk = ctx.tk
+  switch (state) {
+    case "normal":
+      return { line: primary ? tk.accent : tk.accentDim, fill: tk.panel, fg: tk.accent, bold: false }
+    case "hover":
+      return { line: tk.accent, fill: tk.raise, fg: tk.accent, bold: true }
+    case "active":
+      return { line: tk.accent, fill: tk.accent, fg: tk.onAccent, bold: false }
+    case "disabled":
+      return { line: tk.disabled, fill: tk.panel, fg: tk.disabled, bold: false }
+  }
+}
+
+function boxed(ctx: Ctx, x: number, y: number, w: number, p: ButtonProps, primary: boolean): void {
+  const state = p.state ?? "normal"
+  const s = iconButtonStyle(ctx, state, primary)
+  const bg = p.bg ?? ctx.tk.panel
+  box(ctx, { x, y, w, h: 3 }, s.line, bg)
+  ctx.cv.fill(x + 1, y + 1, w - 2, 1, 0x20, s.fg, s.fill)
+  const iw = width(p.icon)
+  ctx.cv.put(x + 1 + Math.floor((w - 2 - iw) / 2), y + 1, p.icon, s.fg, s.fill, s.bold ? BOLD : 0)
+  hit(ctx, { x, y, w, h: 3 }, state === "disabled" ? undefined : p.on)
+}
+
+/** §6.1: 5×3, `╭───╮ │ ▶ │ ╰───╯`. */
+export function iconButton(ctx: Ctx, x: number, y: number, p: ButtonProps): void {
+  boxed(ctx, x, y, 5, p, false)
+}
+
+export interface PrimaryProps extends ButtonProps {
+  /** C10: while a track loads the icon blinks at 4 Hz (125/125 ms). */
+  loading?: boolean
+}
+
+/** §6.1 primary (play/pause): 7×3, its Normal outline in `accent`. */
+export function primaryButton(ctx: Ctx, x: number, y: number, p: PrimaryProps): void {
+  const blinkOff = p.loading && Math.floor(ctx.now / 125) % 2 === 1
+  boxed(ctx, x, y, 7, blinkOff ? { ...p, icon: " " } : p, true)
+}
+
+export interface BareProps {
+  icon: string
+  state?: State
+  on?: OnHit
+  bg?: number
+}
+
+/** §6.2 bare icon (⏮ ⏭): the glyph, Normal `text`, Hover `accent`; 1 cell of padding each side. */
+export function bareIcon(ctx: Ctx, x: number, y: number, p: BareProps): number {
+  const tk = ctx.tk
+  const state = p.state ?? "normal"
+  const fg = state === "disabled" ? tk.disabled : state === "normal" ? tk.text : tk.accent
+  const bg = p.bg ?? tk.panel
+  const w = width(p.icon)
+  ctx.cv.put(x, y, " ", fg, bg)
+  ctx.cv.put(x + 1, y, p.icon, fg, bg, state === "hover" ? BOLD : 0)
+  ctx.cv.put(x + 1 + w, y, " ", fg, bg)
+  hit(ctx, { x, y, w: w + 2, h: 1 }, state === "disabled" ? undefined : p.on)
+  return w + 2
+}
+
+/** §6.2 toggle (shuffle, repeat): on (`active`) = accent, off = text-2, hover = accent. */
+export function toggleIcon(ctx: Ctx, x: number, y: number, p: BareProps): number {
+  const tk = ctx.tk
+  const state = p.state ?? "normal"
+  const fg = state === "disabled" ? tk.disabled : state === "normal" ? tk.text2 : tk.accent
+  const bg = p.bg ?? tk.panel
+  const w = width(p.icon)
+  ctx.cv.put(x, y, " ", fg, bg)
+  ctx.cv.put(x + 1, y, p.icon, fg, bg, state === "active" ? BOLD : 0)
+  ctx.cv.put(x + 1 + w, y, " ", fg, bg)
+  hit(ctx, { x, y, w: w + 2, h: 1 }, state === "disabled" ? undefined : p.on)
+  return w + 2
+}
+
+export interface HeartProps {
+  liked: boolean
+  state?: State
+  on?: OnHit
+  bg?: number
+  /** The two glyphs (♡ ♥ or the Nerd Font ones). */
+  glyphs: [string, string]
+}
+
+/** §6.2 heart: ♡ `accent-dim` = not liked; ♥ `accent` = liked (also `active`); hover ♡ `accent`. */
+export function heart(ctx: Ctx, x: number, y: number, p: HeartProps): number {
+  const tk = ctx.tk
+  const state = p.state ?? "normal"
+  const liked = p.liked || state === "active"
+  const fg = state === "disabled" ? tk.disabled : liked || state === "hover" ? tk.accent : tk.accentDim
+  ctx.cv.put(x, y, liked ? p.glyphs[1] : p.glyphs[0], fg, p.bg ?? tk.panel, state === "hover" ? BOLD : 0)
+  hit(ctx, { x, y, w: 1, h: 1 }, state === "disabled" ? undefined : p.on)
+  return 1
+}
+
+export interface PillProps {
+  label: string
+  icon?: string
+  state?: State
+  on?: OnHit
+  bg?: number
+  /** Max cells, caps included. */
+  max?: number
+}
+
+/** §6.3 pill: `▐ label ▌`. Normal ghost (no fill; text `text`, icon `accent`), Hover `raise`, Active `accent` + on-accent bold. */
+export function pill(ctx: Ctx, x: number, y: number, p: PillProps): number {
+  const tk = ctx.tk
+  const state = p.state ?? "normal"
+  const bg = p.bg ?? tk.panel
+  const fill = state === "hover" ? tk.raise : state === "active" ? tk.accent : bg
+  const fg = state === "disabled" ? tk.disabled : state === "active" ? tk.onAccent : tk.text
+  const iconFg = state === "disabled" ? tk.disabled : state === "active" ? tk.onAccent : tk.accent
+  const bold = state === "active" ? BOLD : 0
+  const iconText = p.icon ? `${p.icon} ` : ""
+  const room = (p.max ?? 999) - 4 - width(iconText)
+  const label = ellipsize(p.label, Math.max(1, room))
+  const { cv } = ctx
+  let cx = cv.put(x, y, fill === bg ? " " : "▐", fill, bg)
+  cx = cv.put(cx, y, " ", fg, fill)
+  if (iconText) cx = cv.put(cx, y, iconText, iconFg, fill, bold)
+  cx = cv.put(cx, y, label, fg, fill, bold)
+  cx = cv.put(cx, y, " ", fg, fill)
+  cx = cv.put(cx, y, fill === bg ? " " : "▌", fill, bg)
+  hit(ctx, { x, y, w: cx - x, h: 1 }, state === "disabled" ? undefined : p.on)
+  return cx - x
+}
+
+export const pillWidth = (label: string, icon?: string) => width(label) + 4 + (icon ? width(icon) + 1 : 0)
