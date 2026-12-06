@@ -70,8 +70,15 @@ test("A4 + C1: mpv missing is a fault in the status, the Now Playing frame and t
     const text = app.screen().join("\n")
     assert.match(text, /The player \(mpv\) is/, text)
     // The help wraps instead of being cut: the whole fix is on screen.
-    assert.match(text, /Install it with `sudo apt/)
-    assert.match(text, /install mpv`, then press R/)
+    // Wherever the column wraps it, the words of the fix in order, nothing cut.
+    const lines = app.screen().map((l) => [...l])
+    const top = lines.findIndex((l) => l.includes("✕"))
+    const x0 = lines[top]!.indexOf("✕")
+    const column = lines
+      .slice(top, top + 8)
+      .map((l) => l.slice(x0, x0 + 40).join("").split("┃")[0]!.trim())
+      .join(" ")
+    assert.match(column, /Install it with `sudo apt install mpv`, then press R/, column)
     assert.match(text, /▐R▌ Retry/)
   } finally {
     ytm.dispose()
