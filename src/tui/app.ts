@@ -2175,7 +2175,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const tk = quantize(fade.at(now), depth())
     // §17: pixel icons in sextants, or half blocks when that's the images setting.
     // §17: icons as images where the terminal shows them (kitty graphics), glyphs elsewhere.
-    const ctx: Ctx = { cv: canvas, tk, icons: iconSet(), now, pointer, octants: terminal.octants, frames: frameStyle(ui.frames, terminal), iconImage: images() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined }
+    const ctx: Ctx = { cv: canvas, tk, icons: iconSet(), now, pointer, octants: terminal.octants, wedges: terminal.wedges, frames: frameStyle(ui.frames, terminal), iconImage: images() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined }
     const r = s.remote
     const playing = !!r.track && !r.paused && !r.loading
     // C9: on pause the levels release over 400 ms, then stop.

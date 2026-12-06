@@ -30,6 +30,8 @@ export interface Profile {
   heavyFrames: boolean
   /** Octants and the legacy-computing eighth corners drawn by the terminal itself. */
   octants: boolean
+  /** Legacy-computing wedge blocks drawn by the terminal itself (multi-cell glyph icons). */
+  wedges: boolean
   /** "kitty": the kitty graphics protocol; "probe": sixel when DA1 says so; "none". */
   images: "kitty" | "probe" | "none"
   /** The color depth when the environment doesn't say (COLORTERM, TERM). */
@@ -38,7 +40,10 @@ export interface Profile {
   tested: boolean
 }
 
-const P = (id: ProfileId, name: string, heavyFrames: boolean, octants: boolean, images: Profile["images"], tested: boolean, colors?: ColorDepth): Profile => ({ id, name, heavyFrames, octants, images, tested, ...(colors ? { colors } : {}) })
+const P = (id: ProfileId, name: string, heavyFrames: boolean, octants: boolean, images: Profile["images"], tested: boolean, colors?: ColorDepth): Profile => ({ id, name, heavyFrames, octants, wedges: WEDGES.has(id), images, tested, ...(colors ? { colors } : {}) })
+
+/** Terminals that draw the wedge blocks themselves (VTE checked in Ptyxis; xterm draws them from fonts). */
+const WEDGES = new Set<ProfileId>(["ghostty", "kitty", "wezterm", "foot", "vte"])
 
 export const PROFILES: Record<ProfileId, Profile> = {
   ghostty: P("ghostty", "Ghostty", true, true, "kitty", true, "truecolor"),

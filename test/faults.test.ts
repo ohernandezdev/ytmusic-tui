@@ -83,11 +83,11 @@ test("A4 + C1: mpv missing is a fault in the status, the Now Playing frame and t
     const x0 = lines[top]!.indexOf("✕")
     const column = lines
       .slice(top, top + 8)
-      .map((l) => l.slice(x0, x0 + 40).join("").split("┃")[0]!.trim())
+      .map((l) => l.slice(x0, x0 + 40).join("").split(/[┃│]/)[0]!.trim())
       .join(" ")
     // This system's install command (apt here, brew on macOS…).
     assert.ok(column.includes(`Install it with \`${hint}\`, then press R`), column)
-    assert.match(text, /▐R▌ Retry/)
+    assert.match(text, /(▐R▌|▕ R ▏) Retry/, "the fix in the hint bar (chip or outlined cap)")
   } finally {
     ytm.dispose()
     process.env.YTM_RUNTIME_DIR = saved.runtime

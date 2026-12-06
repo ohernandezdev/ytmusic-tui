@@ -37,6 +37,8 @@ export interface Ctx {
    * WezTerm): the half-row progress band and the outlined keycaps; sextant / chip fallbacks else.
    */
   octants?: boolean
+  /** The terminal draws wedge blocks itself: big controls as multi-cell glyph icons. */
+  wedges?: boolean
 }
 
 
