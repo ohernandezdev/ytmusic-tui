@@ -261,9 +261,9 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
   const H = r.h * 4
   const horizon = H * 0.34
   // Mesh density by size: about a depth line per row (fewer when short), a cross line per 3 cols.
-  // Solid strokes (octants) need room between lines: sparser in short panels.
-  const nz = Math.max(4, Math.min(26, Math.round(r.h * (r.h < 14 ? 0.5 : 1.1))))
-  const nx = Math.max(8, Math.min(48, Math.round(r.w / (r.h < 14 ? 4 : 3))))
+  // 1-dot strokes: about a depth line per 1.5 rows, a cross line per 3 columns.
+  const nz = Math.max(6, Math.min(26, Math.round(r.h * 0.7)))
+  const nx = Math.max(10, Math.min(48, Math.round(r.w / 3)))
   const profiles = p.motion.profiles
   const music = (u: number, j: number) => {
     const prof = profiles[Math.max(0, profiles.length - 1 - Math.floor((j / nz) * profiles.length))]
@@ -284,13 +284,30 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
     return [x, Math.max(0, y)]
   }
   const sky = new Float32Array(W).fill(H + 1)
-  const plot = (x0: number, y0: number, x1: number, y1: number, level: number) => {
-    const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))))
-    for (let k = 0; k <= n; k++) {
-      const x = x0 + ((x1 - x0) * k) / n
-      const y = y0 + ((y1 - y0) * k) / n
-      const c = Math.floor(x)
-      if (c >= 0 && c < W && y < sky[c]!) dots.set(x, y, level)
+  // Bresenham on the braille grid: one dot a step, 8-connected, so a mesh edge is a continuous
+  // 1-dot stroke (sampling points left gaps: the old dot cloud).
+  const plot = (fx0: number, fy0: number, fx1: number, fy1: number, level: number) => {
+    let x0 = Math.round(fx0)
+    let y0 = Math.round(fy0)
+    const x1 = Math.round(fx1)
+    const y1 = Math.round(fy1)
+    const dx = Math.abs(x1 - x0)
+    const dy = -Math.abs(y1 - y0)
+    const sx = x0 < x1 ? 1 : -1
+    const sy = y0 < y1 ? 1 : -1
+    let err = dx + dy
+    for (let guard = 0; guard < 4 * (W + H); guard++) {
+      if (x0 >= 0 && x0 < W && y0 >= 0 && y0 < H && y0 < sky[x0]!) dots.set(x0, y0, level)
+      if (x0 === x1 && y0 === y1) break
+      const e2 = 2 * err
+      if (e2 >= dy) {
+        err += dy
+        x0 += sx
+      }
+      if (e2 <= dx) {
+        err += dx
+        y0 += sy
+      }
     }
   }
   const off = p.motion.offset
@@ -315,7 +332,8 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
     prevRow = row
   }
   // The far crests brightest, the near floor toward accent-dim.
-  dots.draw(ctx, r, (l) => (l < 0.35 ? ctx.tk.accent : mix(ctx.tk.accent, ctx.tk.accentDim, Math.min(1, (l - 0.35) / 0.65))), undefined, true)
+  // Thin braille lines (the reference's glowing wireframe): crests bright, the grid dim.
+  dots.draw(ctx, r, (l) => (l < 0.35 ? ctx.tk.accent : mix(ctx.tk.accent, ctx.tk.accentDim, Math.min(1, (l - 0.35) / 0.65))))
 }
 
 /** E18's skyline: peaks near both sides, a lower range in the middle (0 … 1 across). */
