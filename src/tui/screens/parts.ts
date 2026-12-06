@@ -739,12 +739,12 @@ export function hints(v: VM): Hint[] {
   else
     out.push(
       // E17: the reference's eight groups (Shift+← → seek stays in `?`).
-      { key: t("key.space"), desc: t("key.playPause") },
-      { key: "←→", desc: t("key.prevNext") },
-      { key: "↑↓", desc: t("key.navigate") },
-      { key: t("key.enter"), desc: t("key.select") },
-      { key: capOf("L"), desc: t("key.like") },
-      { key: "P", desc: t("key.playlist") },
+      { key: t("key.space"), desc: t("key.playPause"), rank: 9 },
+      { key: "←→", desc: t("key.prevNext"), rank: 8 },
+      { key: "↑↓", desc: t("key.navigate"), rank: 3 },
+      { key: t("key.enter"), desc: t("key.select"), rank: 6 },
+      { key: capOf("L"), desc: t("key.like"), rank: 7 },
+      { key: "P", desc: t("key.playlist"), rank: 2 },
     )
   if (f !== "search") out.push({ key: keyOf("search"), desc: t("key.search") })
   out.push({ key: keyOf("help"), desc: t("key.help") })

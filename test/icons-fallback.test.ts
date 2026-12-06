@@ -29,7 +29,7 @@ for (const installed of [false, true]) {
       if (!installed) assert.match(ytm.state.toast?.text ?? "", /Nerd Font not installed: using basic icons · ytm fonts install/)
     } finally {
       ytm.dispose()
-      delete process.env.YTM_NERD_FONT
+      process.env.YTM_NERD_FONT = "0"
     }
   })
 }
@@ -48,7 +48,7 @@ test("icons = auto (the default, and what older configs move to): Nerd where it 
       assert.doesNotMatch(ytm.state.toast?.text ?? "", /Nerd Font not installed/)
     } finally {
       ytm.dispose()
-      delete process.env.YTM_NERD_FONT
+      process.env.YTM_NERD_FONT = "0"
     }
   }
 })

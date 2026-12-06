@@ -46,6 +46,8 @@ export interface Hint {
   on?: OnHit
   /** The fix of a fault: drawn first, in its color. */
   fault?: boolean
+  /** Higher stays longer when the row is short (default 5); the lowest goes first. */
+  rank?: number
 }
 
 /**
@@ -119,12 +121,18 @@ export function hintPanel(ctx: Ctx, r: { x: number; y: number; w: number; h: num
     return
   }
   const y = r.y + Math.floor(r.h / 2)
-  const inner = { x: r.x + 2, w: r.w - 3 }
+  // Two cells of room inside the frame on both sides: no key or text ever touches it.
+  const inner = { x: r.x + 3, w: r.w - 6 }
   const size = (h: Hint) => width(h.key) + 4 + 1 + width(h.desc)
   const shown = hints.slice()
   const total = () => shown.reduce((s, h) => s + size(h), 0) + Math.max(0, shown.length - 1) * 2
   while (shown.length && total() > inner.w) {
-    const drop = shown.findIndex((h, i) => !h.fault && i < shown.length - keep)
+    // The lowest rank goes first (Playlist, then Navegar), never a fault's fix or the last `keep`.
+    let drop = -1
+    shown.forEach((h, i) => {
+      if (h.fault || i >= shown.length - keep) return
+      if (drop < 0 || (h.rank ?? 5) < (shown[drop]!.rank ?? 5)) drop = i
+    })
     shown.splice(drop < 0 ? 0 : drop, 1)
   }
   const used = shown.reduce((s2, h) => s2 + size(h), 0)

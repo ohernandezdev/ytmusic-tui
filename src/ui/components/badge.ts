@@ -1,5 +1,5 @@
 /** §6.10 badges (tier) and the connection dot; §6.13 agent tag and DJ row. */
-import { BOLD, type Ctx, ellipsize, hit, hov, type OnHit, type State, width } from "./core.ts"
+import { BOLD, box, type Ctx, ellipsize, hit, hov, type OnHit, type State, width } from "./core.ts"
 
 export type Tier = "premium" | "free" | "none"
 
@@ -95,13 +95,10 @@ export function outlinedBadge(ctx: Ctx, x: number, y: number, p: BadgeProps): nu
   const bg = p.bg ?? tk.panel
   const fg = s === "disabled" ? tk.disabled : p.tier === "premium" ? tk.accent : p.tier === "free" ? tk.text2 : tk.warn
   const line = s === "disabled" ? tk.disabled : s === "hover" || s === "active" ? tk.accent : p.tier === "none" ? tk.warn : tk.accentDim
-  let cx = cv.put(x, y, "▕", line, bg)
-  cx = cv.put(cx, y, p.label, fg, tk.activeFill, p.tier === "premium" ? BOLD : 0)
-  cx = cv.put(cx, y, "▏", line, bg)
-  for (let i = x + 1; i < cx - 1; i++) {
-    cv.cell(i, y - 1, 0x2581, line, bg)
-    cv.cell(i, y + 1, 0x2594, line, bg)
-  }
+  // A rounded pill: thin arcs and lines (they join in every terminal), the label inside.
+  const cx = x + width(p.label) + 2
+  box({ ...ctx, frames: "light" }, { x, y: y - 1, w: cx - x, h: 3 }, line, bg)
+  cv.put(x + 1, y, p.label, fg, bg, p.tier === "premium" ? BOLD : 0)
   hit(ctx, { x, y: y - 1, w: cx - x, h: 3 }, s === "disabled" ? undefined : p.on)
   return cx - x
 }

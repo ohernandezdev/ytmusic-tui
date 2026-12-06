@@ -77,6 +77,17 @@ for (const lang of ["es", "en"] as const) {
         await sleep(30)
         app.settle()
         for (const v of violations()) all.push(`${w}×${h} ${name}: ${v}`)
+        // The keycap bar's content keeps 2 cells of room inside its frame on both sides.
+        const bar = ytm.debug.canvas.marks.get("E17")
+        if (bar) {
+          const cv = ytm.debug.canvas
+          for (let y = bar.y + 1; y < bar.y + bar.h - 1; y++) {
+            for (const x of [bar.x + 1, bar.x + 2, bar.x + bar.w - 3, bar.x + bar.w - 2]) {
+              const c = cv.ch[y * cv.cols + x]!
+              if (c > 0x20) all.push(`${w}×${h} ${name}: the keycap bar touches its frame at ${x},${y} ("${String.fromCodePoint(c)}")`)
+            }
+          }
+        }
         // Hover every interactive element, re-checking each time.
         const hits = (ytm.debug.hits() as { x: number; y: number; w: number; h: number }[]).slice(0, 80)
         for (const r of hits) {

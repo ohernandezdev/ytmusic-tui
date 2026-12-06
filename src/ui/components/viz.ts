@@ -14,6 +14,30 @@ const BRAILLE = [
   [0x08, 0x10, 0x20, 0x80],
 ]
 
+/**
+ * Octant glyphs by an 8-bit mask (bit = 2·row + column, rows top-down): Unicode 16's octants plus
+ * the block and legacy-computing characters that already had those shapes. Lines drawn with them
+ * are solid strokes (braille's dots leave gaps).
+ */
+export const OCTANT_CHARS: number[] = [
+  0x20, 0x1cea8, 0x1ceab, 0x1fb82, 0x1cd00, 0x2598, 0x1cd01, 0x1cd02, 0x1cd03, 0x1cd04, 0x259d, 0x1cd05, 0x1cd06, 0x1cd07, 0x1cd08, 0x2580,
+  0x1cd09, 0x1cd0a, 0x1cd0b, 0x1cd0c, 0x258c, 0x1cd0d, 0x1cd0e, 0x1cd0f, 0x1cd10, 0x1cd11, 0x1cd12, 0x1cd13, 0x1cd14, 0x1cd15, 0x1cd16, 0x1cd17,
+  0x1cd18, 0x1cd19, 0x1cd1a, 0x1cd1b, 0x1cd1c, 0x1cd1d, 0x1cd1e, 0x1cd1f, 0x2590, 0x1cd20, 0x1cd21, 0x1cd22, 0x1cd23, 0x1cd24, 0x1cd25, 0x1cd26,
+  0x1cd27, 0x1cd28, 0x1cd29, 0x1cd2a, 0x1cd2b, 0x1cd2c, 0x1cd2d, 0x1cd2e, 0x1cd2f, 0x1cd30, 0x1cd31, 0x1cd32, 0x1cd33, 0x1cd34, 0x1cd35, 0x1fb85,
+  0x1cea3, 0x1cd36, 0x1cd37, 0x1cd38, 0x1cd39, 0x1cd3a, 0x1cd3b, 0x1cd3c, 0x1cd3d, 0x1cd3e, 0x1cd3f, 0x1cd40, 0x1cd41, 0x1cd42, 0x1cd43, 0x1cd44,
+  0x2596, 0x1cd45, 0x1cd46, 0x1cd47, 0x1cd48, 0x258c, 0x1cd49, 0x1cd4a, 0x1cd4b, 0x1cd4c, 0x259e, 0x1cd4d, 0x1cd4e, 0x1cd4f, 0x1cd50, 0x259b,
+  0x1cd51, 0x1cd52, 0x1cd53, 0x1cd54, 0x1cd55, 0x1cd56, 0x1cd57, 0x1cd58, 0x1cd59, 0x1cd5a, 0x1cd5b, 0x1cd5c, 0x1cd5d, 0x1cd5e, 0x1cd5f, 0x1cd60,
+  0x1cd61, 0x1cd62, 0x1cd63, 0x1cd64, 0x1cd65, 0x1cd66, 0x1cd67, 0x1cd68, 0x1cd69, 0x1cd6a, 0x1cd6b, 0x1cd6c, 0x1cd6d, 0x1cd6e, 0x1cd6f, 0x1cd70,
+  0x1cea0, 0x1cd71, 0x1cd72, 0x1cd73, 0x1cd74, 0x1cd75, 0x1cd76, 0x1cd77, 0x1cd78, 0x1cd79, 0x1cd7a, 0x1cd7b, 0x1cd7c, 0x1cd7d, 0x1cd7e, 0x1cd7f,
+  0x1cd80, 0x1cd81, 0x1cd82, 0x1cd83, 0x1cd84, 0x1cd85, 0x1cd86, 0x1cd87, 0x1cd88, 0x1cd89, 0x1cd8a, 0x1cd8b, 0x1cd8c, 0x1cd8d, 0x1cd8e, 0x1cd8f,
+  0x2597, 0x1cd90, 0x1cd91, 0x1cd92, 0x1cd93, 0x259a, 0x1cd94, 0x1cd95, 0x1cd96, 0x1cd97, 0x2590, 0x1cd98, 0x1cd99, 0x1cd9a, 0x1cd9b, 0x259c,
+  0x1cd9c, 0x1cd9d, 0x1cd9e, 0x1cd9f, 0x1cda0, 0x1cda1, 0x1cda2, 0x1cda3, 0x1cda4, 0x1cda5, 0x1cda6, 0x1cda7, 0x1cda8, 0x1cda9, 0x1cdaa, 0x1cdab,
+  0x2582, 0x1cdac, 0x1cdad, 0x1cdae, 0x1cdaf, 0x1cdb0, 0x1cdb1, 0x1cdb2, 0x1cdb3, 0x1cdb4, 0x1cdb5, 0x1cdb6, 0x1cdb7, 0x1cdb8, 0x1cdb9, 0x1cdba,
+  0x1cdbb, 0x1cdbc, 0x1cdbd, 0x1cdbe, 0x1cdbf, 0x1cdc0, 0x1cdc1, 0x1cdc2, 0x1cdc3, 0x1cdc4, 0x1cdc5, 0x1cdc6, 0x1cdc7, 0x1cdc8, 0x1cdc9, 0x1cdca,
+  0x1cdcb, 0x1cdcc, 0x1cdcd, 0x1cdce, 0x1cdcf, 0x1cdd0, 0x1cdd1, 0x1cdd2, 0x1cdd3, 0x1cdd4, 0x1cdd5, 0x1cdd6, 0x1cdd7, 0x1cdd8, 0x1cdd9, 0x1cdda,
+  0x2584, 0x1cddb, 0x1cddc, 0x1cddd, 0x1cdde, 0x2599, 0x1cddf, 0x1cde0, 0x1cde1, 0x1cde2, 0x259f, 0x1cde3, 0x2586, 0x1cde4, 0x1cde5, 0x2588,
+]
+
 /** A braille dot buffer over a rect: 2×4 dots a cell; each cell keeps its brightest color. */
 class Dots {
   mask: Uint8Array
@@ -38,12 +62,18 @@ class Dots {
     const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))))
     for (let k = 0; k <= n; k++) this.set(x0 + ((x1 - x0) * k) / n, y0 + ((y1 - y0) * k) / n, level)
   }
-  draw(ctx: Ctx, r: Rect, color: (level: number) => number, bgOf: (row: number) => number = () => ctx.tk.panel): void {
+  /**
+   * The dots as braille, or (`solid`, where the terminal draws octants) as octants: the same 2×4
+   * grid, filled sub-cells, so lines are continuous strokes.
+   */
+  draw(ctx: Ctx, r: Rect, color: (level: number) => number, bgOf: (row: number) => number = () => ctx.tk.panel, solid = false): void {
+    const octants = solid && !!ctx.octants
     for (let j = 0; j < this.h; j++) {
       for (let i = 0; i < this.w; i++) {
         const k = j * this.w + i
         const m = this.mask[k]!
-        if (m) ctx.cv.cell(r.x + i, r.y + j, 0x2800 + m, color(this.level[k]!), bgOf(j))
+        if (!m) continue
+        ctx.cv.cell(r.x + i, r.y + j, octants ? OCTANT_CHARS[brailleToOctant(m)]! : 0x2800 + m, color(this.level[k]!), bgOf(j))
       }
     }
   }
@@ -231,8 +261,9 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
   const H = r.h * 4
   const horizon = H * 0.34
   // Mesh density by size: about a depth line per row (fewer when short), a cross line per 3 cols.
-  const nz = Math.max(6, Math.min(26, Math.round(r.h * (r.h < 14 ? 0.75 : 1.1))))
-  const nx = Math.max(10, Math.min(48, Math.round(r.w / 3)))
+  // Solid strokes (octants) need room between lines: sparser in short panels.
+  const nz = Math.max(4, Math.min(26, Math.round(r.h * (r.h < 14 ? 0.5 : 1.1))))
+  const nx = Math.max(8, Math.min(48, Math.round(r.w / (r.h < 14 ? 4 : 3))))
   const profiles = p.motion.profiles
   const music = (u: number, j: number) => {
     const prof = profiles[Math.max(0, profiles.length - 1 - Math.floor((j / nz) * profiles.length))]
@@ -284,7 +315,7 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
     prevRow = row
   }
   // The far crests brightest, the near floor toward accent-dim.
-  dots.draw(ctx, r, (l) => (l < 0.35 ? ctx.tk.accent : mix(ctx.tk.accent, ctx.tk.accentDim, Math.min(1, (l - 0.35) / 0.65))))
+  dots.draw(ctx, r, (l) => (l < 0.35 ? ctx.tk.accent : mix(ctx.tk.accent, ctx.tk.accentDim, Math.min(1, (l - 0.35) / 0.65))), undefined, true)
 }
 
 /** E18's skyline: peaks near both sides, a lower range in the middle (0 … 1 across). */
@@ -565,4 +596,11 @@ export function synthSun(ctx: Ctx, r: Rect, p: { motion: SunMotion }): void {
   }
   for (let k = -10; k <= 10; k++) dots.line(W / 2 + k * 1.5, 0, W / 2 + (k / 10) * W * 1.2, H - 1, 0.55)
   dots.draw(ctx, floor, (l) => ramp(tk, 0.3 + 0.6 * l))
+}
+
+/** A braille dot mask (dots 1-8) as an octant mask (bit = 2·row + column). */
+function brailleToOctant(m: number): number {
+  // Braille: column 0 rows 0-3 = bits 0,1,2,6; column 1 = bits 3,4,5,7.
+  const at = (bit: number) => (m >> bit) & 1
+  return at(0) | (at(3) << 1) | (at(1) << 2) | (at(4) << 3) | (at(2) << 4) | (at(5) << 5) | (at(6) << 6) | (at(7) << 7)
 }
