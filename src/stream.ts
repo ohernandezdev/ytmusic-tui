@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process"
+import { toolCookies } from "./config.ts"
 import { findExecutable } from "./doctor.ts"
+import { runtimeDir } from "./paths.ts"
 
 const PREFETCH_PARALLEL = 2
 // The web music client, without the watch page and its configs: about 2.5 s instead of 4.5 s per
@@ -105,7 +107,8 @@ export class Streams {
     const ytdlp = this.ytdlp
     if (!ytdlp) return Promise.reject(new Error("yt-dlp not found"))
     const args = ["-f", this.format(), "-g", "--js-runtimes", "node", "--no-warnings", "--no-playlist", ...extra]
-    if (this.cookies) args.push("--cookies", this.cookies)
+    // A copy: yt-dlp rewrites the file it's given (config.ts toolCookies).
+    if (this.cookies) args.push("--cookies", toolCookies(this.cookies, runtimeDir()))
     args.push(`https://music.youtube.com/watch?v=${id}`)
     return new Promise((resolve, reject) => {
       execFile(ytdlp, args, { timeout: 30_000, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {

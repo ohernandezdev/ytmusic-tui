@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 
@@ -102,4 +102,22 @@ export function writePrivate(path: string, contents: string): void {
 
 export function hasCookies(): boolean {
   return existsSync(cookiesPath())
+}
+
+let toolCopyOf = ""
+/**
+ * The cookies for yt-dlp (and mpv's ytdl hook): a private copy in `dir` (the runtime dir), made
+ * again whenever `src` changes. yt-dlp writes its cookie jar back into the file it's given, and
+ * YouTube's answers can expire the session cookies in it (SID, SAPISID, __Secure-1PSID…): given
+ * the real file, every stream lookup could sign the account out of ytm. The copy is theirs to rewrite.
+ */
+export function toolCookies(src: string, dir: string): string {
+  const dest = join(dir, "cookies.tools.txt")
+  const stamp = `${src}|${statSync(src).mtimeMs}`
+  if (stamp !== toolCopyOf || !existsSync(dest)) {
+    copyFileSync(src, dest)
+    chmodSync(dest, 0o600)
+    toolCopyOf = stamp
+  }
+  return dest
 }

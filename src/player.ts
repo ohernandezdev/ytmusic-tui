@@ -3,7 +3,8 @@ import { existsSync, rmSync } from "node:fs"
 import { connect, type Socket } from "node:net"
 import { join } from "node:path"
 import { findExecutable, installHint } from "./doctor.ts"
-import { ipcDir } from "./paths.ts"
+import { toolCookies } from "./config.ts"
+import { ipcDir, runtimeDir } from "./paths.ts"
 import { HLS_FORMAT } from "./stream.ts"
 
 export interface PlayerEvents {
@@ -78,7 +79,8 @@ export class Player {
       rmSync(this.socketPath, { force: true })
       const ytdlp = findExecutable("yt-dlp")
       const raw = ["js-runtimes=node"]
-      if (this.cookies) raw.unshift(`cookies=${this.cookies}`)
+      // A copy: yt-dlp rewrites the file it's given (config.ts toolCookies).
+      if (this.cookies) raw.unshift(`cookies=${toolCookies(this.cookies, runtimeDir())}`)
       const args = [
         "--idle=yes",
         "--no-video",
