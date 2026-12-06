@@ -85,7 +85,11 @@ test("A32 search shows Artists, Songs and Albums; Enter plays the song (mpv time
 })
 
 test("space pauses (mpv) and a paused screen draws 0 frames; space plays again", async () => {
+  // Esc in the results goes back to the input (A21); a second Esc leaves it.
   app.press("escape")
+  assert.equal(ytm.state.search.focused, true)
+  app.press("escape")
+  assert.equal(ytm.state.search.focused, false)
   ytm.state.focus = "player"
   app.press("space")
   await waitFor(async () => (await mpv("pause")) === true, 5000, "mpv pause")

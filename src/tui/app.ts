@@ -1079,7 +1079,10 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     if (key.name === "escape" || (key.name === "backspace" && s.focus !== "search")) {
       if (s.fullscreen) s.fullscreen = false
       else if (s.vizOverlay) s.vizOverlay = false
-      else if (!goBack()) return key.name === "escape"
+      else if (goBack()) return true
+      // A21: Esc in the results goes back to the input, keeping the text.
+      else if (s.view === "search" && s.focus === "list" && key.name === "escape") focusSearch(true)
+      else return key.name === "escape"
       return true
     }
     if (s.focus === "nav") {
@@ -1087,6 +1090,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       if (key.name === "down" || ch === "j") s.navCursor = Math.min(n - 1, s.navCursor + 1)
       else if (key.name === "up" || ch === "k") s.navCursor = Math.max(0, s.navCursor - 1)
       else if (key.name === "home") s.navCursor = 0
+      // A22: ← and → don't seek or skip from the nav.
+      else if (key.name === "left" || key.name === "right") return true
       else if (key.name === "end") s.navCursor = n - 1
       else if (key.name === "enter") {
         const i = s.navCursor
@@ -1467,7 +1472,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     if (ui.images === "kitty") return true
     if (ui.images !== "auto" || process.env.TMUX || process.env.STY) return false
     const e = process.env
-    return e.TERM === "xterm-kitty" || !!e.KITTY_WINDOW_ID || e.TERM_PROGRAM === "ghostty" || e.TERM_PROGRAM === "WezTerm"
+    return e.TERM === "xterm-kitty" || !!e.KITTY_WINDOW_ID || /^(ghostty|wezterm)$/i.test(e.TERM_PROGRAM ?? "")
   }
   // sixel and iTerm2 aren't drawable through tui: they fall back to sextants (DESIGN-ISSUES #12).
   const engine = (): CellEngine | null => (ui.images === "off" ? null : ui.images === "half" ? "half" : ui.images === "octant" ? "octant" : "sextant")
@@ -1605,8 +1610,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       const dur = vm.dur
       const cell = dur > 0 ? (dur / Math.max(1, W)) * 1000 : toSecond
       wakeIn(Math.min(toSecond, cell, longBlur ? 1000 : Infinity) + 5)
-      // The playing row's indicator moves every 300 ms.
-      if (!longBlur) wakeIn(300 - (now % 300))
+      // The playing row's indicator moves every 300 ms, when a list with it is on screen.
+      const listShown = layout === "mobile" && s.view !== "home"
+      if (!longBlur && listShown && s.view !== "search") wakeIn(300 - (now % 300))
     }
     if (W && s.quitArmed && now - s.quitArmed < QUIT_MS) wakeIn(QUIT_MS - (now - s.quitArmed))
     frameCount++

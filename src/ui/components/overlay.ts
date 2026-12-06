@@ -1,4 +1,5 @@
 /** §6.11 toast, §6.12 menu, §11.4 fault block, §11.5 empty states. */
+import { wrap } from "tui"
 import { BOLD, box, type Ctx, ellipsize, hit, hline, type OnHit, padTo, type Rect, type State, width } from "./core.ts"
 import { keycap, keycapWidth } from "./keycap.ts"
 
@@ -108,15 +109,21 @@ export interface FaultProps {
   onKey?: OnHit
 }
 
-/** §11.4 Now Playing fault block: `✕` + title (H1 text), the help (text-2), the fix's keycap. Rows used. */
+/**
+ * §11.4 Now Playing fault block: `✕` + title (H1 text), the help (text-2), the fix's keycap. The
+ * title and help wrap (up to 2 and 3 lines) so the fix is never cut off. Rows used.
+ */
 export function faultBlock(ctx: Ctx, x: number, y: number, w: number, p: FaultProps): number {
   const { cv, tk } = ctx
   const color = p.state === "disabled" ? tk.disabled : p.color === "error" ? tk.error : tk.warn
   cv.put(x, y, "✕", color, tk.panel, BOLD)
-  cv.put(x + 2, y, ellipsize(p.title, w - 2), tk.text, tk.panel, BOLD)
-  cv.put(x, y + 1, ellipsize(p.help, w), tk.text2, tk.panel)
-  keycap(ctx, x, y + 3, { key: p.key, on: p.onKey, state: p.state === "hover" ? "hover" : p.state === "active" ? "active" : "normal" })
-  return 4
+  const title = wrap(p.title, Math.max(1, w - 2)).slice(0, 2)
+  title.forEach((l, i) => cv.put(x + 2, y + i, ellipsize(l, w - 2), tk.text, tk.panel, BOLD))
+  const help = wrap(p.help, Math.max(1, w)).slice(0, 3)
+  help.forEach((l, i) => cv.put(x, y + title.length + i, ellipsize(l, w), tk.text2, tk.panel))
+  const ky = y + title.length + help.length + 1
+  keycap(ctx, x, ky, { key: p.key, on: p.onKey, state: p.state === "hover" ? "hover" : p.state === "active" ? "active" : "normal" })
+  return ky - y + 1
 }
 
 /** §11.5 empty state: one `text-2` line (centered), optional `text-3` hint under it. */
