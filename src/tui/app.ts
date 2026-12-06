@@ -26,6 +26,7 @@ import { ByteLru } from "../art.ts"
 import { nerdFontInstalled, nerdMonoAvailable } from "../fonts.ts"
 import { colorDepth, detectTerminal, fontTipOf, FRAME_SETTINGS, type FrameSetting, frameStyle, parseXtversion } from "../ui/terminal.ts"
 import { encodeSixel, fitPixels } from "../ui/sixel.ts"
+import { KittyStore } from "../ui/kitty-store.ts"
 import { ratios, ACCENT_PRESETS, BG_PRESETS } from "../ui/tokens.ts"
 import type { SettingsItem } from "../ui/components/overlay.ts"
 import { albumAccent, BASIC_16, derive, NEON, quantize, ThemeFade, type Tokens } from "../ui/tokens.ts"
@@ -162,6 +163,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   const iconImages = new IconImages(redraw, createImage)
   // In-process images (the progress bar…): drawn on demand, cached by look and cell size.
   const pixImages = new ByteLru<Image>(4 << 20)
+  // YTM_KITTY_BUDGET (MB): a smaller budget for the long-session check (scripts/resize-ghostty.ts).
+  const kittyStore = new KittyStore(Number(process.env.YTM_KITTY_BUDGET) > 0 ? Number(process.env.YTM_KITTY_BUDGET) * 1048576 : undefined)
   const pixImage = (key: string, cols: number, rows: number, draw: (w: number, h: number) => Uint8Array | null): Image | null => {
     const w = Math.max(4, Math.round(cols * cellPx.w * 2))
     const h = Math.max(4, Math.round(rows * cellPx.h * 2))
@@ -195,6 +198,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   let accentNow = accentOf()
   const fade = new ThemeFade(derive(ui.bg, accentNow, { album: ui.accent === "album" }))
   function retheme(now = performance.now()): void {
+    kittyStore.refresh()
     const a = accentOf()
     const next = derive(ui.bg, a, { album: ui.accent === "album" })
     accentNow = a
@@ -2228,6 +2232,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const now = started
     const dt = Math.min(0.05, (now - lastView) / 1000)
     lastView = now
+    // A new size: the terminal's images are dropped and the visible ones sent again (kitty-store.ts).
+    if (W !== f.rect.columns || H !== f.rect.rows) kittyStore.refresh()
     W = f.rect.columns
     H = f.rect.rows
     const row = pickLayout(W, H)
@@ -2342,7 +2348,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     drawScreen(vm)
     // Screenshot runs (YTM_MARKS): the element rects for the fidelity crops, when they change.
     if (MARKS) {
-      const json = JSON.stringify({ cols: W, rows: H, marks: Object.fromEntries(canvas.marks) })
+      // …and every image's cells (icons, buttons, covers): the resize check looks for ink in each.
+      const json = JSON.stringify({ cols: W, rows: H, marks: Object.fromEntries(canvas.marks), images: canvas.images.map(({ x, y, w, h }) => ({ x, y, w, h })) })
       if (json !== marksWritten) {
         marksWritten = json
         try {
@@ -2357,6 +2364,12 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     // 16 colors: terminals show bold dark text in its bright variant (black → grey): no bold there.
     if (depth() === "16") canvas.unboldDark(BASIC_16.slice(0, 8))
     canvas.imageMode = sixel() ? "sixel" : "kitty"
+    // Kitty: the deletes that keep the terminal's image storage bounded go out before this
+    // frame's images (a placement never outlives its image: kitty-store.ts).
+    if (canvas.imageMode === "kitty" && kitty()) {
+      const pre = kittyStore.frame(canvas.images.map((i) => i.image))
+      if (pre) process.stdout.write(pre)
+    }
     canvas.flush(f)
     if (canvas.imageMode === "sixel") queueSixel()
     canvas.settle()

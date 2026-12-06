@@ -4,7 +4,7 @@
  * box drawing. One isolated daemon (temp XDG dirs, volume 0, audio from a local HTTP server so no
  * YouTube stream is needed); one Ghostty window per shot. Every process it starts is killed.
  */
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { mkdirSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { build, demoEnv, MAIN as main, ROOT } from "./demo-env.ts"
@@ -120,5 +120,10 @@ try {
   }
 } finally {
   await cleanup()
+}
+// Images survive resizes, theme changes and a long session (the owner's empty squares).
+if (!only.length || only.includes("images")) {
+  const check = spawnSync(process.execPath, [join(ROOT, "scripts", "resize-ghostty.ts"), join(out, "resize")], { stdio: "inherit" })
+  if (check.status !== 0) process.exit(1)
 }
 process.exit(0)

@@ -29,6 +29,15 @@ export interface GhosttyShot {
   terminal?: "ghostty" | "xterm" | "ptyxis"
   /** xterm's TERM (`-tn`): xterm (16 colors), xterm-256color. */
   termName?: string
+  /**
+   * Steps after `before`, each followed by a capture to `out` with `-<name>` before `.png`: the
+   * window resized to `cols`×`rows` cells (as a user drags it) and/or an action run.
+   */
+  steps?: { name: string; cols?: number; rows?: number; run?: () => Promise<void> | void; waitMs?: number }[]
+  /** Extra Ghostty config lines (`image-storage-limit = …`). */
+  config?: string[]
+  /** Called after each capture (the first and every step's) with its file. */
+  onCapture?: (png: string) => void
 }
 
 /** One capture: Xvfb + Ghostty at `cols`×`rows` cells, cropped to the window. */
@@ -39,7 +48,7 @@ export async function ghosttyShot(o: GhosttyShot): Promise<void> {
   const conf = mkdtempSync(join(tmpdir(), "ytm-ghostty-"))
   writeFileSync(
     join(conf, "config"),
-    [`font-size = ${o.fontSize ?? 12}`, "window-decoration = false", `window-width = ${o.cols}`, `window-height = ${o.rows}`, "background = #070b09", "foreground = #e5f4e9", "window-padding-x = 0", "window-padding-y = 0", "confirm-close-surface = false", "resize-overlay = never"].join("\n") + "\n",
+    [`font-size = ${o.fontSize ?? 12}`, "window-decoration = false", `window-width = ${o.cols}`, `window-height = ${o.rows}`, "background = #070b09", "foreground = #e5f4e9", "window-padding-x = 0", "window-padding-y = 0", "confirm-close-surface = false", "resize-overlay = never", ...(o.config ?? [])].join("\n") + "\n",
   )
   const procs: ChildProcess[] = []
   try {
@@ -75,11 +84,29 @@ export async function ghosttyShot(o: GhosttyShot): Promise<void> {
     await o.before?.()
     if (o.before) await sleep(1500)
     const raw = join(conf, "raw.png")
-    execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "x11grab", "-video_size", "2560x1600", "-i", `:${display}`, "-frames:v", "1", raw])
-    // Crop to the terminal's window: its geometry from the X server (no window manager, so it sits
-    // at its own position). cropdetect cut dark rows off small windows; it stays as the fallback.
-    const crop = windowCrop(display) ?? cropDetect(raw)
-    execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-i", raw, ...(crop ? ["-vf", `crop=${crop}`] : []), o.out])
+    const capture = (out: string) => {
+      execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "x11grab", "-video_size", "2560x1600", "-i", `:${display}`, "-frames:v", "1", raw])
+      // Crop to the terminal's window: its geometry from the X server (no window manager, so it
+      // sits at its own position). cropdetect cut dark rows off small windows; it stays the fallback.
+      const crop = windowCrop(display) ?? cropDetect(raw)
+      execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-i", raw, ...(crop ? ["-vf", `crop=${crop}`] : []), out])
+      o.onCapture?.(out)
+    }
+    capture(o.out)
+    let cur = [o.cols, o.rows]
+    for (const step of o.steps ?? []) {
+      if (step.cols && step.rows) {
+        // The cell size from the window's current size and the shot's cols×rows.
+        const win = windowCrop(display)?.split(":").map(Number)
+        const [cw, ch] = win ? [win[0]! / cur[0]!, win[1]! / cur[1]!] : [10, 21]
+        const id = spawnSync("xdotool", ["search", "--onlyvisible", "--class", "ghostty"], { encoding: "utf8", env: { ...process.env, DISPLAY: `:${display}` } }).stdout.trim().split("\n").at(-1)
+        if (id) spawnSync("xdotool", ["windowsize", id, String(Math.round(step.cols * cw)), String(Math.round(step.rows * ch))], { env: { ...process.env, DISPLAY: `:${display}` } })
+        cur = [step.cols, step.rows]
+      }
+      await step.run?.()
+      await sleep(step.waitMs ?? 3000)
+      capture(o.out.replace(/\.png$/, `-${step.name}.png`))
+    }
   } finally {
     // Ghostty first, then Xvfb with SIGTERM (it removes its socket and lock), SIGKILL if it hangs.
     // A detached child (Ptyxis's D-Bus session) leads its own process group: signal the group.
