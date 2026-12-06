@@ -81,7 +81,11 @@ export async function runCommand(command: string, args: string[]): Promise<numbe
         const [sub, ...more] = flags.rest
         if (sub === "add") {
           const result = await call("queue.add", { query: more.join(" "), when: flags.bools.has("next") ? "next" : "queue" })
-          print(flags, result, () => `Queued ${result.queued} · ${result.length} in queue`)
+          print(flags, result, () =>
+            result.queued === 1
+              ? `queued #${result.position}: ${result.track?.title ?? ""}${result.track?.artists ? ` — ${result.track.artists}` : ""}`
+              : `queued ${result.queued} songs: #${result.position}–#${result.last}`,
+          )
           return 0
         }
         if (sub === "rm" || sub === "remove") {

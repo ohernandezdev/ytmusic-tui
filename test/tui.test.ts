@@ -14,7 +14,7 @@ let client: Client
 
 const screen = () => app.screen()
 const dump = (label: string) => console.log(`\n--- ${label} (${app.screen().length} rows) ---\n${app.screen().join("\n")}\n---`)
-/** The windowshade bar: row 0 at 80×24. */
+/** The windowshade bar: row 0 at 81×22 (the small layout). */
 const shade = () => screen()[0] ?? ""
 /** An mpv property, or null while mpv has none (idle, loading). */
 const mpv = (property: string) => client.call("debug.mpv", { property }).catch(() => null)
@@ -28,7 +28,7 @@ const tick = async (ms: number) => {
 
 before(async () => {
   ytm = createYtm()
-  app = createTestApp({ ...ytm.options, columns: 80, rows: 24 })
+  app = createTestApp({ ...ytm.options, columns: 81, rows: 22 })
   client = await Client.connect()
   await waitFor(() => ytm.state.connected, 10_000, "the TUI to reach the daemon")
 })
@@ -39,7 +39,7 @@ after(async () => {
   await env.cleanup()
 })
 
-test("0. idle (nothing playing): no frames for 1 s; 80×24 opens in windowshade", async () => {
+test("0. idle (nothing playing): no frames for 1 s; 81×22 opens in windowshade", async () => {
   // Everything the UI loads at start (home, account, library, taste) has arrived and been drawn.
   await waitFor(() => !ytm.state.home.loading && ytm.state.accountKnown && (ytm.state.library.loaded || !ytm.state.signedIn) && ytm.state.taste.artists.length > 0, 90_000, "the start-up data")
   await sleep(500)
@@ -61,7 +61,7 @@ test("1. search 'Daft Punk Get Lucky' → a Get Lucky row within 10 s", async ()
   app.press("enter")
   await waitFor(() => ytm.state.search.results.length > 0 && screen().some((l) => /\d\s+Get Lucky/.test(l)), 10_000, "a Get Lucky row")
   console.log(`search: results on screen ${Math.round(performance.now() - started)} ms after Enter (daemon reply ${Math.round(ytm.state.search.lastMs)} ms)`)
-  dump("Search 80×24")
+  dump("Search 81×22")
 })
 
 test("2. Enter → mpv time-pos > 1 s within 10 s; ▶ and the track in the windowshade", async () => {
@@ -110,7 +110,7 @@ test("stream info: live kbps, kHz and channels from mpv", async () => {
   console.log(`stream: ${s.kbps} kbps · ${s.khz} kHz · ${s.channels} ch`)
   app.press("5")
   await waitFor(() => screen().some((l) => /\d+ kbps · \d+ kHz/.test(l)), 3000, "kbps · kHz in Now Playing")
-  dump("Now Playing 80×24")
+  dump("Now Playing 81×22")
   app.press("5")
 })
 
@@ -134,7 +134,7 @@ test("t → remaining time (−m:ss); s → the next skin, crossfaded; w toggles
   assert.match(shade(), /◆ ▶/)
   app.press("w")
   assert.ok(screen()[0]!.includes("Y T M"))
-  app.resize(80, 24)
+  app.resize(81, 22)
 })
 
 test("EQ: a real mpv superequalizer, from the EQ window's keys", async () => {
@@ -154,16 +154,18 @@ test("EQ: a real mpv superequalizer, from the EQ window's keys", async () => {
   app.press("o")
   await waitFor(async () => (await af()).includes("superequalizer"), 5000, "EQ on")
   await client.call("eq.set", { preset: "Flat" })
-  app.resize(80, 24)
+  app.resize(81, 22)
 })
 
-test("6. resize to 60×20 → the size message", () => {
+test("6. resize to 60×20 → the small layout, no size message; 11×1 → the short message", () => {
   app.resize(60, 20)
   const s = screen()
-  assert.ok(s.some((l) => l.includes("Terminal too small")), s.join("\n"))
-  assert.ok(s.some((l) => l.includes("need 80×24 · have 60×20")))
-  dump("too small 60×20")
-  app.resize(80, 24)
+  assert.ok(!s.some((l) => l.includes("Terminal too small")), s.join("\n"))
+  assert.match(s[0]!, /◆ [▶■❚]/)
+  dump("small 60×20")
+  app.resize(11, 1)
+  assert.equal(screen()[0]!.trim(), "too small")
+  app.resize(81, 22)
 })
 
 test("7. signed in: Library shows ≥ 1 playlist; opening one shows ≥ 1 track", async () => {
@@ -187,7 +189,7 @@ test("7. signed in: Library shows ≥ 1 playlist; opening one shows ≥ 1 track"
   app.press("escape")
   app.press("4")
   dump("Queue 160×48")
-  app.resize(80, 24)
+  app.resize(81, 22)
 })
 
 test("14. pause freezes the analysis: no visualizer frames, only the clock's 1 Hz blink", async () => {

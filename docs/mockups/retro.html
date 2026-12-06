@@ -413,9 +413,9 @@ function win(id, x, y, w, h, title, opt = {}) {
   const led = opt.agent ? (foc ? T.amber : T.amber2) : (foc ? T.lit : T.ledOff);
   cell(x + 2, y, GL.dia, led, T.titleBg);
   put(x + 3, y, ' ' + spaced(title) + ' ', foc ? T.titleText : T.titleDim, T.titleBg, BOLD);
-  put(x + w - 7, y, ' – ', T.ink2, T.titleBg); put(x + w - 4, y, ' × ', T.ink2, T.titleBg);
-  for (let j = y + 1; j < y + h - 1; j++) { cell(x, j, GL.l8, T.hi, T.metal); cell(x + w - 1, j, GL.r8, T.shadow, T.metal); }
-  cell(x, y + h - 1, GL.bl, T.hi, T.metal); for (let i = 1; i < w - 1; i++) cell(x + i, y + h - 1, GL.bot8, T.shadow, T.metal); cell(x + w - 1, y + h - 1, GL.br, T.shadow, T.metal);
+  // Joined frame: rails │ and bottom ─ meet the ╭╮╰╯ corners; the bevel is in the colors.
+  for (let j = y + 1; j < y + h - 1; j++) { cell(x, j, GL.lightV, T.hi, T.metal); cell(x + w - 1, j, GL.lightV, T.shadow, T.metal); }
+  cell(x, y + h - 1, GL.bl, T.hi, T.metal); for (let i = 1; i < w - 1; i++) cell(x + i, y + h - 1, GL.lightH, T.shadow, T.metal); cell(x + w - 1, y + h - 1, GL.br, T.shadow, T.metal);
   setClip(x + 1, y + 1, x + w - 1, y + h - 1);
 }
 function well(x, y, w, h, o = {}) {
@@ -750,11 +750,9 @@ function drawML(X, Y, W, H) {
   // status bar
   const st = Y + H - 2, total = SONGS.reduce((a, s) => a + secs(s[3]), 0);
   const counts = lib === 'search' ? `12 songs · ${mmss(total)}` : (compact ? '12 albums' : '12 albums · Listen again');
-  let cx = put(sx, st, counts, T.ink2, T.metal) + 3;
-  cx = button(cx, st, ' ▶ PLAY ', 'mlplay', { fn: () => { if (audio.paused) togglePlay(); } });
-  cx = button(cx, st, ' + QUEUE ', 'mlq', { fn: () => showToast('✓ ADDED TO QUEUE', 'lit') });
-  if (!compact) button(cx, st, ' ◎ RADIO ', 'mlradio', { fn: () => showToast('RADIO ▸ DAFT PUNK', 'lit') });
-  keycaps(X + W - 4, st, compact ? [['Enter', 'play'], ['a', 'queue']] : [['Enter', 'play'], ['a', 'queue'], ['Tab', 'focus']], true);
+  // Counts left, keycaps right: no row-action buttons (double click, Enter, keys and the context menu do that).
+  put(sx, st, counts, T.ink2, T.metal);
+  keycaps(X + W - 4, st, compact ? [['Enter', 'play'], ['a', 'queue'], ['m', 'menu']] : [['Enter', 'play'], ['a', 'queue'], ['m', 'menu'], ['Tab', 'focus']], true);
 }
 function drawArt(X, Y) {
   win('art', X, Y, 50, 28, 'ALBUM ART');
@@ -816,22 +814,23 @@ function drawShadeBar(X, Y, W) {
   noClip(); wins.push({ id: 'shade', x: X, y: Y, w: W, h: 1 });
   const foc = focus === 'shade', bg = T.titleBg;
   fill(X, Y, W, 1, SP, T.ink, bg);
-  cell(X, Y, GL.l8, T.hi, bg); cell(X + W - 1, Y, GL.r8, T.shadow, bg);
-  cell(X + 2, Y, GL.dia, foc ? T.lit : T.ledOff, bg);
-  drawStatusGlyph(X + 4, Y, bg);
+  cell(X + 1, Y, GL.dia, foc ? T.lit : T.ledOff, bg);
+  drawStatusGlyph(X + 3, Y, bg);
   const st = state(), off = st === 'pause' && (now % 1000) >= 500;
   const t = curTime(), ts = (showRemain ? '-' : '') + MMSS(showRemain ? dur - t : t);
-  rput(X + 11, Y, ts, off ? T.ghost : T.lit, bg, BOLD); hit(X + 6, Y, 6, 1, () => showRemain = !showRemain);
-  drawMarquee(X + 14, Y, 32, bg);
-  cell(X + 48, Y, GL.r8, T.shadow, bg); cell(X + 59, Y, GL.l8, T.hi, bg);
-  const f = dur ? t / dur : 0, kx = X + 49 + Math.round(f * 9);
-  for (let i = 0; i < 10; i++) { const x = X + 49 + i; cell(x, Y, x < kx ? GL.heavyH : GL.lightH, x < kx ? T.lit2 : T.groove1, bg); }
+  rput(X + 10, Y, ts, off ? T.ghost : T.lit, bg, BOLD); hit(X + 5, Y, 6, 1, () => showRemain = !showRemain);
+  const mw = W - 41;
+  drawMarquee(X + 13, Y, mw, bg);
+  const sx = X + 13 + mw + 2;
+  cell(sx, Y, GL.r8, T.shadow, bg); cell(sx + 11, Y, GL.l8, T.hi, bg);
+  const f = dur ? t / dur : 0, kx = sx + 1 + Math.round(f * 9);
+  for (let i = 0; i < 10; i++) { const x = sx + 1 + i; cell(x, Y, x < kx ? GL.heavyH : GL.lightH, x < kx ? T.lit2 : T.groove1, bg); }
   cell(kx, Y, GL.dot, T.knob, bg);
-  hit(X + 49, Y, 10, 1, seekFn(X + 49, 10), true);
+  hit(sx + 1, Y, 10, 1, seekFn(sx + 1, 10), true);
   const tr = [['◀◀', () => { if (started) audio.currentTime = 0; }], ['▶', () => { if (audio.paused) togglePlay(); }, st === 'play'], ['❚❚', () => togglePlay(), st === 'pause'], ['■', () => { audio.pause(); if (started) audio.currentTime = 0; }], ['▶▶', () => showToast('▶▶ NEXT: INSTANT CRUSH', 'lit')]];
-  let cx = X + 61;
+  // The transport ends the bar, with 1 col of margin; no – × (the terminal has its own).
+  let cx = sx + 13;
   tr.forEach(([g, fn, on]) => { [...g].forEach((c, k) => cell(cx + k, Y, cp(c) === 0x25B6 ? GL.play : cp(c) === 0x25C0 ? GL.back : cp(c) === 0x275A ? GL.pause : GL.stop, on ? T.lit : T.ink, bg)); hit(cx, Y, g.length, 1, fn); cx += g.length + 1; });
-  put(X + W - 7, Y, ' – ', T.ink2, bg); put(X + W - 4, Y, ' × ', T.ink2, bg);
 }
 
 // ---------------------------------------------------------------- compose

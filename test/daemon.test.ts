@@ -27,6 +27,25 @@ test("ytm play → status shows it playing", async () => {
   assert.match(now.stdout, /^Playing: Get Lucky/m)
 })
 
+test("ytm queue add → `queued #N: Title — Artist`; the RPC returns the position; queue.move puts a row next", async () => {
+  const r = ytm(["queue", "add", "tycho awake"])
+  assert.equal(r.code, 0, r.stderr)
+  const q = await client.call("queue.list")
+  const at = q.tracks.length - 1
+  const added = q.tracks[at]
+  assert.equal(added.by, "user")
+  assert.equal(r.stdout.trim(), `queued #${at - q.current}: ${added.title} — ${added.artists}`)
+  const rpc = await client.call("queue.add", { videoId: added.id })
+  assert.equal(rpc.position, rpc.index - q.current)
+  assert.equal(rpc.track.by, "user")
+  const moved = await client.call("queue.move", { from: rpc.index })
+  assert.equal(moved.position, 1)
+  const after = await client.call("queue.list")
+  assert.equal(after.tracks[after.current + 1].id, added.id)
+  await client.call("queue.remove", { index: after.current + 1 })
+  await client.call("queue.remove", { index: at })
+})
+
 test("analysis: bands are non-zero and ≥ 2 beats in 3 s", async () => {
   const started = Date.now()
   let maxBand = 0

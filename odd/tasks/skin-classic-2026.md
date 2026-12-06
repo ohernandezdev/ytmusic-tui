@@ -37,18 +37,19 @@ Grid: 160×48 terminal cells; a cell is 1 wide by 2 tall. Wherever a picture is 
 
 ## 2. Chrome
 
-- **Window**: title bar 1 row, then the body, then a bottom edge row.
+- **Window**: title bar 1 row, then the body, then a bottom edge row. The frame is drawn with box-drawing glyphs that join: corners `╭ ╮ ╰ ╯`, rails `│`, bottom edge `─`. The bevel lives in the colors, not in the glyph position: the left rail, `╭`, `╰` and the title bar's left end in metal-hi; the right rail, the bottom edge, `╮` and `╯` in metal-shadow.
   - Title bar on title-bg:
     - col 0 is `╭` in metal-hi; the last col is `╮` in metal-shadow.
     - At col 2: `◆` in lit (amber if the window shows agent content).
     - Then the title, uppercase, letter-spaced with one space between letters ("N O W   P L A Y I N G"), with 1 space of padding on each side, in title-text (title-text-dim when inactive).
-    - The rest of the row holds grooves: `═` in groove-1 on even cols, `─` in groove-2 on odd cols.
-    - At the right edge: `–` at w−6 and `×` at w−3, in ink-2.
-  - Body: col 0 is `▏` in metal-hi; the last col is `▕` in metal-shadow.
-  - Bottom row: `╰`, then `▁` in metal-shadow, then `╯`.
+    - The rest of the row, up to the col before `╮`, holds grooves: `═` in groove-1 on even cols, `─` in groove-2 on odd cols. No minimize / close controls: the terminal has its own.
+    - A right click on a title bar opens the Windows menu; a double click maximizes the window (or collapses it to windowshade for Main, EQ and Playlist).
+  - Body: col 0 is `│` in metal-hi; the last col is `│` in metal-shadow.
+  - Bottom row: `╰` in metal-hi, then `─` in metal-shadow, then `╯` in metal-shadow.
+  - Popup (the context menu): the same frame with a title bar holding only grooves; items in ink, shortcut keycaps right-aligned in ink-3, separators `─` in metal-shadow, the selected item on select with white text, disabled items in ink-3.
 - **Grain**: on metal cells holding no content, draw `░` in metal-grain where `(x·7 + y·13) mod 5 == 0`. It should read as brushed metal from a distance and be invisible up close.
 - **Docking**: windows sit flush against each other, edge to edge, like a docked stack. The desk shows only in a 1-col gutter between the left stack and the right window.
-- **LCD well**: a rectangle of lcd-bg. The cell row above it is `▁` in metal-shadow and the row below is `▔` in metal-hi (inset bevel). The cols on either side are `▕` metal-shadow on the left and `▏` metal-hi on the right.
+- **LCD well**: a rectangle of lcd-bg. The cell row above it is `▁` in metal-shadow and the row below is `▔` in metal-hi (inset bevel). The cols on either side are `▕` metal-shadow on the left and `▏` metal-hi on the right. Inside a window the well's border is the inner background, so it needs no corners.
 - **Scanlines**: in pixel-drawn LCD regions, the bottom pixel of each cell is multiplied by 0.9.
 - **Bloom**: in pixel-drawn LCD regions (the clock), an unlit pixel next to a lit one is bloom instead of ghost.
 - **Buttons** (1 row): left cap `▐` in metal-hi, the label centered on metal-face in ink, bold, then a right cap `▌` in metal-shadow.
@@ -97,7 +98,7 @@ Grid: 160×48 terminal cells; a cell is 1 wide by 2 tall. Wherever a picture is 
   - Scrollbar in the last col: track `│` `#1A1B24`, thumb `┃` lit-2.
 - **Tree**: expanders `▾`/`▸` in ink-2, section names in lit bold, children in lit-2, counts in ghost-bright `#2F6B45`. The selected node is select. The DJ section's mood shows in amber.
 - **Search field**: an LCD well holding the prompt `›` in lit, the text in lit, and a block cursor `█` blinking at 1 Hz. Placeholder `Search songs, albums, artists` in `#2F6B45`.
-- **Status bar** (bottom of Media Library): counts in ink-2, buttons, keycaps right-aligned.
+- **Status bar** (bottom of Media Library): counts in ink-2 on the left, keycaps right-aligned. No row-action buttons (play, queue, radio): rows act by double click, Enter, keys and the context menu. Each screen shows exactly one transport: the Main window's, the windowshade bar's or the Now Playing window's.
 
 ## 4. Skins (`s` cycles; 400 ms crossfade)
 
@@ -120,7 +121,7 @@ Grid: 160×48 terminal cells; a cell is 1 wide by 2 tall. Wherever a picture is 
 - Below them: Visualization at x 0–103, y 28–47, and Playlist at x 104–159, y 28–47.
 - The clock is scale 2 here. The progress bar is LCD segmented (`▌` per cell, lit / ghost).
 
-**Windowshade** (`w`): the main window collapses to one row: `◆ ▶ 01:23  Artist - Title ✦  ▕━━━━●──▏ ◀◀ ▶ ❚❚ ■ ▶▶`. At 80×24 the default is windowshade on top plus the Media Library below.
+**Windowshade** (`w`, Ctrl+W): the main window collapses to one row: `◆ ▶ 01:23  Artist - Title ✦  ▕━━━━●──▏ ◀◀ ▶ ❚❚ ■ ▶▶`. `◆` sits at col 1, no rails; the bar ends with the transport and 1 col of margin. The EQ and the Playlist collapse the same way (`◆ EQ ON Flat ▁▂▄▆…`, `◆ PLAYLIST 12 tracks · 48:10`). Which windows show at each size is the window manager's (odd/tasks/responsive.md).
 
 ## 6. Motion budget
 

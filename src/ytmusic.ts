@@ -19,8 +19,12 @@ export interface Track {
   /** A thumbnail URL, or "". */
   thumb: string
   year: string
-  /** Who queued it, when an agent did. */
-  by?: "agent"
+  /** Who queued it: an agent (its mood) or the user (queue add / play next), not the automix. */
+  by?: "agent" | "user"
+  /** The album's browse id (MPRE…), when known: "Go to album". */
+  albumId?: string
+  /** The first artist's channel id, when known: "Go to artist". */
+  artistId?: string
   /** Why the DJ picked it: "taste: Daft Punk", "similar to Justice", "radio from …". */
   reason?: string
   /** MUSIC_VIDEO_TYPE_ATV (official audio), _OMV (official video), _UGC… when known. */
@@ -63,7 +67,7 @@ export interface PlaylistView {
   /** The song count the page states, or "". */
   count: string
   owner: string
-  kind: "playlist" | "album"
+  kind: "playlist" | "album" | "artist"
   thumb: string
   tracks: Track[]
 }
@@ -111,6 +115,10 @@ export function trackOf(raw: Node): Track | null {
   }
   const videoType = str(config?.musicVideoType)
   if (videoType) track.videoType = videoType
+  const albumId = str(item.album?.id)
+  if (albumId) track.albumId = albumId
+  const artistId = str((Array.isArray(item.artists) ? item.artists[0] : item.author)?.channel_id)
+  if (artistId) track.artistId = artistId
   return track
 }
 

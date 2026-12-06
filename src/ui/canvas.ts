@@ -13,6 +13,8 @@ const CLUSTER = -1
 const CONT = -2
 
 const ASCII = /^[\x20-\x7e]*$/
+/** Anything that could make a cluster or a wide cell: combining marks, joiners, selectors, surrogates, CJK. */
+const COMPLEX = /[\u0300-\u036f\u0483-\u0489\u0591-\u05bd\u0610-\u061a\u064b-\u065f\u0e31-\u0e3a\u1100-\u115f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u20d0-\u20ff\u2e80-\ua4cf\uac00-\ud7a3\ud800-\udfff\uf900-\ufaff\ufe00-\ufe0f\ufe20-\ufe2f\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/
 const segmenter = new Intl.Segmenter()
 
 /** Text cut to `w` cells, ending in `…`, without dangling separators before it (as the mockup). */
@@ -38,6 +40,23 @@ export interface Hit {
   h: number
   fn: (x: number, y: number, phase: "down" | "move" | "up") => void
   drag?: boolean
+  /** A right click here opens this context menu. */
+  menu?: () => void
+  /** The wheel here: -1 up, 1 down. Such a hit takes no clicks. */
+  wheel?: (dir: number) => void
+}
+
+/** Where a window or another component was drawn: the tests check every cell is inside one. */
+export interface Region {
+  id: string
+  x: number
+  y: number
+  w: number
+  h: number
+  /** A window with the joined frame: ╭╮╰╯ corners, │ rails, ─ bottom. */
+  framed: boolean
+  /** No bottom edge (the mini window at 5–6 rows). */
+  open?: boolean
 }
 
 /**
@@ -53,6 +72,7 @@ export class Canvas {
   at = new Uint8Array(0)
   clusters = new Map<number, string>()
   hits: Hit[] = []
+  regions: Region[] = []
   private clip = [0, 0, 0, 0]
   private styleIds = new Map<number, number>()
 
@@ -60,17 +80,22 @@ export class Canvas {
     if (cols === this.cols && rows === this.rows) return
     this.cols = cols
     this.rows = rows
+    // The buffers only grow: a resize sweep allocates (and collects) nothing per size.
     const n = cols * rows
-    this.ch = new Int32Array(n)
-    this.fg = new Int32Array(n)
-    this.bg = new Int32Array(n)
-    this.at = new Uint8Array(n)
+    if (n > this.ch.length) {
+      const cap = Math.max(n, this.ch.length * 2)
+      this.ch = new Int32Array(cap)
+      this.fg = new Int32Array(cap)
+      this.bg = new Int32Array(cap)
+      this.at = new Uint8Array(cap)
+    }
   }
 
   begin(cols: number, rows: number): void {
     this.resize(cols, rows)
     this.clusters.clear()
     this.hits = []
+    this.regions = []
     this.noClip()
   }
 
@@ -97,7 +122,8 @@ export class Canvas {
     // Emoji presentation selectors: terminals disagree on their width (xterm.js 1, tui 2), so
     // "♥️" draws as "♥", one cell everywhere.
     if (s.includes("\uFE0F")) s = s.replaceAll("\uFE0F", "")
-    if (ASCII.test(s)) {
+    if (ASCII.test(s) || !COMPLEX.test(s)) {
+      // One cell a UTF-16 unit: no segmenting (it allocates), the hot path for UI text.
       for (let k = 0; k < s.length; k++) this.cell(x + k, y, s.charCodeAt(k), fg, bg, at)
       return x + s.length
     }
@@ -152,8 +178,12 @@ export class Canvas {
     }
   }
 
-  hit(x: number, y: number, w: number, h: number, fn: Hit["fn"], drag = false): void {
-    this.hits.push({ x, y, w, h, fn, drag })
+  hit(x: number, y: number, w: number, h: number, fn: Hit["fn"], drag = false, menu?: () => void, wheel?: (dir: number) => void): void {
+    this.hits.push({ x, y, w, h, fn, drag, menu, wheel })
+  }
+
+  region(id: string, x: number, y: number, w: number, h: number, framed = false, open = false): void {
+    this.regions.push({ id, x, y, w, h, framed, open })
   }
 
   /** `░` in the grain color on empty metal where (x·7 + y·13) mod 5 = 0. */

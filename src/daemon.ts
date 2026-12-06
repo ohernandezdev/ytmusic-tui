@@ -220,11 +220,26 @@ class Daemon {
       case "queue.add": {
         userEdit()
         const found = await this.tracksOf(params)
-        const added = params.track || params.videoId || params.query ? found.slice(0, 1) : found
+        const added = (params.track || params.videoId || params.query ? found.slice(0, 1) : found).map((t) => ({ ...t, by: source }))
+        if (!added.length) throw new RpcError(-32004, "nothing to queue")
         const when = params.when === "next" ? "next" : "queue"
-        this.insert(added, when)
-        if (this.current < 0 && params.autoplay === true) this.playIndex(this.queue.length - added.length)
-        return { queued: added.length, length: this.queue.length }
+        const index = this.insert(added, when)
+        if (this.current < 0 && params.autoplay === true) this.playIndex(index)
+        // position: from the current track, #1 = next.
+        return { queued: added.length, length: this.queue.length, index, position: index - this.current, last: index + added.length - 1 - this.current, track: added[0], ids: added.map((t) => t.id) }
+      }
+      case "queue.move": {
+        userEdit()
+        const from = Number(params.from)
+        if (!Number.isInteger(from) || !this.queue[from]) throw new RpcError(-32602, "no such row")
+        if (from === this.current) throw new RpcError(-32602, "that row is playing")
+        const [t] = this.queue.splice(from, 1)
+        if (from < this.current) this.current--
+        const to = params.to === "next" || params.to === undefined ? this.current + 1 : Math.max(0, Math.min(this.queue.length, Number(params.to)))
+        this.queue.splice(to, 0, t!)
+        if (to <= this.current) this.current++
+        this.queueChanged()
+        return { index: to, position: to - this.current }
       }
       case "queue.remove": {
         userEdit()
@@ -349,7 +364,10 @@ class Daemon {
         return { shuffle: this.shuffle }
       }
       case "like": {
-        const track = this.current >= 0 ? this.queue[this.current] : undefined
+        const playing = this.current >= 0 ? this.queue[this.current] : undefined
+        // A row's song (by id, with its track for the demo library), or what plays.
+        const byId = typeof params.id === "string" && params.id ? params.id : ""
+        const track: Track | undefined = byId ? (this.queue.find((q) => q.id === byId) ?? (params.track as Track | undefined) ?? { id: byId, title: byId, artists: "", album: "", duration: 0, thumb: "", year: "" }) : playing
         if (!track) throw new RpcError(-32602, "nothing playing")
         if (!this.music.signedIn) throw new RpcError(-32009, "sign in to like songs: run ytm login", { error: "signed-out" })
         const on = typeof params.on === "boolean" ? params.on : !this.liked.has(track.id)
@@ -377,6 +395,14 @@ class Daemon {
         return this.music.library()
       case "playlist":
         return this.music.playlist(String(params.id), params.kind === "album" ? "album" : "playlist")
+      case "artist": {
+        const id = typeof params.id === "string" && params.id ? params.id : await this.music.artistId(String(params.name ?? ""))
+        if (!id) throw new RpcError(-32004, "no such artist")
+        const page = await this.music.artist(id, 50)
+        return { name: page.name, count: String(page.songs.length), owner: "", kind: "artist", thumb: "", tracks: page.songs }
+      }
+      case "liked":
+        return { ids: [...this.liked] }
       case "suggestions":
         return this.music.suggestions(String(params.query ?? ""))
       case "prefetch": {
@@ -510,16 +536,25 @@ class Daemon {
           .catch(() => undefined)
       }
     } else {
-      this.insert(tracks, when)
-      if (this.current < 0) this.playIndex(this.queue.length - tracks.length)
+      const index = this.insert(tracks.map((t) => ({ ...t, by: source })), when)
+      if (this.current < 0) this.playIndex(index)
+      return { track: tracks[0], when, queued: tracks.length, index, position: index - this.current }
     }
     return { track: tracks[0], when, queued: tracks.length }
   }
 
-  private insert(tracks: Track[], when: "next" | "queue"): void {
-    if (when === "next" && this.current >= 0) this.queue.splice(this.current + 1, 0, ...tracks)
-    else this.queue.push(...tracks)
+  /** Adds tracks after the current one (`next`) or at the end; returns the first one's index. */
+  private insert(tracks: Track[], when: "next" | "queue"): number {
+    let index: number
+    if (when === "next" && this.current >= 0) {
+      index = this.current + 1
+      this.queue.splice(index, 0, ...tracks)
+    } else {
+      index = this.queue.length
+      this.queue.push(...tracks)
+    }
     this.queueChanged()
+    return index
   }
 
   private removeAt(index: number): void {

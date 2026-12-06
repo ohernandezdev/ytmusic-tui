@@ -12,7 +12,7 @@ export function cookiesPath(): string {
 }
 
 export function statePath(): string {
-  return join(configDir(), "state.json")
+  return process.env.YTM_STATE || join(configDir(), "state.json")
 }
 
 export function ensureConfigDir(): void {
@@ -52,9 +52,9 @@ function eqOf(raw: unknown): EqState {
   }
 }
 
-/** With `YTM_VOLUME` set (tests), state.json is only read, never written. */
+/** With `YTM_VOLUME` set (tests), state.json is only read, never written; `YTM_STATE` names a file of its own. */
 export function stateWritable(): boolean {
-  return process.env.YTM_VOLUME === undefined || process.env.YTM_VOLUME === ""
+  return !!process.env.YTM_STATE || process.env.YTM_VOLUME === undefined || process.env.YTM_VOLUME === ""
 }
 
 function readRaw(): Partial<State> {

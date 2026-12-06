@@ -99,7 +99,8 @@ export class Art {
         }
       },
     })
-    this.pump()
+    // Never inside a frame: reading the cache or starting ffmpeg would add milliseconds to it.
+    setImmediate(() => this.pump())
   }
 
   private pump(): void {
