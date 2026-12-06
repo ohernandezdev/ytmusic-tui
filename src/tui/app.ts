@@ -7,7 +7,7 @@ import { EventEmitter } from "node:events"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { type AppOptions, createImage, type Frame, type Image, type Key, runApp } from "tui"
-import { capOf, KeyMap } from "../actions/keys.ts"
+import { capOf, KeyMap, panelCap } from "../actions/keys.ts"
 import { ACTIONS } from "../actions/registry.ts"
 import type { ActionCtx, UiHost } from "../actions/types.ts"
 import { Art } from "../art.ts"
@@ -998,11 +998,11 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       disabled: !panelAllowed(name),
     })
     return [
-      p("visualizer", capOf("M-v"), "panel.visualizer"),
-      p("queue", capOf("M-e"), "panel.queue"),
-      p("sidebar", capOf("M-b"), "panel.sidebar"),
-      p("hints", capOf("M-h"), "panel.hints"),
-      p("eq", capOf("M-g"), "panel.eq"),
+      p("visualizer", panelCap("v"), "panel.visualizer"),
+      p("queue", panelCap("e"), "panel.queue"),
+      p("sidebar", panelCap("b"), "panel.sidebar"),
+      p("hints", panelCap("h"), "panel.hints"),
+      p("eq", panelCap("g"), "panel.eq"),
       sep,
       // §18: Settings (it replaces the Theme menu).
       { label: `⚙ ${t("settings.title")}`, key: ",", run: () => void local("settings", {}) },
@@ -2070,7 +2070,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   /** Images of any kind (covers, thumbnails, icons). */
   const images = () => kitty() || sixel()
   // sixel and iTerm2 aren't drawable through tui: they fall back to sextants (DESIGN-ISSUES #12).
-  const engine = (): CellEngine | null => (ui.images === "off" ? null : ui.images === "half" ? "half" : ui.images === "octant" ? "octant" : "sextant")
+  // Fonts without sextants (Terminal.app): half blocks unless a cell engine is chosen.
+  const engine = (): CellEngine | null => (ui.images === "off" ? null : ui.images === "half" ? "half" : ui.images === "octant" ? "octant" : ui.images === "sextant" || terminal.sextants ? "sextant" : "half")
   /**
    * A kitty image for `w`×`h` cells, decoded at 2× the cell's pixel size (CSI 16t; 10×20 until the
    * terminal answers) so it stays sharp on HiDPI; thumbnails, mini covers and the big cover alike.
@@ -2175,7 +2176,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const tk = quantize(fade.at(now), depth())
     // §17: pixel icons in sextants, or half blocks when that's the images setting.
     // §17: icons as images where the terminal shows them (kitty graphics), glyphs elsewhere.
-    const ctx: Ctx = { cv: canvas, tk, icons: iconSet(), now, pointer, octants: terminal.octants, wedges: terminal.wedges, frames: frameStyle(ui.frames, terminal), iconImage: images() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined }
+    const ctx: Ctx = { cv: canvas, tk, icons: iconSet(), now, pointer, octants: terminal.octants, wedges: terminal.wedges, sextants: terminal.sextants, frames: frameStyle(ui.frames, terminal), iconImage: images() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined }
     const r = s.remote
     const playing = !!r.track && !r.paused && !r.loading
     // C9: on pause the levels release over 400 ms, then stop.

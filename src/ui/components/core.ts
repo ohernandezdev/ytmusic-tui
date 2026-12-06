@@ -39,6 +39,8 @@ export interface Ctx {
   octants?: boolean
   /** The terminal draws wedge blocks itself: big controls as multi-cell glyph icons. */
   wedges?: boolean
+  /** The terminal's font has sextants (default yes); else bars in eighth blocks. */
+  sextants?: boolean
 }
 
 

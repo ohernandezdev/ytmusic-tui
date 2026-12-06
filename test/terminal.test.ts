@@ -52,3 +52,39 @@ test("XTVERSION replies are found and cut out of the input", () => {
   assert.deepEqual(parseXtversion("a\x1bP>|XTerm(398)\x1b\\b"), { name: "XTerm(398)", match: "\x1bP>|XTerm(398)\x1b\\" })
   assert.equal(parseXtversion("plain"), null)
 })
+
+test("macOS profiles: Terminal.app has no sextants (half-block covers), iTerm2 keeps cells", () => {
+  const apple = detectTerminal({ TERM: "xterm-256color", TERM_PROGRAM: "Apple_Terminal" }, "", "darwin")
+  assert.equal(apple.id, "apple")
+  assert.equal(apple.sextants, false)
+  assert.equal(apple.images, "none")
+  assert.equal(colorDepth({ TERM: "xterm-256color" }, apple), "256")
+  assert.equal(colorDepth({ TERM: "xterm-256color", COLORTERM: "truecolor" }, apple), "truecolor")
+  const iterm = detectTerminal({ TERM: "xterm-256color", LC_TERMINAL: "iTerm2" }, "", "darwin")
+  assert.equal(iterm.id, "iterm")
+  assert.equal(iterm.images, "none", "its sixel places unlike xterm's: cells until a Mac shows it right")
+  assert.equal(colorDepth({ TERM: "xterm-256color" }, iterm), "truecolor")
+  assert.equal(PROFILES.ghostty.sextants, true)
+})
+
+test("macOS keys: Ctrl+W chords reach every panel; ⌥ characters map to Alt; hints follow the platform", async () => {
+  const { KeyMap, specOf, shownKey, panelCap } = await import("../src/actions/keys.ts")
+  const km = new KeyMap()
+  const press = (text: string, ctrl = false) => km.resolve({ name: "char", text, ctrl, alt: false, shift: false } as never)
+  for (const [letter, panel] of [["v", "visualizer"], ["e", "queue"], ["b", "sidebar"], ["h", "hints"], ["g", "eq"]]) {
+    assert.deepEqual(press("w", true), { chord: true })
+    const bound = press(letter!) as unknown as { action: { id: string }; args: { name: string } }
+    assert.equal(bound.action.id, "panel")
+    assert.equal(bound.args.name, panel)
+  }
+  const key = (text: string) => ({ name: "char", text, ctrl: false, alt: false, shift: false }) as never
+  assert.equal(specOf(key("√"), "darwin"), "M-v")
+  assert.equal(specOf(key("©"), "darwin"), "M-g")
+  assert.equal(specOf(key("√"), "linux"), "√", "only macOS maps them")
+  assert.equal(shownKey("M-v", "darwin"), false)
+  assert.equal(shownKey("C-w v", "darwin"), true)
+  assert.equal(shownKey("M-v", "linux"), true)
+  assert.equal(shownKey("C-w v", "linux"), false)
+  assert.equal(panelCap("v", "darwin"), "Ctrl+W v", "the letter as pressed (no Shift)")
+  assert.equal(panelCap("v", "linux"), "Alt+V")
+})

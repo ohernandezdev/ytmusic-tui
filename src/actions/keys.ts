@@ -7,12 +7,30 @@ import { type StringId, t } from "../i18n/index.ts"
 import { ACTIONS } from "./registry.ts"
 import type { ActionDef, HelpGroup } from "./types.ts"
 
+/**
+ * What ⌥+letter types on a US Mac layout (⌥E is a dead key: Ctrl+W E instead). Other layouts
+ * differ: `ytm keys --debug` shows what arrives, to extend this.
+ */
+export const OPTION_CHARS: Record<string, string> = { "√": "v", "∫": "b", "˙": "h", "©": "g" }
+
+/** Bindings shown for this platform: macOS shows Ctrl+W chords for the panels, others Alt. */
+export function shownKey(spec: string, platform: string = process.platform): boolean {
+  return platform === "darwin" ? !spec.startsWith("M-") || !TABLE.has(`C-w ${spec.slice(2)}`) : !spec.startsWith("C-w ")
+}
+
+/** The keycap for a panel toggle on this platform: Alt+V, or Ctrl+W V on macOS. */
+export function panelCap(letter: string, platform: string = process.platform): string {
+  return capOf(platform === "darwin" ? `C-w ${letter}` : `M-${letter}`)
+}
+
 /** A terminal key as a binding spec: "space", "S-right", "C-l", "M-v", "Q", ",". */
-export function specOf(key: Key): string {
+export function specOf(key: Key, platform: string = process.platform): string {
   if (key.name === "char") {
     if (key.text === " ") return key.ctrl ? "C-space" : "space"
     if (key.ctrl) return `C-${key.text.toLowerCase()}`
     if (key.alt) return `M-${key.text.toLowerCase()}`
+    // macOS without Option-as-Meta: the character a US layout types for ⌥+letter.
+    if (platform === "darwin" && OPTION_CHARS[key.text]) return `M-${OPTION_CHARS[key.text]}`
     return key.text
   }
   const mods = `${key.ctrl ? "C-" : ""}${key.alt ? "M-" : ""}${key.shift ? "S-" : ""}`
@@ -106,9 +124,9 @@ export function helpGroups(): { group: HelpGroup; title: string; rows: { key: st
       ...(group === "browse" ? NAV_KEYS.map((n) => ({ key: capOf(n.keys), label: t(n.label) })) : []),
       ...ACTIONS.filter((a) => a.group === group && a.keys.length).map((a) => {
         // Keys with the same modifier collapse (Shift+→←); the rest join with spaces.
-        const caps = a.keys.map((k) => capOf(k.key))
-        // Three or more letters on one modifier: Alt+V/E/B/H/G.
-        const mod = /^((?:Ctrl\+|Alt\+|Shift\+)+)\S$/.exec(caps[0] ?? "")?.[1]
+        const caps = a.keys.filter((k) => shownKey(k.key)).map((k) => capOf(k.key))
+        // Three or more letters on one modifier: Alt+V/E/B/H/G (Ctrl+W V/E/B/H/G on macOS).
+        const mod = /^((?:Ctrl\+|Alt\+|Shift\+)+(?:\S+ )?)\S$/.exec(caps[0] ?? "")?.[1]
         if (mod && caps.length >= 3 && caps.every((c) => c.startsWith(mod) && c.length === mod.length + 1)) {
           return { key: mod + caps.map((c) => c.slice(-1)).join("/"), label: t(a.label) }
         }

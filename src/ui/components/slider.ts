@@ -28,7 +28,7 @@ export function slider(ctx: Ctx, x: number, y: number, w: number, p: SliderProps
   if (p.thick) {
     // E10: a band half a row thick, centered (octant 3456; the middle-third sextant where the
     // terminal has no octants), and a big round knob (⬤) with an accent-dim glow cell after it.
-    const band = ctx.octants ? 0x1cd33 : 0x1fb0b
+    const band = ctx.octants ? 0x1cd33 : ctx.sextants === false ? 0x2501 : 0x1fb0b
     for (let i = 0; i < w; i++) {
       const fg = s === "disabled" ? tk.disabled : i < k ? tk.accent : tk.progressTrack
       cv.cell(x + i, y, band, fg, tk.panel)
@@ -98,6 +98,20 @@ export function waveform(ctx: Ctx, x: number, y: number, w: number, h: number, p
   let peak = 0
   for (let i = 0; i < w; i++) peak = Math.max(peak, value(i))
   const scale = 1 / Math.max(0.2, peak)
+  if (ctx.sextants === false) {
+    // Fonts without sextants (Terminal.app): eighth-block bars on every other cell, `·` when quiet.
+    for (let i = 0; i < w; i++) {
+      const raw = Math.max(0, Math.min(1, value(i) * scale)) ** 1.6
+      const level = i % 2 ? 0 : Math.round(raw * rows * 8)
+      for (let r = 0; r < rows; r++) {
+        const cy = y + rows - 1 - r
+        const inRow = Math.max(0, Math.min(8, level - r * 8))
+        const fg = s === "disabled" ? tk.disabled : inRow ? tk.accent : tk.accentDim
+        cv.cell(x + i, cy, inRow ? EIGHTHS[inRow - 1]! : r === 0 && i % 2 === 0 ? 0xb7 : 0x20, fg, tk.panel)
+      }
+    }
+    return
+  }
   const steps = rows * 3
   for (let i = 0; i < w; i++) {
     const raw = Math.max(0, Math.min(1, value(i) * scale)) ** 1.6

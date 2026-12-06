@@ -82,7 +82,7 @@ const USAGE = `Usage:
   ytm mood <mood> [--reason "..."] [--now] [--agent] | moods | taste [--refresh] | history | dj on|off
   ytm like | shuffle | repeat | radio | queue next|mv|undo|jump | artist | album | eq | keys
   ytm theme <accent> [--bg <bg>] | lang es|en | panel <name> [on|off] | view <name> | viz | retry | quit
-  ytm config set <lang|bg|accent|icons|images|viz|frames> <value> | settings | fonts install | dev components [--print]
+  ytm config set <lang|bg|accent|icons|images|viz|frames> <value> | settings | fonts install | keys --debug | dev components [--print]
   ytm daemon [--detach] | mcp | agent install|uninstall
   Add --json for raw results. YTM_DEMO=1 shows a made-up library (no sign-in).
 `
@@ -139,6 +139,32 @@ async function main(): Promise<number> {
     case "-h":
       process.stdout.write(USAGE)
       return 0
+    case "keys": {
+      // `ytm keys --debug`: what the terminal sends for each key and how ytm reads it (for a
+      // keyboard layout's ⌥ characters on macOS). Ctrl+C ends it.
+      if (rest[0] !== "--debug" || !process.stdin.isTTY) {
+        process.stderr.write("Usage: ytm keys --debug (in a terminal)\n")
+        return 2
+      }
+      const { createKeyReader } = await import("tui")
+      const { specOf } = await import("./actions/keys.ts")
+      const reader = createKeyReader()
+      process.stdout.write("Press keys (Option+letters too); Ctrl+C ends.\r\n")
+      process.stdin.setRawMode(true)
+      await new Promise<void>((done) => {
+        process.stdin.on("data", (chunk: Buffer) => {
+          const raw = chunk.toString("latin1")
+          for (const key of reader.read(chunk.toString("utf8"))) {
+            const text = "text" in key ? (key as { text?: string }).text : undefined
+            process.stdout.write(`${JSON.stringify(raw)}  →  ${JSON.stringify({ name: key.name, text, ctrl: key.ctrl, alt: key.alt, shift: key.shift })}  →  ${specOf(key)}\r\n`)
+            if (key.ctrl && text?.toLowerCase() === "c") done()
+          }
+        })
+      })
+      process.stdin.setRawMode(false)
+      process.stdin.pause()
+      return 0
+    }
     case "fonts": {
       if (rest[0] !== "install") {
         process.stderr.write("Usage: ytm fonts install\n")

@@ -15,6 +15,7 @@ export type ProfileId =
   | "alacritty"
   | "tmux"
   | "apple"
+  | "iterm"
   | "warp"
   | "windows-terminal"
   | "conhost"
@@ -32,6 +33,8 @@ export interface Profile {
   octants: boolean
   /** Legacy-computing wedge blocks drawn by the terminal itself (multi-cell glyph icons). */
   wedges: boolean
+  /** The terminal's fonts have sextants (U+1FB00): else covers in half blocks, bars in eighths. */
+  sextants: boolean
   /** "kitty": the kitty graphics protocol; "probe": sixel when DA1 says so; "none". */
   images: "kitty" | "probe" | "none"
   /** The color depth when the environment doesn't say (COLORTERM, TERM). */
@@ -40,10 +43,12 @@ export interface Profile {
   tested: boolean
 }
 
-const P = (id: ProfileId, name: string, heavyFrames: boolean, octants: boolean, images: Profile["images"], tested: boolean, colors?: ColorDepth): Profile => ({ id, name, heavyFrames, octants, wedges: WEDGES.has(id), images, tested, ...(colors ? { colors } : {}) })
+const P = (id: ProfileId, name: string, heavyFrames: boolean, octants: boolean, images: Profile["images"], tested: boolean, colors?: ColorDepth): Profile => ({ id, name, heavyFrames, octants, wedges: WEDGES.has(id), sextants: !NO_SEXTANTS.has(id), images, tested, ...(colors ? { colors } : {}) })
 
 /** Terminals that draw the wedge blocks themselves (VTE checked in Ptyxis; xterm draws them from fonts). */
 const WEDGES = new Set<ProfileId>(["ghostty", "kitty", "wezterm", "foot", "vte"])
+/** Menlo and SF Mono lack sextants and octants (docs/PLATFORMS.md X2): Terminal.app. */
+const NO_SEXTANTS = new Set<ProfileId>(["apple"])
 
 export const PROFILES: Record<ProfileId, Profile> = {
   ghostty: P("ghostty", "Ghostty", true, true, "kitty", true, "truecolor"),
@@ -57,6 +62,8 @@ export const PROFILES: Record<ProfileId, Profile> = {
   alacritty: P("alacritty", "Alacritty", false, false, "none", false, "truecolor"),
   tmux: P("tmux", "tmux / screen", false, false, "none", false),
   apple: P("apple", "Terminal.app", false, false, "none", false, "256"),
+  // iTerm2 advertises sixel, but places it unlike xterm (PLATFORMS.md X3): cells until a Mac shows it.
+  iterm: P("iterm", "iTerm2", false, false, "none", false, "truecolor"),
   warp: P("warp", "Warp", false, false, "none", false, "truecolor"),
   "windows-terminal": P("windows-terminal", "Windows Terminal", false, false, "probe", false, "truecolor"),
   conhost: P("conhost", "Windows console", false, false, "none", false, "truecolor"),
@@ -79,6 +86,7 @@ export function detectTerminal(env: Record<string, string | undefined> = process
   if (term.startsWith("foot") || v.startsWith("foot")) return PROFILES.foot
   if (/^(orca|vscode)$/i.test(program) || v.includes("xterm.js")) return PROFILES.xtermjs
   if (program === "Apple_Terminal") return PROFILES.apple
+  if (program === "iTerm.app" || env.LC_TERMINAL === "iTerm2" || v.startsWith("iterm2")) return PROFILES.iterm
   if (program === "WarpTerminal") return PROFILES.warp
   if (env.WT_SESSION) return PROFILES["windows-terminal"]
   if (env.KONSOLE_VERSION || v.includes("konsole")) return PROFILES.konsole
@@ -92,6 +100,7 @@ export function detectTerminal(env: Record<string, string | undefined> = process
 /** The color depth: what the environment says, else the profile's, else 256. */
 export function colorDepth(env: Record<string, string | undefined>, profile: Profile): ColorDepth {
   if (env.YTM_COLORS === "truecolor" || env.YTM_COLORS === "256" || env.YTM_COLORS === "16") return env.YTM_COLORS
+  // Terminal.app: 256 unless COLORTERM says truecolor (macOS 26 builds differ, PLATFORMS.md X1).
   const colorterm = env.COLORTERM ?? ""
   if (colorterm === "truecolor" || colorterm === "24bit") return "truecolor"
   const term = env.TERM ?? ""

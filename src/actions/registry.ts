@@ -682,6 +682,12 @@ export const ACTIONS: ActionDef[] = [
       { key: "M-b", args: { name: "sidebar" } },
       { key: "M-h", args: { name: "hints" } },
       { key: "M-g", args: { name: "eq" } },
+      // macOS: Option+letter types a character (⌥V = √) unless Option is Meta: Ctrl+W, then the letter.
+      { key: "C-w v", args: { name: "visualizer" } },
+      { key: "C-w e", args: { name: "queue" } },
+      { key: "C-w b", args: { name: "sidebar" } },
+      { key: "C-w h", args: { name: "hints" } },
+      { key: "C-w g", args: { name: "eq" } },
     ],
     mouse: "Windows menu (W)",
     cli: ["panel"],

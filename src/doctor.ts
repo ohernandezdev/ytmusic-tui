@@ -174,7 +174,7 @@ export function checks(): Check[] {
   }
   if (process.platform === "darwin") {
     const keys = optionAsAltHint()
-    if (keys) result.push(check("keys", false, "Alt shortcuts (Alt+V, Alt+E…) need Option to act as Alt", keys, true))
+    if (keys) result.push(check("keys", false, "panels: Ctrl+W then V/E/B/H/G (Alt+V… needs Option to act as Alt)", keys, true))
   }
   result.push(hasCookies() ? check("cookies", true, cookiesPath()) : check("account", false, "signed out", "sign in: ytm login (or try YTM_DEMO=1 ytm)", true))
   return result
