@@ -22,7 +22,7 @@ runs on one OS only says `platform-only: <os>` in its first 20 lines.
 | `ytm doctor` (D) | 5 | 4 | 1 | — |
 | `ytm login` cookies (L) | 4 | 3 | 2 | — |
 | Processes and signals (S) | 4 | 0 | 1 | 3 fine as is |
-| Fonts (F) | 5 | 0 | 1 | 4 → feat/fidelity |
+| Fonts (F) | 5 | 0 | 2 | 4 → feat/fidelity (F2 blocks `ytm fonts install`) |
 | Terminals and keys (X) | 9 | 0 (D5 is the doctor hint) | 6 | 7 → feat/fidelity |
 | Tests and scripts (Q) | 9 | 4 | 2 | 3 Linux-only dev tooling |
 | Node APIs (N) | 5 | 2 | — | 3 fine as is |
@@ -87,10 +87,10 @@ Line numbers are on this branch (feat/macos); "was" points at main before it.
 | # | Where | macOS |
 |---|---|---|
 | F1 | src/fonts.ts:15 | Installs to `$XDG_DATA_HOME/fonts/ytm-nerd-symbols` (~/.local/share/fonts): CoreText never looks there. macOS: `~/Library/Fonts`. |
-| F2 | src/fonts.ts:33 | `fc-cache`: not on macOS (its failure is already ignored). CoreText picks a new file in ~/Library/Fonts up by itself; skip it on darwin. check:macos lists this as its only KNOWN entry. |
-| F3 | src/fonts.ts:27 | `tar -xJf`: macOS's bsdtar reads xz (also Windows 10+ tar.exe). Fine. |
-| F4 | src/fonts.ts:32 | `renameSync` from `$TMPDIR` (EXDEV fix in progress on feat/fidelity): on macOS `$TMPDIR` is /var/folders on the Data volume, usually the same as home, but copy + unlink is the safe path. |
-| F5 | — | Ghostty, kitty and WezTerm on macOS ship the Nerd Font symbols built in; Terminal.app and iTerm2 need the install (CoreText's fallback finds them in ~/Library/Fonts). "Icons: auto" can be `nerd` on those three without asking. |
+| F2 | src/fonts.ts:27, :61 | **Blocker on macOS.** `nerdFontInstalled()` asks `fc-list`, which macOS doesn't have: it returns false, so `ytm fonts install` throws "fontconfig doesn't list Symbols Nerd Font" after installing, and Settings › Icons › Nerd never sticks (src/tui/app.ts falls back to Unicode). macOS: the font file exists in `~/Library/Fonts` (or `/Library/Fonts`), or `system_profiler SPFontsDataType` (slow) lists the family. |
+| F3 | src/fonts.ts:60, :53 | `fc-cache`: not on macOS (its failure is ignored; CoreText picks a new file in ~/Library/Fonts up by itself, skip it on darwin). `tar -xJf`: macOS's bsdtar reads xz (also Windows 10+ tar.exe). check:macos tolerates fonts.ts as its only KNOWN entry. |
+| F4 | src/fonts.ts:33 | EXDEV: fixed on main (work dir beside the destination, copy fallback). Fine on macOS. |
+| F5 | — | Ghostty, kitty and WezTerm on macOS ship the Nerd Font symbols built in; Terminal.app and iTerm2 need the install (CoreText's fallback finds them in ~/Library/Fonts). The fc-list check would say "missing" even in Ghostty: on macOS those three can count as installed. |
 
 ### X: terminals and keys (terminal detection belongs to feat/fidelity: report only, §3)
 
@@ -134,9 +134,10 @@ Line numbers are on this branch (feat/macos); "was" points at main before it.
 
 What macOS needs, for the branch that owns src/fonts.ts and terminal detection:
 
-1. **Fonts (F1, F2, F4, F5).** On darwin, `fontsDir()` = `~/Library/Fonts` (files directly in it,
-   named `SymbolsNerdFont-Regular.ttf` / `SymbolsNerdFontMono-Regular.ttf`); no `fc-cache`; copy +
-   unlink instead of rename. "Installed?" = those files exist there (no `fc-list` on macOS). Then
+1. **Fonts (F1, F2, F3, F5).** On darwin, `fontsDir()` = `~/Library/Fonts` (files directly in it,
+   named `SymbolsNerdFont-Regular.ttf` / `SymbolsNerdFontMono-Regular.ttf`); no `fc-cache`.
+   `nerdFontInstalled()` on darwin = a `SymbolsNerdFont*.ttf` in `~/Library/Fonts` or
+   `/Library/Fonts` (no `fc-list`): today `ytm fonts install` throws on every Mac (F2). Then
    remove the `src/fonts.ts` KNOWN entry in scripts/check-platform.ts (the check fails on a stale
    entry, so it will say so). Icons `auto` → `nerd` without an install when TERM_PROGRAM is
    `ghostty` / `WezTerm` or TERM is `xterm-kitty` (built-in symbols).

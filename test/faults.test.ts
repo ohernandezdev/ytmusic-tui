@@ -57,6 +57,8 @@ test("A4 + C1: mpv missing is a fault in the status, the Now Playing frame and t
   const runtime = mkdtempSync(join(process.env.XDG_RUNTIME_DIR || tmpdir(), "ytm-nompv-"))
   const bin = mkdtempSync(join(tmpdir(), "ytm-bin-"))
   const { findExecutable, installHint } = await import("../src/doctor.ts")
+  // The package manager is looked up once per process, with the user's PATH (before it's emptied).
+  const hint = installHint("mpv")
   const ffmpeg = findExecutable("ffmpeg")
   assert.ok(ffmpeg, "ffmpeg is installed")
   for (const tool of ["ffmpeg", "node"]) symlinkSync(tool === "node" ? process.execPath : ffmpeg, join(bin, tool))
@@ -84,7 +86,7 @@ test("A4 + C1: mpv missing is a fault in the status, the Now Playing frame and t
       .map((l) => l.slice(x0, x0 + 40).join("").split("┃")[0]!.trim())
       .join(" ")
     // This system's install command (apt here, brew on macOS…).
-    assert.ok(column.includes(`Install it with \`${installHint("mpv")}\`, then press R`), column)
+    assert.ok(column.includes(`Install it with \`${hint}\`, then press R`), column)
     assert.match(text, /▐R▌ Retry/)
   } finally {
     ytm.dispose()

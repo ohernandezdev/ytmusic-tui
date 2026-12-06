@@ -28,7 +28,7 @@ export const RULES: Rule[] = [
 
 /** Known hits owned by another branch, each with why it's tolerated; stale entries fail the check. */
 export const KNOWN: { file: string; rule: string; why: string }[] = [
-  { file: "src/fonts.ts", rule: "xdg-tools", why: "fc-cache after the font install (feat/fidelity owns fonts.ts): its failure is ignored, and docs/PLATFORMS.md F1 has the macOS fix (~/Library/Fonts, no fc-cache)" },
+  { file: "src/fonts.ts", rule: "xdg-tools", why: "fc-list and fc-cache (feat/fidelity owns fonts.ts): docs/PLATFORMS.md F1–F3 and §3.1 have the macOS fix (~/Library/Fonts, no fontconfig)" },
 ]
 
 export interface Finding {
