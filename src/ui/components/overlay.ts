@@ -128,6 +128,25 @@ export function faultBlock(ctx: Ctx, x: number, y: number, w: number, p: FaultPr
   return ky - y + 1
 }
 
+/**
+ * §11.4 a fault on one line (Mini, Micro): `✕ short · key` in the fault's color, the key a click
+ * target. Width used.
+ */
+export function faultLine(ctx: Ctx, x: number, y: number, w: number, p: { short: string; key: string; color: "error" | "warn"; bg?: number; onKey?: OnHit }): number {
+  const { cv, tk } = ctx
+  const color = p.color === "error" ? tk.error : tk.warn
+  const bg = p.bg ?? tk.panel
+  if (w < 3) return 0
+  const key = ` · ${p.key}`
+  const short = ellipsize(p.short, Math.max(1, w - 2 - width(key)))
+  let cx = cv.put(x, y, "✕ ", color, bg, BOLD)
+  cx = cv.put(cx, y, short, color, bg, BOLD)
+  const kx = cx
+  cx = cv.put(cx, y, ellipsize(key, Math.max(0, x + w - cx)), color, bg)
+  hit(ctx, { x: kx, y, w: cx - kx, h: 1 }, p.onKey)
+  return cx - x
+}
+
 /** §11.5 empty state: one `text-2` line (centered), optional `text-3` hint under it. */
 export function emptyState(ctx: Ctx, r: Rect, p: { text: string; hint?: string; state?: State }): void {
   const { cv, tk } = ctx

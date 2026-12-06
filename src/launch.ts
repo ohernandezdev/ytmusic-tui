@@ -5,6 +5,16 @@ import { join } from "node:path"
 import { findExecutable } from "./doctor.ts"
 import { socketPath } from "./paths.ts"
 
+/** The daemon's V8 semi-space cap, in MB. */
+export const DAEMON_SEMI_SPACE_MB = 4
+
+/**
+ * glibc keeps freed memory in its arenas: after a DJ mood (pipes' 64 kB chunks, network buffers)
+ * the daemon's RSS stayed ~40 MB over its heap. Blocks of 64 kB and up are mmapped (returned to
+ * the system when freed), and two arenas instead of one per thread. Other libcs ignore these.
+ */
+export const DAEMON_MALLOC = { MALLOC_MMAP_THRESHOLD_: "65536", MALLOC_ARENA_MAX: "2" }
+
 /** Whether something answers on the daemon's socket. */
 export function daemonAlive(path = socketPath()): Promise<boolean> {
   return new Promise((resolve) => {
@@ -25,7 +35,9 @@ export async function startDetached(): Promise<void> {
   const main = join(import.meta.dirname, import.meta.filename.endsWith(".ts") ? "main.ts" : "main.js")
   // From a native build, process.execPath is the build itself: the daemon runs on Node.
   const node = /(^|\/)node$/.test(process.execPath) ? process.execPath : (findExecutable("node") ?? "node")
-  const child = spawn(node, [main, "daemon"], { detached: true, stdio: "ignore", env: process.env })
+  // A small young generation: the daemon allocates little per second, and V8's default (up to
+  // 32 MB a semi-space on a big machine) only holds garbage in RSS (docs/BENCHMARK.md, memory).
+  const child = spawn(node, [`--max-semi-space-size=${DAEMON_SEMI_SPACE_MB}`, main, "daemon"], { detached: true, stdio: "ignore", env: { ...DAEMON_MALLOC, ...process.env } })
   child.unref()
   const started = Date.now()
   while (Date.now() - started < 8000) {

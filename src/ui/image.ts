@@ -233,26 +233,40 @@ export function renderCells(img: RGBA, w: number, h: number, engine: CellEngine,
   return { w, h, ch, fg, bg }
 }
 
-/** In-memory LRU of rendered covers per (url, size, engine) (§9.2: 300 entries). */
+/** In-memory LRU of rendered covers per (url, size, engine) (§9.2), as encoded cells, capped by bytes. */
+/** Encoded cells (what's drawn), capped by bytes: 12 bytes a cell. */
 export class CellCache {
   private map = new Map<string, CellImage>()
-  readonly max: number
-  constructor(max = 300) {
-    this.max = max
+  private total = 0
+  readonly maxBytes: number
+  constructor(maxBytes = 2 << 20) {
+    this.maxBytes = maxBytes
   }
-  get(key: string, make: () => CellImage): CellImage {
+  peek(key: string): CellImage | undefined {
     const hit = this.map.get(key)
     if (hit) {
       this.map.delete(key)
       this.map.set(key, hit)
-      return hit
     }
+    return hit
+  }
+  get(key: string, make: () => CellImage): CellImage {
+    const hit = this.peek(key)
+    if (hit) return hit
     const img = make()
     this.map.set(key, img)
-    if (this.map.size > this.max) this.map.delete(this.map.keys().next().value!)
+    this.total += img.w * img.h * 12
+    while (this.total > this.maxBytes && this.map.size > 1) {
+      const [oldest, old] = this.map.entries().next().value!
+      this.map.delete(oldest)
+      this.total -= old.w * old.h * 12
+    }
     return img
   }
   get size(): number {
     return this.map.size
+  }
+  get bytes(): number {
+    return this.total
   }
 }

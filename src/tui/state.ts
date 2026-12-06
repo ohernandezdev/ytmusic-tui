@@ -1,3 +1,4 @@
+import type { IconName } from "../ui/components/core.ts"
 /** The TUI's state: what the daemon says, what's loaded, and where the user is. */
 import { EQ_DEFAULT, type EqState } from "../config.ts"
 import type { AlbumSummary, ArtistSummary, HomeSection, PlaylistSummary, Track } from "../ytmusic.ts"
@@ -8,7 +9,7 @@ export type HomeTab = "queue" | "recommended" | "explore" | "radio"
 export type LibTab = "playlists" | "songs" | "albums" | "artists"
 export type TabletTab = "now" | "queue" | "explore"
 export type Focus = "nav" | "player" | "list" | "search" | "viz" | "eq"
-export type FaultId = "daemon" | "mpv" | "audio" | "offline" | "signedOut"
+export type FaultId = "daemon" | "mpv" | "audio" | "offline" | "blocked" | "signedOut"
 
 export interface ListState {
   cursor: number
@@ -38,7 +39,9 @@ export interface Remote {
   shuffle: boolean
   liked: boolean
   tier: "premium" | "free" | "signed-out" | "unknown"
-  fault: "mpv" | "audio" | "offline" | "signedOut" | null
+  fault: "mpv" | "audio" | "offline" | "blocked" | "signedOut" | null
+  /** The daemon plays the demo library (no account). */
+  demo: boolean
 }
 
 export interface Page {
@@ -70,6 +73,8 @@ export type Overlay =
 
 export interface MenuEntry {
   label: string
+  /** §7: the item's icon (M16). */
+  icon?: IconName
   key?: string
   separator?: boolean
   disabled?: boolean
@@ -136,6 +141,14 @@ export interface State {
   flashes: Map<string, number>
   /** q pressed once (§15.9): when. */
   quitArmed: number
+  /** Q pressed once: when (stopping takes Q twice). */
+  stopArmed: number
+  /** An agent's change is undoable with U while its songs are upcoming (#16). */
+  agentUndo: boolean
+  /** C15: when the fullscreen visualizer's info row last appeared (enter, track change, toast). */
+  infoAt: number
+  /** The keys overlay's first row (it scrolls). */
+  helpTop: number
   /** d on the playing row pressed once (A19): when. */
   removeArmed: number
   /** The last undoable edit, for the 5 s `u` window. */
@@ -145,6 +158,8 @@ export interface State {
   firstRun: boolean
   /** A seek drag in progress: the position it shows. */
   scrub: number | null
+  /** A volume drag in progress. */
+  volumeDrag: boolean
   eqBand: number
   /** The last agent action, for C5's "hidden until an agent has acted". */
   agentActed: boolean
@@ -173,6 +188,7 @@ export const EMPTY_REMOTE: Remote = {
   liked: false,
   tier: "unknown",
   fault: null,
+  demo: false,
 }
 
 export const list = (s: State, id: string): ListState => (s.lists[id] ??= { cursor: 0, top: 0 })

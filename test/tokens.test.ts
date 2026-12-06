@@ -16,7 +16,7 @@ for (const bg of BG_PRESETS) {
       assert.equal(tk.rule, mix(accent.hex, bg.hex, 0.84))
       // C13: warn never collides with the accent's hue.
       assert.ok(hueDistance(tk.warn, accent.hex) > 0 || accent.id !== "amber")
-      if (accent.id === "amber") assert.equal(hex(tk.warn), "#FF7A3D")
+      if (accent.id === "amber") assert.equal(hex(tk.warn), "#FF5A8C")
       else assert.equal(hex(tk.warn), "#FFB23D")
     })
   }

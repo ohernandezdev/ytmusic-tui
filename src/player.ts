@@ -80,6 +80,12 @@ export class Player {
         "--no-terminal",
         `--input-ipc-server=${this.socketPath}`,
         `--volume=${this.volume}`,
+        // A song is a few MB: mpv's default 150 MiB read-ahead (and 50 MiB behind) only costs RSS.
+        "--demuxer-max-bytes=16MiB",
+        "--demuxer-max-back-bytes=4MiB",
+        // No window, so no on-screen controller or stats scripts (options mpv ≥ 0.28 knows).
+        "--osc=no",
+        "--load-stats-overlay=no",
         `--ytdl-format=${this.cookies ? "bestaudio" : SIGNED_OUT_FORMAT}`,
         `--ytdl-raw-options=${raw.join(",")}`,
       ]

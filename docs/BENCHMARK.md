@@ -4,10 +4,35 @@
 
 | | RSS (mean) | RSS (peak) | CPU | Time to audio |
 |---|---|---|---|---|
-| ytm (TUI + daemon + mpv) | 512 MB | 662 MB | 4.0 % | 4.28 s |
-| YouTube Music, 1 Chrome tab | 2067 MB | 2335 MB | 7.5 % | 2.19 s |
+| ytm (TUI + daemon + mpv) | 309 MB | 536 MB | 5.0 % | 4.89 s |
+| YouTube Music, 1 Chrome tab | 2077 MB | 2300 MB | 9.9 % | 2.01 s |
 
 CPU: 100 % is one core. Lower is better everywhere.
+
+## ytm by process
+
+| Process | RSS (mean) | RSS (peak) |
+|---|---|---|
+| TUI | 104 MB | 109 MB |
+| daemon | 102 MB | 106 MB |
+| mpv | 90 MB | 90 MB |
+| ffmpeg | 5 MB | 58 MB |
+| yt-dlp | 5 MB | 252 MB |
+| script (pty) | 3 MB | 3 MB |
+
+- **TUI**: the screen (Node). It loads no YouTube client: everything YouTube goes through the daemon.
+- **daemon**: Node with youtubei.js (YouTube Music's API), the queue, the DJ, the music's analysis.
+  The PCM it analyses is a 16 s ring around the playhead (700 kB), not the track.
+- **mpv**: the audio player, its read-ahead capped at 16 MiB (a song is a few MB).
+- **ffmpeg**: the PCM decoder, in bursts: it starts where the ring ends when less than 3 s is
+  decoded ahead, stops at 13 s, so it lives ~0.4 s every ~10 s (1 Hz samples rarely catch it).
+- **yt-dlp**: signed out, resolves a stream URL (seconds, once per song; the next one ahead of
+  time), with the Node it runs YouTube's JS challenge in.
+- Shared pages (the Node binary in the TUI and the daemon, FFmpeg's libraries in mpv and ffmpeg)
+  count once per process here, as `ps` shows them; the proportional size (PSS) of the whole
+  tree is about 40 % lower (`test/memory.test.ts` prints both).
+- Budgets, enforced by `test/memory.test.ts` (the real app, 60 s, then a DJ mood): daemon
+  ≤ 150 MB, TUI ≤ 120 MB, mpv ≤ 90 MB, the tree ≤ 330 MB playing and ≤ 380 MB after a mood.
 
 ## Method
 
@@ -21,7 +46,9 @@ CPU: 100 % is one core. Lower is better everywhere.
 
 ## Reading it
 
-- ytm takes about a quarter of the memory and half the CPU of one Chrome tab, visualizer included.
+- ytm takes 15 % of the memory and 50 % of the CPU of one Chrome tab, visualizer included.
+- The peak is yt-dlp resolving the next song's URL when a track starts (signed out; with the Node
+  it runs YouTube's JS challenge in): a few seconds per song. The mean is what stays.
 - Time to audio is the one place Chrome wins here: signed out, ytm resolves YouTube's HLS audio
   through yt-dlp (about 2–3 s of the 4 s) before mpv starts; Chrome's own player has the stream at
   once. Signed in, ytm takes YouTube's direct stream URL and starts in about 1.5 s cold
@@ -32,9 +59,9 @@ CPU: 100 % is one core. Lower is better everywhere.
 
 | Run | RSS (mean) | RSS (peak) | CPU | Time to audio |
 |---|---|---|---|---|
-| ytm #1 | 512 MB | 662 MB | 4.0 % | 4.28 s |
-| ytm #2 | 483 MB | 662 MB | 4.0 % | 4.37 s |
-| ytm #3 | 521 MB | 662 MB | 3.8 % | 3.94 s |
-| chrome #1 | 2057 MB | 2332 MB | 7.5 % | 2.19 s |
-| chrome #2 | 2067 MB | 2335 MB | 8.0 % | 4.32 s |
-| chrome #3 | 2067 MB | 2338 MB | 6.6 % | 2.11 s |
+| ytm #1 | 309 MB | 572 MB | 3.8 % | 4.89 s |
+| ytm #2 | 312 MB | 536 MB | 5.1 % | 5.42 s |
+| ytm #3 | 306 MB | 397 MB | 5.0 % | 4.47 s |
+| chrome #1 | 2079 MB | 2305 MB | 7.1 % | 2.01 s |
+| chrome #2 | 2077 MB | 2300 MB | 11.1 % | 3.30 s |
+| chrome #3 | 2075 MB | 2297 MB | 9.9 % | 1.93 s |

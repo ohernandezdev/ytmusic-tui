@@ -1,4 +1,8 @@
-import { Innertube, Log, Parser, Platform } from "youtubei.js"
+import { createHash } from "node:crypto"
+import { mkdirSync } from "node:fs"
+import { homedir } from "node:os"
+import { join } from "node:path"
+import { Innertube, Log, Parser, Platform, UniversalCache } from "youtubei.js"
 
 // youtubei.js prints parser warnings to the console, which would draw over the screen.
 Log.setLevel(Log.Level.NONE)
@@ -147,28 +151,76 @@ export function trackOf(raw: Node): Track | null {
   return track
 }
 
+/**
+ * youtubei.js's cache on disk: the player's deciphering code, analysed once per player version.
+ * Analysing it parses ~2.5 MB of YouTube's JavaScript (about 200 MB of garbage, which grows the
+ * daemon's heap for good), so it happens once, not at every start.
+ */
+function innertubeCache(cookie: string): UniversalCache | undefined {
+  // youtubei.js keeps the session (visitor data) there too: one directory per account, so a signed
+  // out session never stands in for a signed-in one (search ranks differently). The name is a
+  // one-way hash of the cookie, never the cookie.
+  const who = cookie ? createHash("sha256").update(cookie).digest("hex").slice(0, 12) : "anon"
+  const dir = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "ytm", "innertube", who)
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    return new UniversalCache(true, dir)
+  } catch {
+    return undefined
+  }
+}
+
 export class YTMusic {
+  /** The one youtubei.js client; with the player (for deciphering) only once streams need it. */
   private client: Promise<Innertube>
+  private hasPlayer = false
   readonly signedIn: boolean
+  /** YouTube's interface language (shelf names, moods): the UI's (F12). */
+  private lang = "en"
 
   private cookie: string
-  private withPlayer: Promise<Innertube> | null = null
 
   /** `signedIn` defaults to having cookies; the demo library says it's signed in without any. */
-  constructor(cookie: string, signedIn = cookie !== "") {
+  constructor(cookie: string, signedIn = cookie !== "", lang = "en") {
     this.signedIn = signedIn
     this.cookie = cookie
-    this.client = Innertube.create({ cookie: cookie || undefined, retrieve_player: false, generate_session_locally: true })
-    this.client.catch(() => undefined)
+    this.lang = lang
+    // Signed in, streams are deciphered here: the client loads the player from the start.
+    this.client = this.create(cookie !== "")
   }
 
-  /** A client with the player loaded, for deciphering stream URLs (about 0.9 s to create, once). */
-  warmPlayer(): Promise<Innertube> {
-    this.withPlayer ??= Innertube.create({ cookie: this.cookie || undefined, generate_session_locally: true })
-    this.withPlayer.catch(() => {
-      this.withPlayer = null
+  private create(player: boolean): Promise<Innertube> {
+    this.hasPlayer = player
+    const client = Innertube.create({
+      cookie: this.cookie || undefined,
+      retrieve_player: player,
+      generate_session_locally: true,
+      lang: this.lang,
+      ...(player ? { cache: innertubeCache(this.cookie) } : {}),
     })
-    return this.withPlayer
+    client.catch(() => undefined)
+    return client
+  }
+
+  /** A new language for YouTube's own texts (Home's shelves): a new client. */
+  setLang(lang: string): void {
+    if (lang === this.lang) return
+    this.lang = lang
+    this.client = this.create(this.hasPlayer)
+  }
+
+  /**
+   * The client with the player loaded, for deciphering stream URLs (about 0.9 s the first time,
+   * then from the cache). Signed out it's only needed when something deciphers here.
+   */
+  warmPlayer(): Promise<Innertube> {
+    if (!this.hasPlayer) this.client = this.create(true)
+    const client = this.client
+    client.catch(() => {
+      // A failed player load: the next call tries again.
+      if (this.client === client) this.hasPlayer = false
+    })
+    return client
   }
 
   /** An artist's channel id by name: the best exact match among artist results, else the first. */

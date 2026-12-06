@@ -79,7 +79,7 @@ Contrast rules, checked whenever the theme changes. If a token fails, nudge its 
 - on-accent ≥ 4.5:1 on accent.
 
 Collision rules *(C13)*, applied after the formulas:
-- warn ≠ accent: when the accent's hue is within 25° of warn's (`#FFB23D`, e.g. the Ámbar preset, 1.0:1), `warn` becomes `#FF7A3D`.
+- warn ≠ accent: when the accent's hue is within 25° of warn's (`#FFB23D`, e.g. the Ámbar preset, 1.0:1), `warn` becomes `#FF5A8C` (§16 #8).
 - error ≠ accent: in Album mode, when the accent's hue is within 25° of `error`'s, `error` becomes `#FF5ACD`, so a red cover never makes the whole UI read as an error.
 
 The Theme panel shows the measured ratios.
@@ -659,3 +659,16 @@ Nothing else animates. Idle (paused, nothing visible animating) redraws 0 frames
 8. Launch focus (§11): on first run (no play history) ytm opens on Buscar with the field focused. Later runs open on Inicio with no field focused. Any letter key then acts as a hotkey, except that typing while Buscar is focused stays in the field.
 9. Quit: `q` shows the toast "Pulsa q otra vez para salir · la música sigue" / "Press q again to quit · music keeps playing", and a second `q` within 1.5 s closes the UI. `Q` (Shift) stops music and quits. Ctrl+C = q twice.
 10. text-3 below 4.5:1 is auto-nudged per §3.2 (default lands at 4.6:1). Expected.
+
+## 16. Resolutions v1.2 (2026-12-06, answers to docs/DESIGN-ISSUES.md #1–#12)
+
+- #2 Artist and album pages: adopt the implemented design. One frame titled `◉ {album}` / `{artist}`, then an H1 row, a Meta row, the pills `Reproducir · Aleatorio · Radio`, then §6.6 track rows (an artist page adds an Albums shelf).
+- #3 Theme panel: adopt it as §6.16, a §6.12 menu with background, accent, language, icons and images, plus a Caption row per token showing its measured contrast.
+- #4 The status bar shows the app's real version, not a literal.
+- #5 Tablet `Más` opens the Windows menu plus Theme.
+- #7 `on-accent` = the darker of `bg` and `#04110A` by luminance; the default is `#070B09`.
+- #8 With the Ámbar accent, `warn` = `#FF5A8C`, not `#FF7A3D`.
+- #9 Inactive tall tabs: no outline, `text-2`, as §6.4 says. The mockup's outline is dropped.
+- #10 List row 2 = `{album} · {reason}` for agent-picked rows, `{album}` otherwise, in `text-3`.
+- #11 Badge states: Hover = `raise` fill; Active = its color as fill with on-accent text; Disabled = `disabled`.
+- #12 §9.1: sixel and iTerm2 apply "when the renderer supports them"; until then `auto` = kitty (kitty, Ghostty and WezTerm, outside tmux/screen), else sextants.

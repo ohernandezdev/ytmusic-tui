@@ -54,7 +54,8 @@ export const MIDNIGHT = 0x070b09
 const WARN = 0xffb23d
 const ERROR = 0xff5a5a
 /** C13 decisions: the replacements when the accent collides with warn or error. */
-const WARN_ALT = 0xff7a3d
+/** §16: the warn color when the accent is near it (Ámbar): a pink that no accent collides with. */
+const WARN_ALT = 0xff5a8c
 const ERROR_ALT = 0xff5acd
 const ON_ACCENT = 0x04110a
 const TEXT_BASE = 0xecf4ee
@@ -150,11 +151,25 @@ export function nudge(c: number, against: number, ratio: number, from: number): 
   return up ? 0xffffff : 0x000000
 }
 
+/**
+ * Moves `c` until it reaches `ratio` against every one of `against` (text on rows at rest, `panel`,
+ * and on selected or hovered rows, `raise`).
+ */
+export function nudgeAll(c: number, against: number[], ratio: number, from: number): number {
+  let out = c
+  // The lowest-contrast surface decides; nudging only ever moves away from `from`.
+  for (const a of [...against].sort((x, y) => contrast(c, x) - contrast(c, y))) out = nudge(out, a, ratio, from)
+  return out
+}
+
 /** The §3.2 contrast rules: token, against which token, minimum ratio. */
 export const CONTRAST_RULES: [TokenName, TokenName, number][] = [
   ["text", "panel", 7],
   ["text2", "panel", 4.5],
   ["text3", "panel", 4.5],
+  // M1: selected and hovered rows are `raise`; their meta lines keep 4.5:1 there too.
+  ["text2", "raise", 4.5],
+  ["text3", "raise", 4.5],
   ["accentDim", "panel", 3],
   ["onAccent", "accent", 4.5],
 ]
@@ -180,8 +195,8 @@ export function derive(bg: number, accent: number, options: DeriveOptions = {}):
     rule: mix(accent, bg, 0.84),
     onAccent,
     text,
-    text2: nudge(mix(text, bg, 0.3), panel, 4.5, bg),
-    text3: nudge(mix(text, bg, 0.52), panel, 4.5, bg),
+    text2: nudgeAll(mix(text, bg, 0.3), [panel, raise], 4.5, bg),
+    text3: nudgeAll(mix(text, bg, 0.52), [panel, raise], 4.5, bg),
     disabled: mix(text, bg, 0.72),
     warn: hueDistance(accent, WARN) <= 25 ? WARN_ALT : WARN,
     error: options.album && hueDistance(accent, ERROR) <= 25 ? ERROR_ALT : ERROR,

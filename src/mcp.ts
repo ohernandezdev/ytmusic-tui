@@ -9,13 +9,13 @@ import { ACTIONS } from "./actions/registry.ts"
 import { type ArgSpec, mcpName } from "./actions/types.ts"
 import { Client } from "./client.ts"
 import { MOODS } from "./moods.ts"
+import { AGENT_RULES } from "./policy.ts"
 import { RpcError } from "./rpc.ts"
 
 export const ETIQUETTE =
-  "Etiquette (enforced by the ytm daemon): change music only at natural boundaries (a task starts or ends); " +
-  "if the user played, skipped or edited the queue in the last 20 min, mood changes fail with user-picked: tell the user, never retry; " +
-  "at most one mood change per 10 min (rate-limited); never change the current track or resume after the user paused unless the user asked (userAsked: true); " +
-  "with DJ mode off only status, taste and moods work. Tell the user in one line what you queued and why."
+  "Etiquette: change music only at natural boundaries (a task starts or ends); refusals (user-picked, rate-limited, dj-off) mean tell the user and don't retry; " +
+  "tell the user in one line what you queued and why. " +
+  AGENT_RULES
 
 type Json = Record<string, unknown>
 
@@ -37,14 +37,17 @@ export function schemaOf(args: ArgSpec[], id: string): Record<string, z.ZodTypeA
 
 export async function runMcp(): Promise<number> {
   let client: Client | null = null
-  const call = async (method: string, params: Json = {}) => {
+  const connect = async () => {
     if (!client || client.closed) client = await Client.connect()
-    return client.call(method, { ...params, source: "agent" })
+    return client
   }
   const server = new McpServer({ name: "ytm", version: "0.2.0" })
   for (const action of ACTIONS) {
-    server.registerTool(mcpName(action), { description: `${action.description} ${ETIQUETTE}`, inputSchema: schemaOf(action.args, action.id) }, async (args: Json) => {
+    server.registerTool(mcpName(action), { description: `${action.description} [${action.cls}${action.cls === "read" || action.cls === "safe-queue" || action.cls === "mood" ? "" : ": needs userAsked"}] ${ETIQUETTE}`, inputSchema: schemaOf(action.args, action.id) }, async (args: Json) => {
       try {
+        // userAsked rides on every call the action makes; the daemon decides (src/policy.ts).
+        const asked = args.userAsked === true ? { userAsked: true } : {}
+        const call = async (method: string, params: Json = {}) => (await connect()).call(method, { ...asked, ...params, source: "agent" })
         const result = await action.run({ call, source: "agent", via: "mcp" }, args)
         return { content: [{ type: "text" as const, text: JSON.stringify(result ?? null, null, 2) }] }
       } catch (error) {

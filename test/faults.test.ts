@@ -94,7 +94,7 @@ test("A8: with shuffle on, Enter on an album plays it shuffled; A9: the toast sa
     ytm.state.search.focused = false
     ytm.state.view = "home"
     ytm.state.focus = "player"
-    app.press("s")
+    app.press("S")
     await waitFor(() => ytm.state.remote.shuffle === true && /Shuffle on/.test(ytm.state.toast?.text ?? ""), 5000, "Shuffle on")
     const album = await c.call("album", { query: "random access memories daft punk" })
     await c.call("play", { playlistId: album.id, when: "now" })
@@ -103,7 +103,7 @@ test("A8: with shuffle on, Enter on an album plays it shuffled; A9: the toast sa
     const original = album.tracks.map((t: { id: string }) => t.id)
     assert.equal(order[0], original[0], "starts at the album's first song")
     assert.notDeepEqual(order.slice(1, original.length), original.slice(1), "the rest is shuffled")
-    app.press("s")
+    app.press("S")
     await waitFor(() => ytm.state.remote.shuffle === false && /Shuffle off/.test(ytm.state.toast?.text ?? ""), 5000, "Shuffle off")
   } finally {
     ytm.dispose()

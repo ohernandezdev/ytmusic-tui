@@ -33,6 +33,10 @@ export class Streams {
   }
 
   url(id: string): Promise<string> {
+    // Tests: every song streams from one local HTTP URL (mpv and ffmpeg still stream it over the
+    // network), so the memory budget runs without YouTube's bot checks.
+    const fixed = process.env.YTM_TEST_CLOCK === "1" ? process.env.YTM_TEST_STREAM_URL : undefined
+    if (fixed) return Promise.resolve(fixed)
     const found = this.known.get(id)
     if (found && found.expires > Date.now() + 5 * 60_000) return found.url
     const url = this.resolve(id)

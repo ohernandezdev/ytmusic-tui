@@ -6,12 +6,13 @@ import { Art } from "./art.ts"
 import { cookieHeader } from "./auth.ts"
 import { DEMO, DemoMusic } from "./demo.ts"
 import { detectTier, PREMIUM_FORMAT, PREMIUM_ITAGS, type Tier } from "./tier.ts"
-import { clampVolume, cookiesPath, type EqState, hasCookies, loadState, saveState } from "./config.ts"
+import { clampVolume, configDir, cookiesPath, type EqState, hasCookies, loadState, saveState } from "./config.ts"
 import { afOf, MOOD_PRESETS, PRESETS } from "./eq.ts"
 import { daemonAlive } from "./launch.ts"
 import { FeatureStore } from "./features.ts"
 import { findMood, MOODS, resolveMood } from "./moods.ts"
 import { pidPath, socketPath, stateDir } from "./paths.ts"
+import { classify, decide } from "./policy.ts"
 import { Player } from "./player.ts"
 import { readLines, RpcError, send } from "./rpc.ts"
 import { SIGNED_OUT_FORMAT, Streams } from "./stream.ts"
@@ -32,11 +33,8 @@ type Source = "user" | "agent"
 type Params = Record<string, unknown>
 
 const MINUTE = 60_000
-const LOCK_MS = 20 * MINUTE
-const RATE_MS = 10 * MINUTE
 const IDLE_EXIT_MS = 10 * MINUTE
-/** What an agent may still do with DJ mode off. */
-const DJ_OFF_ALLOWED = new Set(["status", "taste", "moods"])
+const POLICY_CODES: Record<string, number> = { "dj-off": -32001, "user-asked-required": -32005, "user-picked": -32006, "rate-limited": -32007, "reason-required": -32011 }
 
 export async function runDaemon(): Promise<number> {
   const path = socketPath()
@@ -57,7 +55,7 @@ class Daemon {
   private clients = new Set<Socket>()
   private subscribers = new Set<Socket>()
   // The demo library plays without cookies, even when there are some.
-  private music = DEMO ? new DemoMusic() : new YTMusic(cookieHeader())
+  private music = DEMO ? new DemoMusic(uiLang()) : new YTMusic(cookieHeader(), undefined, uiLang())
   private cookies = !DEMO && hasCookies() ? cookiesPath() : null
   private tier: Tier | "unknown" = "unknown"
   // Signed out, youtubei.js' direct URLs answer 403 to mpv: yt-dlp's HLS audio instead.
@@ -95,12 +93,14 @@ class Daemon {
   /** The last queue edits, newest last, for `u` (add, remove, move, mood). */
   private undo: Undo[] = []
   /** A4/C1: what's broken (a state, not a toast), until a successful play clears it. */
-  private fault: "mpv" | "audio" | "offline" | null = null
+  private fault: "mpv" | "audio" | "offline" | "blocked" | null = null
+  /** Consecutive streams YouTube refused (bot check, sign-in): 2 make the `blocked` fault. */
+  private refusals = 0
 
   // Test hook (YTM_TEST_CLOCK=1): moves the etiquette clock forward.
   private clockOffset = 0
   private lastUserAction = -Infinity
-  private lastAgentMood = -Infinity
+  private lastAgentChange = -Infinity
 
   private playStarted = 0
   private playSource: Source = "user"
@@ -126,6 +126,10 @@ class Daemon {
           log(`mpv end-file error: ${message}`)
           const id = errorId(message)
           this.emit("error", { id, message: shortError(message) })
+          if (this.refused(id)) {
+            this.finishTrack(false)
+            return
+          }
           // A4: no sound device is a state; skipping through the whole queue would hide it.
           if (id === "err.audio") {
             this.setFault("audio")
@@ -147,7 +151,8 @@ class Daemon {
   /** Listening: mpv starts now (~100 ms), not on the first Enter. */
   ready(): void {
     this.player.af = afOf(this.eq)
-    this.music.warmPlayer().catch((error) => log(`player client: ${error}`))
+    // Signed out, streams come from yt-dlp: the player (and its 200 MB parse) is never loaded.
+    if (this.cookies) this.music.warmPlayer().catch((error) => log(`player client: ${error}`))
     this.checkTier()
     // Cached for 24 h: this re-reads the cache hourly and checks again when it's stale.
     setInterval(() => this.checkTier(), 3600_000).unref()
@@ -204,19 +209,21 @@ class Daemon {
   private async handle(method: string, params: Params, socket: Socket): Promise<unknown> {
     const source: Source = params.source === "agent" ? "agent" : "user"
     const userAsked = params.userAsked === true
-    if (source === "agent" && !this.dj && !DJ_OFF_ALLOWED.has(method)) {
-      this.emit("agent-refused", { error: "dj-off", method, mood: params.mood ?? null })
-      throw new RpcError(-32001, "DJ mode is off: agents may only read status, taste and moods", { error: "dj-off" })
-    }
-    // Agents never change what plays now unless the user asked.
-    const changesCurrent =
-      (method === "play" && params.when !== "next" && params.when !== "queue") || ["next", "prev", "queue.jump"].includes(method)
-    if (source === "agent" && changesCurrent && !userAsked) {
-      throw new RpcError(-32005, "agents change the current track only when the user asked (userAsked: true)", { error: "user-asked-required" })
-    }
-    const userEdit = () => {
-      if (source === "user") this.lastUserAction = this.now()
-    }
+    // src/policy.ts: what agents may do, for every method, here and nowhere else.
+    const cls = classify(method, params, this.current)
+    if (source === "agent") {
+      const d = decide(method, params, { dj: this.dj, now: this.now(), lastUserAction: this.lastUserAction, lastAgentChange: this.lastAgentChange, current: this.current })
+      if (!d.ok) {
+        if (d.error !== "dj-off" || cls !== "read") this.emit("agent-refused", { error: d.error, method, mood: params.mood ?? null })
+        const data = { ...d.data, error: d.error } as Params
+        if (typeof data.until === "string") data.until = new Date(Date.parse(data.until) - this.clockOffset).toISOString()
+        throw new RpcError(POLICY_CODES[d.error] ?? -32005, d.message, data)
+      }
+      if (cls !== "read" && !userAsked) this.lastAgentChange = this.now()
+      // An agent's "next" lands after the user's own picks, like any agent add.
+      if (cls === "safe-queue" && !userAsked && params.when === "next") params = { ...params, when: "queue" }
+    } else if (cls !== "read") this.lastUserAction = this.now()
+    const userEdit = () => undefined
     switch (method) {
       case "subscribe":
         this.subscribers.add(socket)
@@ -243,11 +250,12 @@ class Daemon {
         userEdit()
         const found = await this.tracksOf(params)
         const one = params.track || params.videoId || params.query || params.single
-        const added = (one ? found.slice(0, 1) : found).map((t) => ({ ...t, by: source === "agent" ? ("agent" as const) : ("user" as const) }))
+        const added = (one ? found.slice(0, 1) : found).map((t) => this.tag(t, source, params))
         if (!added.length) throw new RpcError(-32004, "nothing to queue")
         const when = params.when === "next" ? "next" : "queue"
         const index = this.insert(added, when)
         this.pushUndo({ kind: "add", ids: added.map((t) => t.id), index })
+        if (source === "agent") this.agentAdded("queue.add", added, params)
         if (this.current < 0 && params.autoplay === true) this.playIndex(index)
         // position and last: from the current track, #1 = next.
         const base = this.current >= 0 ? this.current : -1
@@ -315,6 +323,8 @@ class Daemon {
       case "seek": {
         const seconds = Number(params.seconds ?? 0)
         const mode = params.relative === true ? "relative" : "absolute"
+        // M5 (flows): nothing to seek in while a track loads (mpv would answer with a raw error).
+        if (this.current < 0 || this.player.loading || this.player.idle) return this.statusPayload()
         await this.player.seek(seconds, mode)
         this.emit("state-changed", this.statusPayload())
         return this.statusPayload()
@@ -401,7 +411,7 @@ class Daemon {
         if (on) this.liked.add(id)
         else this.liked.delete(id)
         this.emit("state-changed", this.statusPayload())
-        return { liked: on, videoId: id }
+        return { liked: on, videoId: id, title: track.title }
       }
       case "radio":
         userEdit()
@@ -416,12 +426,19 @@ class Daemon {
         if (!id) throw new RpcError(-32004, "no such album", { error: "no-results" })
         return { id, ...(await this.music.playlist(id, "album")) }
       }
+      case "retry": {
+        // R: after a fault, the playing song again (refusals forgotten).
+        this.refusals = 0
+        this.setFault(null)
+        if (this.current >= 0) this.playIndex(this.current)
+        return this.statusPayload()
+      }
       case "auth.reload": {
         // After a sign-in from the TUI (Ctrl+L): the new cookies, the account and the tier.
         if (source === "agent") throw new RpcError(-32010, "only the user signs in", { error: "user-only" })
         if (!DEMO) {
           this.cookies = hasCookies() ? cookiesPath() : null
-          this.music = new YTMusic(cookieHeader())
+          this.music = new YTMusic(cookieHeader(), undefined, uiLang())
           this.music.warmPlayer().catch(() => undefined)
           this.likedLoaded = false
           this.checkTier(true)
@@ -444,6 +461,7 @@ class Daemon {
       case "account":
         return { name: this.music.signedIn ? await this.music.accountName().catch(() => "") : "", signedIn: this.music.signedIn, tier: this.tier, demo: DEMO }
       case "home":
+        if (typeof params.lang === "string" && /^[a-z]{2}$/.test(params.lang)) this.music.setLang(params.lang)
         return this.music.home()
       case "library":
         return this.music.library()
@@ -468,6 +486,11 @@ class Daemon {
       case "debug.mpv":
         if (process.env.YTM_TEST_CLOCK !== "1") throw new RpcError(-32601, "unknown method")
         return this.player.get(String(params.property))
+      case "debug.memory": {
+        if (process.env.YTM_TEST_CLOCK !== "1") throw new RpcError(-32601, "unknown method")
+        if (params.gc === true) (globalThis as { gc?: () => void }).gc?.()
+        return process.memoryUsage()
+      }
       case "debug.advance":
         if (process.env.YTM_TEST_CLOCK !== "1") throw new RpcError(-32601, "unknown method")
         this.clockOffset += Number(params.ms ?? 0)
@@ -539,7 +562,9 @@ class Daemon {
       repeat: this.repeat,
       shuffle: this.shuffle,
       liked: track ? this.liked.has(track.id) : false,
-      fault: !p.available ? "mpv" : (this.fault ?? (this.tier === "signed-out" && !DEMO ? "signedOut" : null)),
+      fault: !p.available ? "mpv" : this.fault,
+      signedIn: this.music.signedIn,
+      demo: DEMO,
       startupMs: Math.round(p.lastStartup),
       at: Date.now(),
     }
@@ -566,6 +591,24 @@ class Daemon {
     throw new RpcError(-32602, "name a query, videoId, playlistId or track")
   }
 
+  /** Who queued a song, and (agents) why: C5 shows the reason on the row and in Now Playing. */
+  private tag(t: Track, source: Source, params: Params): Track {
+    if (source === "user") return { ...t, by: "user" }
+    const reason = String(params.reason ?? "").trim()
+    return { ...t, by: "agent", ...(reason ? { reason } : {}) }
+  }
+
+  /** C5: every agent add shows (toast with undo, the DJ row) and is logged. */
+  private agentAdded(method: string, tracks: Track[], params: Params): void {
+    const action = { at: new Date().toISOString(), method, title: tracks[0]?.title ?? "", added: tracks.length, reason: String(params.reason ?? "") }
+    try {
+      appendFileSync(join(stateDir(), "agent.jsonl"), JSON.stringify(action) + "\n", { mode: 0o600 })
+    } catch {
+      // Logged in memory only.
+    }
+    this.emit("agent-action", action)
+  }
+
   /** Upcoming rows the user queued by hand: Enter, moods and radios keep them (A3). */
   private userPicks(): Track[] {
     return this.current >= 0 ? this.queue.slice(this.current + 1).filter((t) => t.by === "user") : []
@@ -576,7 +619,7 @@ class Daemon {
     const serial = ++this.querySerial
     const single = !Array.isArray(params.tracks) && !params.playlistId
     let tracks = await this.tracksOf(params)
-    if (when !== "now") tracks = (single ? tracks.slice(0, 1) : tracks).map((t) => ({ ...t, by: source === "agent" ? ("agent" as const) : ("user" as const) }))
+    if (when !== "now") tracks = (single ? tracks.slice(0, 1) : tracks).map((t) => this.tag(t, source, params))
     if (!tracks.length) throw new RpcError(-32004, "nothing to play")
     if (when === "now") {
       const picks = this.userPicks()
@@ -612,6 +655,7 @@ class Daemon {
     }
     const index = this.insert(tracks, when)
     this.pushUndo({ kind: "add", ids: tracks.map((t) => t.id), index })
+    if (source === "agent") this.agentAdded("play", tracks, params)
     if (this.current < 0) this.playIndex(index)
     return { track: tracks[0], when, queued: tracks.length, index, position: this.current >= 0 ? index - this.current : index + 1 }
   }
@@ -650,7 +694,25 @@ class Daemon {
     return to
   }
 
-  private setFault(fault: "audio" | "offline" | null): void {
+  /**
+   * YouTube refused a stream (bot check, sign-in): once is a skip; twice in a row stops on this song
+   * with the `blocked` fault instead of burning through the queue. True when it stopped.
+   */
+  private refused(id: string): boolean {
+    if (id !== "err.auth") {
+      this.refusals = 0
+      return false
+    }
+    this.refusals++
+    if (this.refusals < 2) return false
+    log(`blocked: ${this.refusals} refusals in a row, stopping on ${this.queue[this.current]?.id}`)
+    this.playSerial++
+    this.player.stop().catch(() => undefined)
+    this.setFault("blocked")
+    return true
+  }
+
+  private setFault(fault: "audio" | "offline" | "blocked" | null): void {
     if (this.fault === fault) return
     this.fault = fault
     this.emit("state-changed", this.statusPayload())
@@ -713,9 +775,11 @@ class Daemon {
     if (!seed) throw new RpcError(-32602, "name a videoId or playlistId")
     if (source === "agent" && params.userAsked !== true) {
       const { self, rest } = await this.music.radio(seed)
-      const list = [self, ...rest].filter((t): t is Track => !!t).map((t) => ({ ...t, by: "agent" as const }))
+      const list = [self, ...rest].filter((t): t is Track => !!t).map((t) => this.tag(t, source, params))
       const index = this.insert(list, "queue")
-      return { track: list[0], queued: list.length, index }
+      this.pushUndo({ kind: "add", ids: list.map((t) => t.id), index })
+      this.agentAdded("radio", list, params)
+      return { track: list[0], queued: list.length, index, position: index - this.current }
     }
     const { self, rest } = await this.music.radio(seed)
     const tracks = [self ?? { id: seed, title: seed, artists: "", album: "", duration: 0, thumb: "", year: "" }, ...rest]
@@ -740,22 +804,6 @@ class Daemon {
     if (!mood) throw new RpcError(-32602, `unknown mood; one of: ${MOODS.map((m) => m.name).join(", ")}`)
     const when = params.when === "now" ? "now" : "next"
     const reason = String(params.reason ?? "")
-    const now = this.now()
-    if (source === "agent") {
-      if (when === "now" && !userAsked) {
-        throw new RpcError(-32005, "agents change the music now only when the user asked (userAsked: true)", { error: "user-asked-required" })
-      }
-      if (now - this.lastUserAction < LOCK_MS) {
-        this.emit("agent-refused", { error: "user-picked", mood: mood.name })
-        const until = new Date(this.lastUserAction - this.clockOffset + LOCK_MS).toISOString()
-        throw new RpcError(-32006, "the user picked the music: tell them, don't retry", { error: "user-picked", until })
-      }
-      if (now - this.lastAgentMood < RATE_MS) {
-        const retryAfter = Math.ceil((this.lastAgentMood + RATE_MS - now) / 1000)
-        throw new RpcError(-32007, "one agent mood change per 10 minutes", { error: "rate-limited", retryAfter })
-      }
-      this.lastAgentMood = now
-    } else this.lastUserAction = now
     const history = readHistory()
     const exclude = playedSince(history, 7)
     for (const id of this.taste?.disliked ?? dislikedIds(history)) exclude.add(id)
@@ -830,8 +878,8 @@ class Daemon {
     this.analyzer.reset()
     this.vis = null
     const serial = ++this.playSerial
-    const window = new Set([this.queue[index - 1]?.id, track.id, this.queue[index + 1]?.id].filter(Boolean) as string[])
-    this.pcm.keep(window)
+    // The playing track's PCM and the next one's first seconds (a ring each, ~350 kB).
+    this.pcm.keep(new Set([track.id, this.queue[index + 1]?.id].filter(Boolean) as string[]))
     this.loadLiked()
     if (this.player.available) this.player.pending()
     this.emit("track-changed", this.statusPayload())
@@ -844,17 +892,23 @@ class Daemon {
           this.emit("error", { id: errorId(error), message: shortError(error) })
         })
         this.pcm.ensure(track.id, url)
+        // M5: the next song's URL as soon as this one has its own (signed out, yt-dlp takes
+        // ~3 s; cached for hours), so `n` starts at once.
+        const next = this.queue[index + 1]
+        if (next) this.streams.url(next.id).catch(() => undefined)
       },
       (error) => {
         if (serial !== this.playSerial) return
         // Unplayable: say so and skip it; offline is a state (nothing else would play either).
         log(`url ${track.id}: ${error}`)
         const id = errorId(error)
-        this.emit("error", { id, message: shortError(error) })
         if (id === "err.offline") {
+          this.emit("error", { id, message: shortError(error) })
           this.setFault("offline")
           return
         }
+        if (this.refused(id)) return
+        this.emit("error", { id, message: shortError(error) })
         this.advance()
       },
     )
@@ -903,24 +957,29 @@ class Daemon {
     const p = this.player
     const playing = this.current >= 0 && !p.paused && !p.idle && !p.loading
     if (playing) {
-      if (this.fault && p.position() > 0.5) this.setFault(null)
+      if (p.position() > 0.5) {
+        this.refusals = 0
+        if (this.fault) this.setFault(null)
+      }
       this.idleSince = Date.now()
       this.emit("state-changed", this.statusPayload())
-      // Past half way: the next track's URL, PCM and art, so `n` starts at once.
+      // 10 s in (or half way through a short one): the next track's URL, art and first seconds of
+      // PCM, so `n` starts at once with its spectrum (signed out a URL costs ~3 s).
       const next = this.queue[this.current + 1]
       const duration = p.duration || this.queue[this.current]?.duration || 0
-      if (next && duration > 0 && p.position() > duration / 2 && this.prefetchedNext !== next.id) {
+      if (next && duration > 0 && p.position() > Math.min(10, duration / 2) && this.prefetchedNext !== next.id) {
         this.prefetchedNext = next.id
+        if (next.thumb) this.art.rgba(next.thumb, 64)
         this.streams
           .url(next.id)
           .then((url) => {
-            const window = new Set([this.queue[this.current]?.id, next.id].filter(Boolean) as string[])
-            if (window.has(next.id)) this.pcm.ensure(next.id, url)
+            if (this.queue[this.current + 1]?.id === next.id) this.pcm.ensure(next.id, url, true)
           })
           .catch(() => undefined)
-        if (next.thumb) this.art.rgba(next.thumb, 64)
       }
     }
+    // Nothing drew the music for 5 s: its decoder stops until something does.
+    if (performance.now() - this.lastVisAt > 5000) this.pcm.sleep()
     if (!playing && this.clients.size === 0 && Date.now() - this.idleSince > IDLE_EXIT_MS) this.shutdown()
   }
 
@@ -983,6 +1042,18 @@ type Undo =
   | { kind: "remove"; track: Track; index: number; at?: number }
   | { kind: "move"; from: number; to: number; at?: number }
   | { kind: "mood"; tail: Track[]; mood: string | null; reason: string; at?: number }
+
+/** The UI's language (YTM_LANG or state.json's ui.lang), for YouTube's own texts. */
+function uiLang(): string {
+  const env = process.env.YTM_LANG
+  if (env === "es" || env === "en") return env
+  try {
+    const raw = JSON.parse(readFileSync(join(configDir(), "state.json"), "utf8")) as { ui?: { lang?: string } }
+    return raw.ui?.lang === "en" ? "en" : "es"
+  } catch {
+    return "es"
+  }
+}
 
 /** A Fisher–Yates shuffled copy. */
 export function shuffled<T>(list: T[]): T[] {

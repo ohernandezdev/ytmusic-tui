@@ -93,7 +93,7 @@ test("skills/ytm-dj/SKILL.md lists every MCP tool", () => {
   assert.deepEqual(ACTIONS.map(mcpName).filter((n) => !skill.includes(`\`${n}\``)), [])
 })
 
-test("TUI keys come from the registry: space, Shift+→, L, g a / g b chords, Alt+V", async () => {
+test("TUI keys come from the registry: space, Shift+→, L, G / B, Alt+V; no lower-case letter changes the account or the queue", async () => {
   const { KeyMap, capOf, helpGroups } = await import("../src/actions/keys.ts")
   const k = (name: string, text = "", mods: { ctrl?: boolean; alt?: boolean; shift?: boolean } = {}) =>
     ({ name, text, base: text || name, event: "press", ctrl: false, alt: false, shift: false, alone: true, ...mods }) as never
@@ -105,13 +105,22 @@ test("TUI keys come from the registry: space, Shift+→, L, g a / g b chords, Al
   assert.deepEqual(seek.args, { seconds: "+5" })
   assert.equal(id(map.resolve(k("right"))), "next")
   assert.equal(id(map.resolve(k("char", "L"))), "like")
-  assert.deepEqual(map.resolve(k("char", "g"), 1000), { chord: true })
-  assert.equal(id(map.resolve(k("char", "a"), 1200)), "open.artist")
-  map.resolve(k("char", "g"), 2000)
-  assert.equal(id(map.resolve(k("char", "b"), 2100)), "open.album")
-  assert.equal(id(map.resolve(k("char", "a"), 5000)), "queue.add", "a alone queues")
+  assert.equal(map.resolve(k("char", "l")), null, "l alone never likes")
+  assert.equal(id(map.resolve(k("char", "G"))), "open.artist")
+  assert.equal(id(map.resolve(k("char", "B"))), "open.album")
+  assert.equal(id(map.resolve(k("char", "A"))), "queue.add")
+  assert.equal(id(map.resolve(k("char", "U"))), "queue.undo")
   assert.equal(id(map.resolve(k("char", "v", { alt: true }))), "panel")
   assert.equal(id(map.resolve(k("char", "l", { ctrl: true }))), "login")
+  // Account- or queue-changing actions never sit on a bare lower-case letter (typing goes to search).
+  const { ACTIONS } = await import("../src/actions/registry.ts")
+  for (const a of ACTIONS) {
+    if (!["account", "user-queue", "safe-queue", "mood"].includes(a.cls)) continue
+    for (const key of a.keys) {
+      if (key.key === "o") continue // radio: only on a song row or the player (contextual in the TUI)
+      assert.ok(!/^[a-z]$/.test(key.key), `${a.id} is on the bare key ${key.key}`)
+    }
+  }
   assert.equal(capOf("S-right"), "Shift+→")
   assert.equal(capOf("C-l"), "Ctrl+L")
   assert.equal(helpGroups().length, 4)

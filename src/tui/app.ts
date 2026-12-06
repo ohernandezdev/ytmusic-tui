@@ -6,7 +6,7 @@
 import { EventEmitter } from "node:events"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { type AppOptions, type Frame, type Image, type Key, runApp } from "tui"
+import { type AppOptions, createImage, type Frame, type Image, type Key, runApp } from "tui"
 import { capOf, KeyMap } from "../actions/keys.ts"
 import { ACTIONS } from "../actions/registry.ts"
 import type { ActionCtx, UiHost } from "../actions/types.ts"
@@ -17,14 +17,14 @@ import { PRESETS } from "../eq.ts"
 import { getLang, hasString, isLang, longDate, setLang, shortTime, type StringId, t } from "../i18n/index.ts"
 import { RpcError } from "../rpc.ts"
 import { Canvas, type Hit } from "../ui/canvas.ts"
-import { type Ctx, type IconSet, ScopeMotion, TerrainMotion, toastTtl } from "../ui/components/index.ts"
+import { type Ctx, type IconName, type IconSet, ScopeMotion, TerrainMotion, toastTtl } from "../ui/components/index.ts"
 import { CellCache, type CellEngine, type CellImage, renderCells, squareCrop } from "../ui/image.ts"
 import { colorOf, loadUi, saveUi, type UiSettings } from "../ui/settings.ts"
 import { albumAccent, derive, NEON, ThemeFade, type Tokens } from "../ui/tokens.ts"
 import type { AlbumSummary, ArtistPage, ArtistSummary, HomeSection, PlaylistSummary, PlaylistView, Track } from "../ytmusic.ts"
 import { type LayoutName, type Panel, PANELS, panelOn, pickLayout } from "./layout.ts"
 import { drawScreen } from "./screens/layouts.ts"
-import { SIDEBAR_MOODS } from "./screens/parts.ts"
+import { localReason, SIDEBAR_MOODS } from "./screens/parts.ts"
 import type { Fault, Handlers, VisData, VM } from "./screens/vm.ts"
 import { EMPTY_REMOTE, type FaultId, type Focus, type HomeTab, list, type MenuEntry, type Page, type Remote, type Row, type State, type View } from "./state.ts"
 
@@ -33,6 +33,8 @@ const DEMO = /^(1|true|yes)$/i.test(process.env.YTM_DEMO ?? "")
 const DOUBLE_MS = 400
 const UNDO_MS = 5000
 const QUIT_MS = 1500
+/** C15: how long the fullscreen info row stays. */
+const INFO_MS = 4000
 const RELEASE_MS = 400
 const VIEWS: View[] = ["home", "search", "library", "playlists", "liked"]
 const VIZ_MODES = ["terrain", "spectrum", "waves", "scope"]
@@ -57,6 +59,8 @@ export interface Ytm {
   debug: { layout: () => LayoutName; hits: () => Hit[]; tokens: () => Tokens; canvas: Canvas }
   /** What to print after the UI closes (A15). */
   exitMessage: () => string
+  /** The terminal window gained or lost the focus (focus reporting, ?1004h): C11's throttle. */
+  focusChanged: (focused: boolean) => void
 }
 
 export interface YtmOptions {
@@ -96,12 +100,17 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     viz: ui.viz,
     toast: null,
     flashes: new Map(),
-    quitArmed: 0,
+    quitArmed: -Infinity,
+    stopArmed: -Infinity,
+    agentUndo: false,
+    infoAt: -Infinity,
+    helpTop: 0,
     removeArmed: 0,
     undoAt: 0,
     panels: ui.panels,
     firstRun: false,
     scrub: null,
+    volumeDrag: false,
     eqBand: 0,
     agentActed: false,
     moodBuilding: null,
@@ -114,8 +123,12 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   const frameStamps: number[] = []
   const redraw = () => frame?.redraw()
   const canvas = new Canvas()
-  const art = new Art(redraw)
-  const cells = new CellCache(300)
+  // H3: the album accent follows the art when its pixels arrive (they load after the track starts).
+  const art = new Art(() => {
+    if (ui.accent === "album" && accentOf() !== accentNow) retheme()
+    redraw()
+  }, createImage)
+  const cells = new CellCache()
   const keymap = new KeyMap()
   const terrainMotion = new TerrainMotion()
   const scopeMotion = new ScopeMotion()
@@ -179,10 +192,13 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     if (/ENOENT|ECONNREFUSED|not connected|closed the connection/i.test(m)) return t("err.socket")
     if (/fetch failed|ENOTFOUND|ETIMEDOUT|network|EAI_AGAIN/i.test(m)) return t("err.offline")
     if (/sign in|401|403/i.test(m)) return t("err.auth")
-    return t("err.generic", { what: m.split("\n")[0]!.slice(0, 60) })
+    // C8: never the raw (English, technical) message on screen; the log keeps it.
+    return t("err.generic")
   }
   function toast(text: string, kind: "info" | "error" | "agent" = "info", ttl?: number): void {
     s.toast = { text, kind, at: performance.now(), ttl: ttl ?? toastTtl(kind === "agent" ? "info" : kind) }
+    // C15: in fullscreen a toast shows on the info row, which stays 4 s.
+    s.infoAt = s.toast.at
     redraw()
   }
   const fail = (error: unknown) => toast(errorText(error), "error")
@@ -225,13 +241,16 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         }
         break
       case "agent-action":
+        // C5: what the agent did and why, undoable with U for 10 s.
         s.agentActed = true
         s.undoAt = performance.now()
-        toast(t("toast.agentMood", { mood: moodLabel(data.mood), n: data.added }), "agent", 5000)
+        s.agentUndo = true
+        if (data.mood) toast(data.reason ? t("toast.agentMoodWhy", { mood: moodLabel(data.mood), reason: localReason(String(data.reason)) }) : t("toast.agentMood", { mood: moodLabel(data.mood), n: data.added }), "agent", 5000)
+        else toast(t("toast.agentAdded", { title: String(data.title ?? ""), reason: data.reason ? localReason(String(data.reason)) : "—" }), "agent", 5000)
         break
       case "agent-refused":
-        s.agentActed = true
-        toast(t("toast.agentRefused"), "info")
+        // A refusal isn't the agent acting: only the toast.
+        toast(data.error === "dj-off" ? t("toast.agentRefusedDj") : t("toast.agentRefused"), "info")
         break
       case "error":
         toast(hasString(String(data.id)) ? t(data.id as StringId) : errorText(data.message), "error")
@@ -292,7 +311,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   // ── Data ─────────────────────────────────────────────────────────────────
   function loadHome(): void {
     s.home.loading = true
-    call<HomeSection[]>("home")
+    // F12: YouTube's shelf names in the UI's language.
+    call<HomeSection[]>("home", { lang: getLang() })
       .then((sections) => {
         s.home.sections = sections
         s.home.error = ""
@@ -355,11 +375,19 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         qs.songs = r.songs
         qs.albums = r.albums
         qs.artists = r.artists
-        // The results take the keys: Enter plays.
-        qs.focused = false
-        s.focus = "list"
         const rows = rowsOf("search")
-        list(s, "search").cursor = Math.max(0, rows.findIndex((x) => x.kind === "song"))
+        if (!rows.length) {
+          // F1: no results: the field keeps the keys, its text selected (the next key replaces it).
+          qs.focused = true
+          qs.selected = true
+          s.focus = "search"
+        } else {
+          // The results take the keys: Enter plays.
+          qs.focused = false
+          s.focus = "list"
+          list(s, "search").cursor = Math.max(0, rows.findIndex((x) => x.kind === "song"))
+          fixCursor("search")
+        }
         if (r.songs[0]) call("prefetch", { ids: [r.songs[0].id] }).catch(() => undefined)
       })
       .catch((error) => {
@@ -463,7 +491,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         return songRows(s.queue.slice(s.remote.index + 1).filter((q) => !q.by))
       case "recommended": {
         const out: Row[] = []
-        for (const sec of s.home.sections.slice(0, 6)) {
+        // F13: shelves of songs first (they play on Enter), then the rest.
+        const sections = s.home.sections.slice(0, 6).sort((a, b) => Number(b.items.some((e) => e.kind === "song")) - Number(a.items.some((e) => e.kind === "song")))
+        for (const sec of sections) {
           const items: Row[] = sec.items.map((e) =>
             e.kind === "song" && e.track ? { kind: "song", track: e.track } : { kind: e.kind === "album" ? "album" : "playlist", id: e.id, title: e.title, meta: e.artist, thumb: e.thumb },
           )
@@ -510,14 +540,18 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   }
 
   /** The list the content panel shows now. */
+  /** §11.5: nothing playing and nothing queued: Home's shelves stand in for the empty queue (M11). */
+  const queueEmpty = () => !s.remote.track && s.queue.length === 0
+
   function currentId(): string {
-    if (s.view === "search") return "search"
+    // F2: before the first search, the list on screen is Home's shelf.
+    if (s.view === "search") return s.search.submitted ? "search" : "recommended"
     if (s.view === "page") return "page"
     if (s.view === "library") return `lib.${s.libTab}`
     if (s.view === "playlists") return "playlists"
     if (s.view === "liked") return "liked"
-    if (layout === "tablet" || layout === "mobile") return s.tabletTab === "explore" ? "explore" : "queue"
-    return s.homeTab
+    if (layout === "tablet" || layout === "mobile") return s.tabletTab === "explore" ? "explore" : queueEmpty() ? "recommended" : "queue"
+    return s.homeTab === "queue" && queueEmpty() ? "recommended" : s.homeTab
   }
   const focusedList = () => (s.focus === "list" ? currentId() : null)
   const selectedRow = (): Row | undefined => {
@@ -558,7 +592,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     switch (id) {
       case "like":
         setRemote({ liked: r.videoId === s.remote.track?.id ? r.liked : s.remote.liked })
-        toast(r.liked ? t("toast.liked") : t("toast.unliked"))
+        // M10: the toast names the song (L on a row likes that row's song, not the playing one).
+        toast(r.liked ? t("toast.liked", { title: r.title ?? "" }) : t("toast.unliked", { title: r.title ?? "" }))
         break
       case "shuffle":
         s.remote.shuffle = r.shuffle
@@ -593,6 +628,15 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         break
       case "radio":
         toast(t("toast.radio", { title: r.track?.title ?? "" }))
+        break
+      case "volume":
+        if (typeof r.volume === "number") {
+          s.remote.volume = r.volume
+          toast(t("toast.volume", { n: Math.round(r.volume) }))
+        }
+        break
+      case "shuffle-play":
+        toast(t("toast.shufflePlay", { name: String(r.name ?? args.name ?? r.track?.title ?? "") }))
         break
       case "mood.set":
         break
@@ -642,7 +686,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         break
       case "fullscreen":
         s.fullscreen = !s.fullscreen
-        if (s.fullscreen) toast(s.remote.track ? `▶ ${s.remote.track.title}` : t("np.nothing"))
+        // C15: the info row for 4 s on entering.
+        if (s.fullscreen) s.infoAt = performance.now()
         break
       case "viz": {
         const mode = typeof args.mode === "string" ? VIZ_MODES.indexOf(args.mode) : -1
@@ -666,6 +711,11 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         quit()
         break
       case "search":
+        // F5 / M7: Mini, Micro and Nano draw no search field: no invisible field takes the keys.
+        if (!searchLayout()) {
+          toast(t("toast.searchSmall"))
+          break
+        }
         setView("search")
         focusSearch(true)
         if (typeof args.query === "string" && args.query.trim()) runSearch(args.query)
@@ -702,7 +752,10 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         const accent = colorOf(args.accent, "accent")
         ui = { ...ui, ...saved, ...(typeof bg === "number" ? { bg } : {}), ...(accent !== null ? { accent } : {}), ...(isLang(args.lang) ? { lang: args.lang } : {}) }
         if (isLang(args.lang)) setLang(args.lang)
-        if (id === "lang") toast(t("toast.lang"))
+        if (id === "lang") {
+          toast(t("toast.lang"))
+          loadHome()
+        }
         retheme()
         break
       }
@@ -713,14 +766,21 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     return true
   }
 
-  function setView(v: View): void {
+  function setView(v: View, focusInput = true): void {
+    if (v === "search" && s.view !== "search") s.back = s.view === "page" ? s.back : s.view
     s.view = v
     s.page = null
     s.pages = []
-    s.focus = "list"
     s.navCursor = Math.max(0, VIEWS.indexOf(v))
-    if (v === "home") s.tabletTab = s.tabletTab === "now" ? "now" : s.tabletTab
-    if (v === "search") focusSearch(true)
+    // Never focus an empty list: the player keeps the keys.
+    s.focus = rowsOf(currentId()).some((r) => r.kind !== "heading") ? "list" : "player"
+    if (s.focus === "list") fixCursor(currentId())
+    if (v === "home" && (layout === "tablet" || layout === "mobile")) {
+      s.tabletTab = "now"
+      s.focus = "player"
+    }
+    if (v === "search" && focusInput) focusSearch(true)
+    if (v !== "search") s.search.focused = false
     if (v === "library" || v === "playlists" || v === "liked") loadLibrary()
   }
 
@@ -793,36 +853,37 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     redraw()
   }
 
-  const item = (label: StringId, keyId: string, fn: () => void, disabled = false): MenuEntry => ({ label: t(label), key: keyId ? capOf(keyId) : undefined, run: fn, disabled })
+  const item = (label: StringId, keyId: string, fn: () => void, disabled = false, iconName?: IconName): MenuEntry => ({ label: t(label), key: keyId ? capOf(keyId) : undefined, run: fn, disabled, icon: iconName })
   const sep: MenuEntry = { label: "", separator: true }
 
   /** C12: the song menu (and the queue row's). */
   function songMenu(tr: Track, queueIndex: number | null): MenuEntry[] {
     const items: MenuEntry[] = [
-      item("menu.play", "enter", () => void call("play", { track: tr, when: "now" }).catch(fail)),
-      item("menu.playNext", "N", () => void run("queue.next", { videoId: tr.id })),
-      item("menu.addQueue", "a", () => void call("queue.add", { track: tr }).then((r) => after("queue.add", r, {})).catch(fail)),
+      item("menu.play", "enter", () => void call("play", { track: tr, when: "now" }).catch(fail), false, "play"),
+      item("menu.playNext", "N", () => void run("queue.next", { videoId: tr.id }), false, "next"),
+      item("menu.addQueue", "A", () => void call("queue.add", { track: tr }).then((r) => after("queue.add", r, {})).catch(fail), false, "queue"),
     ]
-    if (queueIndex !== null) items.push(item("menu.removeQueue", "d", () => void call("queue.remove", { index: queueIndex }).then((r) => after("queue.remove", r, {})).catch(fail)))
+    if (queueIndex !== null) items.push(item("menu.removeQueue", "delete", () => void call("queue.remove", { index: queueIndex }).then((r) => after("queue.remove", r, {})).catch(fail), false, "close"))
     items.push(
       sep,
-      item("menu.radio", "o", () => void run("radio", { videoId: tr.id })),
-      item("menu.album", "g b", () => openPage("album", tr.albumId ?? "", `${tr.album} ${tr.artists.split(",")[0]}`), !tr.album),
-      item("menu.artist", "g a", () => openPage("artist", tr.artistId ?? "", "", "", tr.artists.split(",")[0]!.trim()), !tr.artists),
+      item("menu.radio", "o", () => void run("radio", { videoId: tr.id }), false, "radio"),
+      item("menu.album", "B", () => openPage("album", tr.albumId ?? "", `${tr.album} ${tr.artists.split(",")[0]}`), !tr.album, "album"),
+      item("menu.artist", "G", () => openPage("artist", tr.artistId ?? "", "", "", tr.artists.split(",")[0]!.trim()), !tr.artists, "explore"),
       sep,
-      item(s.remote.track?.id === tr.id && s.remote.liked ? "menu.unlike" : "menu.like", "L", () => void run("like", { videoId: tr.id })),
-      item("menu.addPlaylist", "", () => undefined, true),
+      item(s.remote.track?.id === tr.id && s.remote.liked ? "menu.unlike" : "menu.like", "L", () => void run("like", { videoId: tr.id, track: tr }), false, s.remote.track?.id === tr.id && s.remote.liked ? "heartFull" : "heart"),
+      // Not there yet: disabled, its key kept so the menu teaches it.
+      item("menu.addPlaylist", "P", () => undefined, true, "add"),
     )
     return items
   }
 
   function listMenu(id: string, kind: "playlist" | "album", title: string): MenuEntry[] {
     return [
-      item("menu.open", "enter", () => openPage(kind, id, title)),
-      item("menu.play", "", () => void call("play", { playlistId: id, when: "now" }).catch(fail)),
-      item("menu.shuffle", "H", () => void run("shuffle-play", { playlistId: id })),
-      item("menu.addAll", "a", () => void call("queue.add", { playlistId: id }).then((r) => after("queue.add", r, { name: title })).catch(fail)),
-      item("menu.radio", "o", () => void run("radio", { playlistId: id })),
+      item("menu.open", "enter", () => openPage(kind, id, title), false, kind === "album" ? "album" : "playlists"),
+      item("menu.play", "", () => void call("play", { playlistId: id, when: "now" }).catch(fail), false, "play"),
+      item("menu.shuffle", "H", () => void run("shuffle-play", { playlistId: id }), false, "shuffle"),
+      item("menu.addAll", "A", () => void call("queue.add", { playlistId: id }).then((r) => after("queue.add", r, { name: title })).catch(fail), false, "queue"),
+      item("menu.radio", "o", () => void run("radio", { playlistId: id }), false, "radio"),
     ]
   }
 
@@ -880,8 +941,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     if (key.event === "release") return false
     if (key.name === "mouse") return mouse(key)
     if (key.name === "focus" || key.name === "blur") {
-      blurred = key.name === "blur"
-      blurredAt = performance.now()
+      focusChanged(key.name === "focus")
       return true
     }
     if (key.name === "paste") {
@@ -897,8 +957,25 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       return true
     }
     if (s.overlay) return overlayKeys(key)
+    // A field focused in a bigger window, then the window shrank to one without it: let go of it.
+    if (s.search.focused && !searchLayout()) leaveSearch()
+    // F6: with an empty search field, ? opens the keys and a fault's R retries.
+    if (s.search.focused && !s.search.value && key.name === "char" && !key.ctrl && !key.alt) {
+      if (key.text === "?") {
+        leaveSearch()
+        void local("help", {})
+        return true
+      }
+      if (key.text === "R" && currentFault()?.key === "R") {
+        leaveSearch()
+        retry()
+        return true
+      }
+    }
     if (s.search.focused && inputKeys(key)) return true
+    if (quitKeys(key)) return true
     if (navKeys(key)) return true
+    if (typeToSearch(key)) return true
     const bound = keymap.resolve(key)
     if (!bound) return false
     if ("chord" in bound) return true
@@ -906,7 +983,14 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     // Keys that depend on the focused row.
     const row = selectedRow()
     const lid = focusedList()
-    if (id === "queue.add" && row && row.kind !== "song" && row.kind !== "heading" && row.kind !== "mood" && row.kind !== "artist") {
+    if (id === "radio") {
+      // o: only on a song row or the player (never a stray letter elsewhere), and undoable.
+      if (!songContext()) return false
+      if (row && (row.kind === "playlist" || row.kind === "album")) void run("radio", { playlistId: row.id })
+      else void run("radio", row?.kind === "song" ? { videoId: row.track.id } : {})
+      return true
+    }
+    if (id === "queue.add" && row && (row.kind === "playlist" || row.kind === "album")) {
       void call("queue.add", { playlistId: row.id }).then((r) => after("queue.add", r, { name: row.title })).catch(fail)
       return true
     }
@@ -931,9 +1015,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       const from = list(s, "queue").cursor + queueBase()
       const to = from + Number(bound.args.by ?? 0)
       void call("queue.move", { from, to })
-        .then(() => {
+        .then((r) => {
           list(s, "queue").cursor += Number(bound.args.by ?? 0)
-          after("queue.move", {}, {})
+          after("queue.move", r, {})
         })
         .catch(fail)
       return true
@@ -941,37 +1025,120 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     if (id === "shuffle-play") {
       const pid = row && (row.kind === "playlist" || row.kind === "album") ? row.id : s.view === "page" && s.page && s.page.kind !== "artist" ? s.page.id : ""
       if (!pid) return false
-      void run("shuffle-play", { playlistId: pid })
-      return true
-    }
-    if (id === "radio" && row && (row.kind === "playlist" || row.kind === "album")) {
-      void run("radio", { playlistId: row.id })
-      return true
-    }
-    if (id === "like" && !s.remote.track && row?.kind !== "song") {
-      toast(t("err.likeNothing"), "error")
-      return true
-    }
-    if (id === "like" && !s.signedIn && !DEMO) {
-      toast(t("err.signedOut"), "error")
+      void run("shuffle-play", { playlistId: pid, name: row && "title" in row ? row.title : (s.page?.title ?? "") })
       return true
     }
     if (id === "like") {
-      const target = row?.kind === "song" ? row.track.id : s.remote.track?.id
-      void run("like", target ? { videoId: target } : {})
+      if (!s.remote.track && row?.kind !== "song") return toast(t("err.likeNothing"), "error"), true
+      if (!s.signedIn && !DEMO) return toast(t("err.signedOut"), "error"), true
+      const tr = row?.kind === "song" ? row.track : s.remote.track!
+      void run("like", { videoId: tr.id, title: tr.title })
       return true
     }
     if (id === "queue.undo") {
-      if (performance.now() - s.undoAt > UNDO_MS) {
+      // u's window: 5 s after your own edit; an agent's change stays undoable while its songs are upcoming (#16).
+      if (performance.now() - s.undoAt > UNDO_MS && !s.agentUndo) {
         toast(t("toast.nothingToUndo"))
         return true
       }
       s.undoAt = 0
+      s.agentUndo = false
     }
-    if (id === "retry" && !currentFault()) return false
+    if (id === "stop") {
+      // Q stops the music: twice, like q.
+      const now = performance.now()
+      if (now - s.stopArmed > QUIT_MS) {
+        s.stopArmed = now
+        toast(t("toast.stopAgain"), "info", QUIT_MS)
+        return true
+      }
+    }
+    if (id === "toggle" && !s.remote.track && !s.remote.loading) {
+      // Space with nothing playing: the selected song plays, else say how to find one.
+      const cid = currentId()
+      const i = list(s, cid).cursor
+      if (rowsOf(cid)[i]?.kind === "song") enter(cid, i)
+      else toast(t("toast.nothingToPlay"))
+      return true
+    }
+    if (id === "retry" && !currentFault()) {
+      // R is repeat-free: outside a fault it does nothing (no stray toggles).
+      return true
+    }
     if (id === "mood.set") return false
+    if (id === "panel" && bound.args.name === "visualizer" && !panelAllowed("visualizer")) {
+      // Layouts without a visualizer frame: Alt+V shows it over the screen (§8.2).
+      void local("viz.overlay", {})
+      return true
+    }
     void run(id, bound.args)
     return true
+  }
+
+  /** A song row is selected in the focused list, or the player has the focus: where o, A, N act. */
+  const songContext = () => s.focus === "player" || selectedRow()?.kind === "song"
+
+  /** Layouts that draw a search field (Mini draws a 1-row one in its title). */
+  const searchLayout = () => layout !== "mini" && layout !== "micro" && layout !== "nano" && layout !== "none"
+
+  /** Keys that never change the account or the queue: they work anywhere, even typed by accident. */
+  const SAFE = new Set(["n", "p", "q", "+", "-", ",", ".", "?", "/", "[", "]"])
+
+  /**
+   * Type-to-search: a letter (or any printable key no action takes) opens the search with it,
+   * so a word typed by accident lands in the field instead of firing keys. Single keys that change
+   * the account or the queue need Shift (L, A, X, U, S, M…) or a context (o on a song).
+   */
+  function typeToSearch(key: Key): boolean {
+    if (key.name !== "char" || key.ctrl || key.alt || key.text.length !== 1 || key.text === " ") return false
+    const ch = key.text
+    if (SAFE.has(ch)) return false
+    if (ch === "o" && songContext()) return false
+    const lower = ch !== ch.toUpperCase()
+    if (!lower && keymap.isBound(ch)) return false
+    if (!searchLayout()) return true
+    openSearchWith(ch)
+    return true
+  }
+
+  function openSearchWith(text: string): void {
+    if (s.view !== "search") s.back = s.view === "page" ? s.back : s.view
+    s.view = "search"
+    s.page = null
+    s.search.focused = true
+    s.search.selected = false
+    s.search.value = text
+    s.search.lastKey = performance.now()
+    s.focus = "search"
+    scheduleSuggestions()
+  }
+
+  function leaveSearch(): void {
+    s.search.focused = false
+    s.search.selected = false
+    s.focus = "player"
+  }
+
+  /** q twice quits; q then another letter was a word: it goes to the search ("queen"). */
+  function quitKeys(key: Key): boolean {
+    if (key.name !== "char" || key.ctrl || key.alt) return false
+    const now = performance.now()
+    const armed = now - s.quitArmed < QUIT_MS
+    if (key.text === "q") {
+      if (armed) close()
+      else {
+        s.quitArmed = now
+        toast(t("toast.quitAgain"), "info", QUIT_MS)
+      }
+      return true
+    }
+    if (armed && /^\p{L}$/u.test(key.text) && searchLayout()) {
+      s.quitArmed = -Infinity
+      s.toast = null
+      openSearchWith(`q${key.text}`)
+      return true
+    }
+    return false
   }
 
   /** A19: `d` on the playing row asks again before removing it. */
@@ -991,6 +1158,16 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const o = s.overlay!
     if (key.name === "escape" || (o.kind === "help" && key.name === "char" && key.text === "?")) {
       s.overlay = null
+      s.helpTop = 0
+      return true
+    }
+    if (o.kind === "help") {
+      // It scrolls.
+      if (key.name === "down") s.helpTop++
+      else if (key.name === "up") s.helpTop = Math.max(0, s.helpTop - 1)
+      else if (key.name === "pagedown") s.helpTop += 10
+      else if (key.name === "pageup") s.helpTop = Math.max(0, s.helpTop - 10)
+      else if (key.name === "home") s.helpTop = 0
       return true
     }
     if (o.kind !== "menu") return true
@@ -1028,11 +1205,11 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const q = s.search
     const now = performance.now()
     if (key.name === "escape") {
-      // A21: Esc leaves the input and keeps the text; Esc in an empty input goes back.
+      // Esc leaves the field, keeping its text, and goes back to where you were (H4: no ping-pong).
       q.focused = false
       q.selected = false
       q.suggestions = []
-      s.focus = q.submitted ? "list" : "player"
+      setView(s.back === "search" ? "home" : s.back, false)
       return true
     }
     if (key.name === "enter") {
@@ -1043,10 +1220,11 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     }
     if (key.name === "down") {
       if (q.suggestions.length && q.value !== q.submitted) q.sugIndex = Math.min(q.suggestions.length - 1, q.sugIndex + 1)
-      else {
-        // §11.5: ↓ from the input moves into the list.
+      else if (rowsOf(currentId()).some((r) => r.kind !== "heading")) {
+        // §11.5: ↓ from the input moves into the list (never an empty one), on its first row.
         q.focused = false
         s.focus = "list"
+        fixCursor(currentId())
       }
       return true
     }
@@ -1055,7 +1233,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       return true
     }
     if (key.name === "backspace") {
-      q.value = q.selected ? "" : q.value.slice(0, -1)
+      // §6.15: Backspace keeps a selected query (it deletes one character, as on unselected text).
+      q.value = q.value.slice(0, -1)
       q.selected = false
       q.lastKey = now
       scheduleSuggestions()
@@ -1087,19 +1266,31 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       cycleFocus(key.shift ? -1 : 1)
       return true
     }
+    // H5: [ and ] switch the tabs of the frame you're in.
+    if (ch === "[" || ch === "]") {
+      cycleTab(ch === "]" ? 1 : -1)
+      return true
+    }
+    // M12: the Menu key (or Shift+F10) opens the selected row's menu.
+    if ((key.name === "f10" && key.shift) || key.name === ("menu" as Key["name"])) {
+      openRowMenu()
+      return true
+    }
     if (key.name === "escape" || (key.name === "backspace" && s.focus !== "search")) {
       if (s.fullscreen) s.fullscreen = false
       else if (s.vizOverlay) s.vizOverlay = false
       else if (goBack()) return true
       // A21: Esc in the results goes back to the input, keeping the text.
       else if (s.view === "search" && s.focus === "list" && key.name === "escape") focusSearch(true)
+      // Elsewhere Esc returns to Home (Tablet and Mobile have no other way back by keys).
+      else if (s.view !== "home" && key.name === "escape") setView("home", false)
       else return key.name === "escape"
       return true
     }
     if (s.focus === "nav") {
       const n = VIEWS.length + 1 + SIDEBAR_MOODS.length
-      if (key.name === "down" || ch === "j") s.navCursor = Math.min(n - 1, s.navCursor + 1)
-      else if (key.name === "up" || ch === "k") s.navCursor = Math.max(0, s.navCursor - 1)
+      if (key.name === "down") s.navCursor = Math.min(n - 1, s.navCursor + 1)
+      else if (key.name === "up") s.navCursor = Math.max(0, s.navCursor - 1)
       else if (key.name === "home") s.navCursor = 0
       // A22: ← and → don't seek or skip from the nav.
       else if (key.name === "left" || key.name === "right") return true
@@ -1133,26 +1324,37 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const rows = rowsOf(id)
     const ls = list(s, id)
     const page = Math.max(1, (lastFit.get(id) ?? 10) - 1)
+    // M2: the cursor never rests on a heading.
     const step = (d: number) => {
-      let i = ls.cursor
-      for (let k = 0; k < rows.length; k++) {
-        i = Math.max(0, Math.min(rows.length - 1, i + d))
-        if (rows[i]?.kind !== "heading" || i === 0 || i === rows.length - 1) break
-      }
+      let i = Math.max(0, Math.min(rows.length - 1, ls.cursor + d))
+      const dir = d >= 0 ? 1 : -1
+      while (rows[i]?.kind === "heading" && i + dir >= 0 && i + dir < rows.length) i += dir
+      if (rows[i]?.kind === "heading") return
       ls.cursor = i
       const r = rows[i]
       if (r?.kind === "song") prefetchSoon(r.track)
     }
     if (key.shift && (key.name === "up" || key.name === "down")) return false
-    if (key.name === "down" || ch === "j") step(1)
-    else if (key.name === "up" || ch === "k") step(-1)
+    if (key.name === "down") step(1)
+    else if (key.name === "up") step(-1)
     else if (key.name === "pagedown") step(page)
     else if (key.name === "pageup") step(-page)
-    else if (key.name === "home") ls.cursor = 0
-    else if (key.name === "end") ls.cursor = Math.max(0, rows.length - 1)
-    else if (key.name === "enter") enter(id, ls.cursor)
+    else if (key.name === "home") {
+      ls.cursor = 0
+      fixCursor(id)
+    } else if (key.name === "end") {
+      ls.cursor = Math.max(0, rows.length - 1)
+      step(-0)
+      while (rows[ls.cursor]?.kind === "heading" && ls.cursor > 0) ls.cursor--
+    } else if (key.name === "enter") enter(id, ls.cursor)
     else if (key.name === "left" && s.view === "page" && !key.shift) goBack()
-    else return false
+    // H3: → inside a list never skips the song; on an album or artist row it opens it.
+    else if (key.name === "right" && !key.shift) {
+      const r = rows[ls.cursor]
+      if (r && (r.kind === "album" || r.kind === "artist" || r.kind === "playlist")) enter(id, ls.cursor)
+    } else if (key.name === "left" && !key.shift) {
+      // ← in a list (not a page) does nothing: browsing never skips the song.
+    } else return false
     return true
   }
 
@@ -1165,10 +1367,58 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       if (panelOn(layout, "visualizer", s.panels[layout])) order.push("viz")
       if (panelOn(layout, "eq", s.panels[layout])) order.push("eq")
     } else order.push("player", "list")
+    // Never into an empty list.
+    if (!rowsOf(currentId()).some((r) => r.kind !== "heading") && !(layout === "tablet" || layout === "mobile")) order.splice(order.indexOf("list"), 1)
     const at = order.indexOf(s.focus === "search" ? "list" : s.focus)
     s.focus = order[(at + d + order.length) % order.length]!
     s.search.focused = false
-    if (s.focus === "list" && (layout === "tablet" || layout === "mobile") && s.view === "home" && s.tabletTab === "now") s.tabletTab = "queue"
+    if (layout === "tablet" || layout === "mobile") {
+      // H4: Tab shows what it focuses: the player is Home › Ahora, the list the queue.
+      if (s.focus === "player") {
+        s.view = "home"
+        s.page = null
+        s.tabletTab = "now"
+      } else if (s.view === "home" && s.tabletTab === "now") s.tabletTab = "queue"
+    }
+    if (s.focus === "list") fixCursor(currentId())
+  }
+
+  /** M2: a cursor on a heading moves to the next row that isn't one. */
+  function fixCursor(id: string): void {
+    const rows = rowsOf(id)
+    const ls = list(s, id)
+    let i = Math.max(0, Math.min(rows.length - 1, ls.cursor))
+    while (rows[i]?.kind === "heading" && i < rows.length - 1) i++
+    ls.cursor = i
+  }
+
+  /** H5: the tabs of the frame in front: Home's, Library's, an artist page's, Tablet's. */
+  function cycleTab(d: number): void {
+    const step = <T,>(list: readonly T[], at: T) => list[(list.indexOf(at) + d + list.length) % list.length]!
+    if (s.view === "page" && s.page?.kind === "artist") s.page.tab = step(["songs", "albums"] as const, s.page.tab)
+    else if (s.view === "library") s.libTab = step(["playlists", "songs", "albums", "artists"] as const, s.libTab)
+    else if (s.view === "home" && (layout === "tablet" || layout === "mobile")) {
+      s.tabletTab = step(["now", "queue", "explore"] as const, s.tabletTab)
+      if (s.tabletTab !== "now") s.homeTab = s.tabletTab
+      s.focus = s.tabletTab === "now" ? "player" : "list"
+      return
+    } else if (s.view === "home") s.homeTab = step(layout === "laptop" ? (["queue", "explore"] as const) : (["queue", "recommended", "explore", "radio"] as const), s.homeTab)
+    else return
+    s.focus = "list"
+    fixCursor(currentId())
+  }
+
+  /** The context menu of the selected row (or the playing song), under it. */
+  function openRowMenu(): void {
+    const id = focusedList()
+    const p = { x: Math.floor(W / 2), y: Math.floor(H / 3) }
+    if (id) {
+      const i = list(s, id).cursor
+      const row = rowsOf(id)[i]
+      if (row?.kind === "song") return openMenu(songMenu(row.track, id === "queue" ? i + queueBase() : null), p.x, p.y)
+      if (row?.kind === "playlist" || row?.kind === "album") return openMenu(listMenu(row.id, row.kind, row.title), p.x, p.y)
+    }
+    if (s.remote.track) openMenu(songMenu(s.remote.track, null), p.x, p.y)
   }
 
   let prefetchTimer: NodeJS.Timeout | undefined
@@ -1350,7 +1600,10 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     volume: (r) => (x, _y, phase) => {
       const level = Math.round(Math.max(0, Math.min(1, (x - r.x) / Math.max(1, r.w - 1))) * 100)
       s.remote.volume = level
-      if (phase !== "move") void call("volume", { level }).catch(fail)
+      // The slider is Active while dragged; the level is sent on press and release, and said once.
+      s.volumeDrag = phase !== "up"
+      if (phase === "up") void call("volume", { level }).then((r) => after("volume", r, {})).catch(fail)
+      else if (phase === "down") void call("volume", { level }).catch(fail)
       redraw()
     },
     focusSearch: (_x, _y, phase) => {
@@ -1385,6 +1638,10 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         void call("eq.set", { gains }).then((e) => (s.remote.eq = e)).catch(fail)
       }
     },
+    helpWheel: (dir) => {
+      s.helpTop = Math.max(0, s.helpTop + dir * 3)
+      redraw()
+    },
     eqPreset: (name) => (_x, _y, phase) => {
       if (phase === "down") void call("eq.set", { preset: name }).then((e) => (s.remote.eq = e)).catch(fail)
     },
@@ -1401,6 +1658,13 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   let trackStartedAt = 0
   let blurred = false
   let blurredAt = 0
+  function focusChanged(focused: boolean): void {
+    if (blurred === !focused) return
+    blurred = !focused
+    blurredAt = performance.now()
+    // Back in focus: the full rate at once.
+    redraw()
+  }
 
   function onTrackStart(): void {
     // C10: levels and peaks start from 0 on a new track.
@@ -1411,7 +1675,14 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     terrainMotion.reset()
     scopeMotion.reset()
     trackStartedAt = performance.now()
-    if (ui.accent === "album") retheme()
+    // C15: in fullscreen, the new track's row for 4 s.
+    s.infoAt = trackStartedAt
+    if (ui.accent === "album") {
+      retheme()
+      // The next song's pixels ahead of time: its accent is there when it starts.
+      const next = s.queue[s.remote.index + 1]
+      if (next?.thumb) art.rgba(next.thumb, 32)
+    }
   }
 
   function visLoop(): void {
@@ -1472,18 +1743,24 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       ["mpv", s.remote.fault === "mpv" || (s.connected && !s.remote.mpv), "error", "R"],
       ["audio", s.remote.fault === "audio", "error", "R"],
       ["offline", s.offline || s.remote.fault === "offline", "warn", "R"],
+      ["blocked", s.remote.fault === "blocked", "warn", "R"],
       ["signedOut", s.remote.fault === "signedOut" && !DEMO, "warn", capOf("C-l")],
     ]
     const f = order.find((x) => x[1])
     return f ? { id: f[0], color: f[2], key: f[3] } : null
   }
 
-  /** §9.1: kitty when asked or detected (kitty, Ghostty, WezTerm; never inside tmux/screen). */
+  /**
+   * §9.1 / §16 #12: kitty graphics when auto or asked *and* the renderer sends them: tui does for
+   * TERM xterm-kitty and xterm-ghostty outside tmux/screen (its graphicsOf). Anywhere else (WezTerm,
+   * a forced `kitty` on another terminal) tui would draw its own half blocks: the cells engine does
+   * better (corners, sextants, dithering), so it's used instead (M12).
+   */
   const kitty = (): boolean => {
-    if (ui.images === "kitty") return true
-    if (ui.images !== "auto" || process.env.TMUX || process.env.STY) return false
+    if (ui.images !== "auto" && ui.images !== "kitty") return false
     const e = process.env
-    return e.TERM === "xterm-kitty" || !!e.KITTY_WINDOW_ID || /^(ghostty|wezterm)$/i.test(e.TERM_PROGRAM ?? "")
+    if (e.TMUX || e.STY || (e.TERM ?? "").startsWith("screen")) return false
+    return e.TERM === "xterm-kitty" || e.TERM === "xterm-ghostty"
   }
   // sixel and iTerm2 aren't drawable through tui: they fall back to sextants (DESIGN-ISSUES #12).
   const engine = (): CellEngine | null => (ui.images === "off" ? null : ui.images === "half" ? "half" : ui.images === "octant" ? "octant" : "sextant")
@@ -1495,13 +1772,34 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const eng = engine()
     if (!eng || !url) return null
     const key = `${url}|${w}x${h}|${eng}`
+    // Drawn cells first: the RGBA behind them may be gone from memory (it reloads from disk).
+    const hit = cells.peek(key)
+    if (hit) return hit
     const raw = art.raw(url, Math.max(64, w * 4))
     if (!raw) return null
     return cells.get(key, () => renderCells(squareCrop(raw), w, h, eng))
   }
 
+  /** Whether this frame's drawing read the visualizer data. */
+  let visRead = false
+  /** The VisData of a frame, noting when a component reads it. */
+  function watched(data: VisData): VisData {
+    const out = {} as VisData
+    for (const key of Object.keys(data) as (keyof VisData)[]) {
+      Object.defineProperty(out, key, {
+        enumerable: true,
+        get: () => {
+          visRead = true
+          return data[key]
+        },
+      })
+    }
+    return out
+  }
+
   let lastFit = new Map<string, number>()
   let visibleViz = false
+  let terrainWasOn = false
   let lastView = performance.now()
 
   function view(f: Frame): void {
@@ -1542,10 +1840,14 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     }
     const vizShown = (panel("visualizer") && (layout === "desktop" || layout === "laptop" || layout === "tablet")) || s.fullscreen || s.vizOverlay
     visibleViz = vizShown
+    // Terrain shown again (after another view, mode or size): a fresh landscape, not a stale one.
+    const terrainOn = vizShown && s.viz === 0
+    if (terrainOn && !terrainWasOn) terrainMotion.reset()
+    terrainWasOn = terrainOn
     if (playing && vizShown) {
       if (s.viz === 0) terrainMotion.step(shown.bands, src?.energy ?? 0, dt)
       if (s.viz === 3) scopeMotion.step(shown.wave, dt)
-    }
+    } else if (releasing && terrainOn) terrainMotion.release(decay)
     const fault = currentFault()
     const vm: VM = {
       ctx,
@@ -1559,7 +1861,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       panel,
       cover: coverCells,
       sharp: sharpImage,
-      vis: {
+      vis: watched({
         bands: shown.bands,
         peaks: shown.peaks,
         mini: shown.mini,
@@ -1567,7 +1869,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         beat: src?.beat ?? 0,
         energy: src?.energy ?? 0,
         signal: src ? src.signal !== false || now - trackStartedAt < 3000 : now - trackStartedAt < 3000 || !playing,
-      } satisfies VisData,
+      } satisfies VisData),
       terrain: terrainMotion,
       scope: scopeMotion,
       rows: rowsOf,
@@ -1595,20 +1897,28 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     }
     canvas.begin(W, H)
     menuFns = new WeakSet()
+    visRead = false
     drawScreen(vm)
     // Lists' visible rows, for PgUp/PgDn and the wheel.
     lastFit = new Map(Object.entries(s.lists).map(([id, l]) => [id, Math.max(1, l.fit ?? 10)]))
     canvas.flush(f)
 
     // What the next frame waits for (C11: nothing moving, no frames).
-    const needVis = playing && (vizShown || layout === "desktop" || layout === "laptop" || layout === "tablet" || (layout === "micro" && H >= 4))
+    // The music's analysis only while something on screen reads it (a visualizer, the waveform, a
+    // mini spectrum): Tablet's Cola or Explorar tab, for one, asks for none.
+    const needVis = playing && (vizShown || visRead)
     const longBlur = blurred && now - blurredAt > 60_000
     visWanted = needVis && !longBlur ? { count: 48, points: Math.min(1024, Math.max(64, W * 2)) } : null
     if (visWanted) visLoop()
     if (fade.busy(now)) wakeIn(16)
     if (releasing) wakeIn(16)
     if (s.toast && now - s.toast.at < s.toast.ttl + 120) wakeIn(now - s.toast.at < 150 ? 16 : Math.max(16, s.toast.at + s.toast.ttl - now))
+    // A flash lasts 600 ms whether or not its row is on screen (a row scrolled away, or another
+    // view, never drew it to expire it): past ones go, and only a live one keeps frames coming.
+    for (const [id, at] of s.flashes) if (now - at >= 600) s.flashes.delete(id)
     if (s.flashes.size) wakeIn(16)
+    // C15: the fullscreen info row goes 4 s after it came.
+    if (s.fullscreen && now - s.infoAt < INFO_MS) wakeIn(INFO_MS - (now - s.infoAt) + 5)
     if (r.track && r.loading) wakeIn(125 - (now % 125))
     if (s.search.focused) {
       const since = now - s.search.lastKey
@@ -1666,7 +1976,53 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     run: (id, args = {}) => run(id, args),
     debug: { layout: () => layout, hits: () => canvas.hits, tokens: () => fade.at(performance.now()), canvas },
     exitMessage,
+    focusChanged,
   }
+}
+
+/** What tui writes for a frame identical to the last one. */
+const UNCHANGED_FRAME = "\x1b[?2026h\x1b[?25l\x1b[?2026l"
+
+/** Focus reports (CSI I / CSI O): tui's own handling swallows them, so they're read here. */
+const FOCUS_IN = "\x1b[I"
+const FOCUS_OUT = "\x1b[O"
+
+/** stdin for tui, minus the focus reports, which go to `onFocus` (C11: blurred ≤ 20 fps). */
+export function focusInput(stdin: NodeJS.ReadStream, onFocus: (focused: boolean) => void): NodeJS.ReadStream {
+  const wrapped = new Map<(chunk: Uint8Array) => void, (chunk: Buffer) => void>()
+  const proxy = {
+    isTTY: stdin.isTTY,
+    setRawMode: (mode: boolean) => (stdin.isTTY ? stdin.setRawMode(mode) : stdin),
+    write: (bytes: string | Uint8Array) => (stdin as unknown as { write?: (b: string | Uint8Array) => unknown }).write?.(bytes),
+    resume: () => stdin.resume(),
+    pause: () => stdin.pause(),
+    on(event: string, listener: (chunk: Uint8Array) => void) {
+      if (event !== "data") return stdin.on(event, listener as never)
+      const wrapper = (chunk: Buffer) => {
+        let text = chunk.toString("latin1")
+        if (!text.includes(FOCUS_IN) && !text.includes(FOCUS_OUT)) return listener(chunk)
+        // The last report in the chunk wins.
+        const inAt = text.lastIndexOf(FOCUS_IN)
+        const outAt = text.lastIndexOf(FOCUS_OUT)
+        onFocus(inAt > outAt)
+        text = text.replaceAll(FOCUS_IN, "").replaceAll(FOCUS_OUT, "")
+        if (text) listener(Buffer.from(text, "latin1"))
+      }
+      wrapped.set(listener, wrapper)
+      stdin.on("data", wrapper)
+      return proxy
+    },
+    off(event: string, listener: (chunk: Uint8Array) => void) {
+      const wrapper = event === "data" ? wrapped.get(listener) : undefined
+      stdin.off(event, (wrapper ?? listener) as never)
+      wrapped.delete(listener)
+      return proxy
+    },
+    removeListener(event: string, listener: (chunk: Uint8Array) => void) {
+      return proxy.off(event, listener)
+    },
+  }
+  return proxy as unknown as NodeJS.ReadStream
 }
 
 /**
@@ -1681,6 +2037,13 @@ function throttledOutput(out: NodeJS.WriteStream): NodeJS.WriteStream {
   ;(proxy as unknown as { isTTY: boolean }).isTTY = true
   proxy.write = ((chunk: Uint8Array | string, ...rest: unknown[]) => {
     const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+    // A frame that changed nothing is only "begin sync, hide cursor, end sync" (22 bytes): ytm never
+    // shows the terminal's cursor (it draws its own caret), so that write is skipped.
+    if (text === UNCHANGED_FRAME) {
+      const done = rest.find((r) => typeof r === "function") as (() => void) | undefined
+      done?.()
+      return true
+    }
     return out.write(text.replaceAll("\x1b[0m\x1b[2J", "\x1b[0m"), ...(rest as []))
   }) as typeof out.write
   let last = 0
@@ -1705,7 +2068,9 @@ export async function start(): Promise<number> {
   if (!hasCookies() && !DEMO) process.stdout.write(t("exit.signedOut") + "\n")
   let app: ReturnType<typeof runApp> | null = null
   const ytm = createYtm({ onQuit: () => app?.exit(0) })
-  app = runApp({ ...ytm.options, output: throttledOutput(process.stdout) as never })
+  app = runApp({ ...ytm.options, output: throttledOutput(process.stdout) as never, input: focusInput(process.stdin, (f) => ytm.focusChanged(f)) as never })
+  // Focus reporting on (C11: a window in the background draws at ≤ 20 fps).
+  if (process.stdout.isTTY) process.stdout.write("\x1b[?1004h")
   const end = () => {
     ytm.dispose()
     app?.exit(0)
@@ -1713,6 +2078,7 @@ export async function start(): Promise<number> {
   process.once("SIGTERM", end)
   process.once("SIGHUP", end)
   const code = await app.done()
+  if (process.stdout.isTTY) process.stdout.write("\x1b[?1004l")
   // A15: the music keeps playing; say so after the alternate screen is gone.
   const message = ytm.exitMessage()
   if (message) process.stdout.write(message + "\n")

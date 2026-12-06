@@ -85,8 +85,8 @@ export class DemoMusic extends YTMusic {
   /** Liked Music, newest first. */
   private liked: Track[] = PLAYLISTS[0]!.tracks.map(trackOf)
 
-  constructor() {
-    super("", true)
+  constructor(lang = "en") {
+    super("", true, lang)
   }
 
   override async accountName(): Promise<string> {

@@ -63,31 +63,50 @@ interface Sample {
   cpu: number
   audioMs: number
   peakMb: number
+  /** ytm: mean and peak RSS per process role (TUI, daemon, mpv, ffmpeg, yt-dlp). */
+  roles?: Record<string, { mean: number; peak: number }>
+}
+
+const comm = (pid: number) => {
+  try {
+    return readFileSync(`/proc/${pid}/comm`, "utf8").trim()
+  } catch {
+    return ""
+  }
 }
 
 /** RSS and CPU of the trees of `roots` over `seconds` (CPU of every pid seen, start to end). */
-async function sample(roots: () => number[], seconds: number): Promise<{ rssMb: number; peakMb: number; cpu: number }> {
+async function sample(roots: () => number[], seconds: number, role?: (pid: number) => string): Promise<{ rssMb: number; peakMb: number; cpu: number; roles?: Record<string, { mean: number; peak: number }> }> {
   const first = new Map<number, number>()
   const last = new Map<number, number>()
   const rss: number[] = []
+  const perRole = new Map<string, number[]>()
   const started = performance.now()
   for (let i = 0; i <= seconds; i++) {
     // The daemon is the TUI's child: each pid once.
     const pids = [...new Set(roots().flatMap(tree))]
     let kb = 0
+    const tick = new Map<string, number>()
     for (const p of pids) {
-      kb += rssKb(p)
+      const k = rssKb(p)
+      kb += k
+      if (role) tick.set(role(p), (tick.get(role(p)) ?? 0) + k / 1024)
       const t = cpuTicks(p)
       if (!first.has(p)) first.set(p, t)
       last.set(p, t)
     }
     rss.push(kb / 1024)
+    for (const name of new Set([...perRole.keys(), ...tick.keys()])) {
+      if (!perRole.has(name)) perRole.set(name, new Array(i).fill(0))
+      perRole.get(name)!.push(tick.get(name) ?? 0)
+    }
     if (i < seconds) await sleep(started + (i + 1) * 1000 - performance.now())
   }
   const wall = (performance.now() - started) / 1000
   let ticks = 0
   for (const [p, t] of last) ticks += t - (first.get(p) ?? t)
-  return { rssMb: rss.reduce((a, b) => a + b, 0) / rss.length, peakMb: Math.max(...rss), cpu: (ticks / TICK / wall) * 100 }
+  const roles = role ? Object.fromEntries([...perRole].map(([k, xs]) => [k, { mean: xs.reduce((a, b) => a + b, 0) / xs.length, peak: Math.max(...xs) }])) : undefined
+  return { rssMb: rss.reduce((a, b) => a + b, 0) / rss.length, peakMb: Math.max(...rss), cpu: (ticks / TICK / wall) * 100, roles }
 }
 
 async function ytmRun(): Promise<Sample> {
@@ -121,7 +140,30 @@ async function ytmRun(): Promise<Sample> {
     }
     const audioMs = performance.now() - t0
     const daemonPid = Number(readFileSync(join(runtime, "ytm.pid"), "utf8").trim())
-    const s = await sample(() => [tui.pid!, daemonPid], SECONDS)
+    // Roles: the daemon is the pidfile's; under it mpv, ffmpeg and yt-dlp (with the node it runs
+    // YouTube's JS challenge in); the TUI is the node outside the daemon's tree.
+    const parent = (p: number) => {
+      try {
+        const st = readFileSync(`/proc/${p}/stat`, "utf8")
+        return Number(st.slice(st.lastIndexOf(")") + 2).split(" ")[1])
+      } catch {
+        return 0
+      }
+    }
+    const underDaemon = (p: number) => {
+      for (let q = parent(p), i = 0; q > 1 && i < 20; q = parent(q), i++) if (q === daemonPid) return true
+      return false
+    }
+    const role = (p: number) => {
+      if (p === daemonPid) return "daemon"
+      const c = comm(p)
+      if (c === "mpv") return "mpv"
+      if (c === "ffmpeg") return "ffmpeg"
+      if (/yt-dlp|python/.test(c) || (c.startsWith("node") && underDaemon(p))) return "yt-dlp"
+      if (c.startsWith("node")) return "TUI"
+      return c === "script" ? "script (pty)" : "other"
+    }
+    const s = await sample(() => [tui.pid!, daemonPid], SECONDS, role)
     await client.call("stop").catch(() => undefined)
     client.close()
     return { ...s, audioMs }
@@ -217,9 +259,16 @@ for (let i = 0; i < RUNS; i++) {
   results.chrome!.push(await retry("chrome", chromeRun))
   console.log("chrome", i + 1, JSON.stringify(results.chrome!.at(-1)))
 }
-const m = (who: string, k: keyof Sample) => median(results[who]!.map((s) => s[k]))
+const m = (who: string, k: "rssMb" | "peakMb" | "cpu" | "audioMs") => median(results[who]!.map((s) => s[k]))
 const row = (who: string, label: string) => `| ${label} | ${m(who, "rssMb").toFixed(0)} MB | ${m(who, "peakMb").toFixed(0)} MB | ${m(who, "cpu").toFixed(1)} % | ${(m(who, "audioMs") / 1000).toFixed(2)} s |`
 const runs = (who: string) => results[who]!.map((s, i) => `| ${who} #${i + 1} | ${s.rssMb.toFixed(0)} MB | ${s.peakMb.toFixed(0)} MB | ${s.cpu.toFixed(1)} % | ${(s.audioMs / 1000).toFixed(2)} s |`).join("\n")
+const ROLES = ["TUI", "daemon", "mpv", "ffmpeg", "yt-dlp", "script (pty)", "other"]
+const roleRow = (name: string) => {
+  const of = results.ytm!.map((s) => s.roles?.[name]).filter(Boolean) as { mean: number; peak: number }[]
+  if (!of.length) return ""
+  return `| ${name} | ${median(of.map((r) => r.mean)).toFixed(0)} MB | ${median(of.map((r) => r.peak)).toFixed(0)} MB |`
+}
+const roleRows = ROLES.map(roleRow).filter(Boolean).join("\n")
 const cpuModel = /model name\s*:\s*(.*)/.exec(readFileSync("/proc/cpuinfo", "utf8"))?.[1] ?? ""
 const chromeVersion = execFileSync("/usr/bin/google-chrome", ["--version"]).toString().trim()
 const md = `# Benchmark: ytm vs YouTube Music in Chrome
@@ -233,6 +282,26 @@ ${row("chrome", "YouTube Music, 1 Chrome tab")}
 
 CPU: 100 % is one core. Lower is better everywhere.
 
+## ytm by process
+
+| Process | RSS (mean) | RSS (peak) |
+|---|---|---|
+${roleRows}
+
+- **TUI**: the screen (Node). It loads no YouTube client: everything YouTube goes through the daemon.
+- **daemon**: Node with youtubei.js (YouTube Music's API), the queue, the DJ, the music's analysis.
+  The PCM it analyses is a 16 s ring around the playhead (700 kB), not the track.
+- **mpv**: the audio player, its read-ahead capped at 16 MiB (a song is a few MB).
+- **ffmpeg**: the PCM decoder, in bursts: it starts where the ring ends when less than 3 s is
+  decoded ahead, stops at 13 s, so it lives ~0.4 s every ~10 s (1 Hz samples rarely catch it).
+- **yt-dlp**: signed out, resolves a stream URL (seconds, once per song; the next one ahead of
+  time), with the Node it runs YouTube's JS challenge in.
+- Shared pages (the Node binary in the TUI and the daemon, FFmpeg's libraries in mpv and ffmpeg)
+  count once per process here, as \`ps\` shows them; the proportional size (PSS) of the whole
+  tree is about 40 % lower (\`test/memory.test.ts\` prints both).
+- Budgets, enforced by \`test/memory.test.ts\` (the real app, 60 s, then a DJ mood): daemon
+  ≤ 150 MB, TUI ≤ 120 MB, mpv ≤ 90 MB, the tree ≤ 330 MB playing and ≤ 380 MB after a mood.
+
 ## Method
 
 - **The track**: \`${VIDEO}\` (Daft Punk, *Get Lucky*), played by both from a cold start, signed out (ytm in demo mode, Chrome with a fresh profile), muted: ytm at volume 0, Chrome with \`--mute-audio\`.
@@ -245,7 +314,9 @@ CPU: 100 % is one core. Lower is better everywhere.
 
 ## Reading it
 
-- ytm takes about a quarter of the memory and half the CPU of one Chrome tab, visualizer included.
+- ytm takes ${(m("ytm", "rssMb") / m("chrome", "rssMb") * 100).toFixed(0)} % of the memory and ${(m("ytm", "cpu") / m("chrome", "cpu") * 100).toFixed(0)} % of the CPU of one Chrome tab, visualizer included.
+- The peak is yt-dlp resolving the next song's URL when a track starts (signed out; with the Node
+  it runs YouTube's JS challenge in): a few seconds per song. The mean is what stays.
 - Time to audio is the one place Chrome wins here: signed out, ytm resolves YouTube's HLS audio
   through yt-dlp (about 2–3 s of the 4 s) before mpv starts; Chrome's own player has the stream at
   once. Signed in, ytm takes YouTube's direct stream URL and starts in about 1.5 s cold

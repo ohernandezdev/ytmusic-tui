@@ -86,27 +86,48 @@ export function spectrum(ctx: Ctx, r: Rect, p: SpectrumProps): void {
   }
 }
 
-/** Ondas: a smooth waveform; under the line, eighth blocks at 50 % of the accent. */
+/**
+ * Ondas (§10): the signed waveform as one smooth braille line in `accent` (3-tap smoothed across
+ * columns, scaled to its peak, at most 4×), and under the line, down to the bottom, eighth blocks
+ * at 50 % of the accent: a filled silhouette that moves, not bars.
+ */
 export function waves(ctx: Ctx, r: Rect, p: { samples: ArrayLike<number> }): void {
   blank(ctx, r)
   const n = p.samples.length
   if (!n || r.w < 1 || r.h < 1) return
+  const cols = r.w * 2
+  const raw = new Float32Array(cols)
+  let peak = 0
+  for (let j = 0; j < cols; j++) {
+    // The mean of the signed samples this braille column covers.
+    const a = Math.floor((j * n) / cols)
+    const b = Math.max(a + 1, Math.floor(((j + 1) * n) / cols))
+    let sum = 0
+    for (let k = a; k < b; k++) sum += p.samples[k] ?? 0
+    raw[j] = sum / (b - a)
+    peak = Math.max(peak, Math.abs(raw[j]!))
+  }
+  const gain = Math.min(4, 0.9 / Math.max(0.05, peak))
+  const dotsH = r.h * 4
+  const yOf = new Float32Array(cols)
+  for (let j = 0; j < cols; j++) {
+    const v = ((raw[Math.max(0, j - 1)]! + 2 * raw[j]! + raw[Math.min(cols - 1, j + 1)]!) / 4) * gain
+    yOf[j] = Math.max(0, Math.min(dotsH - 1, ((1 - v) / 2) * (dotsH - 1)))
+  }
+  // The fill: from the bottom up to the line, per cell column (the mean of its two dot columns).
   const fill = mix(ctx.tk.accent, ctx.tk.panel, 0.5)
   for (let i = 0; i < r.w; i++) {
-    // Smoothed: the mean of the samples this column covers.
-    const a = Math.floor((i * n) / r.w)
-    const b = Math.max(a + 1, Math.floor(((i + 1) * n) / r.w))
-    let s = 0
-    for (let k = a; k < b; k++) s += Math.abs(p.samples[k] ?? 0)
-    const v = Math.min(1, (s / (b - a)) * 1.8)
-    const eighths = Math.round(v * r.h * 8)
+    const top = (yOf[i * 2]! + yOf[i * 2 + 1]!) / 2
+    const eighths = Math.max(0, Math.round(((dotsH - 1 - top) / 4) * 8))
     for (let row = 0; row < r.h; row++) {
       const f = Math.max(0, Math.min(8, eighths - row * 8))
-      if (!f) continue
-      const top = eighths - row * 8 <= 8
-      ctx.cv.cell(r.x + i, r.y + r.h - 1 - row, EIGHTHS[f - 1]!, top ? ctx.tk.accent : fill, ctx.tk.panel)
+      if (f) ctx.cv.cell(r.x + i, r.y + r.h - 1 - row, EIGHTHS[f - 1]!, fill, ctx.tk.panel)
     }
   }
+  // The line on top, in full accent.
+  const dots = new Dots(r.w, r.h)
+  for (let j = 1; j < cols; j++) dots.line(j - 1, yOf[j - 1]!, j, yOf[j]!, 1)
+  dots.draw(ctx, r, () => ctx.tk.accent)
 }
 
 /** A24: the scope's gain, stepped per frame (attack 30 ms, release 600 ms, at most 4×). */
@@ -155,10 +176,13 @@ export function scope(ctx: Ctx, r: Rect, p: { motion: ScopeMotion; beat: number 
   dots.draw(ctx, r, (l) => ramp(ctx.tk, 0.43 + 0.57 * l))
 }
 
-/** Terrain's motion: depth lines scroll toward the viewer at 0.6 + 2.5·energy lines/s. */
+/**
+ * Terrain's motion: depth lines scroll toward the viewer at 0.6 + 2.5·energy lines/s. New music
+ * enters at the horizon (the far end) and comes forward; the nearest line leaves at the front.
+ */
 export class TerrainMotion {
   offset = 0
-  /** One spectrum profile per depth line, newest (farthest) first. */
+  /** One spectrum profile per depth line, the nearest (oldest) first, the farthest (newest) last. */
   profiles: Float32Array[] = []
   step(bands: ArrayLike<number>, energy: number, dt: number): void {
     this.offset += dt * (0.6 + 2.5 * energy)
@@ -175,10 +199,14 @@ export class TerrainMotion {
         const c = bands[Math.min(bands.length - 1, idx + 1)] ?? 0
         prof[i] = (a + 2 * b + c) / 4
       }
-      this.profiles.unshift(prof)
-      if (this.profiles.length > 24) this.profiles.length = 24
+      this.profiles.push(prof)
+      if (this.profiles.length > 24) this.profiles.shift()
       if (this.profiles.length >= 24 && this.offset < 1) break
     }
+  }
+  /** C9: on pause the landscape flattens (×factor a frame) where it is, without scrolling. */
+  release(factor: number): void {
+    for (const prof of this.profiles) for (let i = 0; i < prof.length; i++) prof[i]! *= factor
   }
   reset(): void {
     this.profiles = []

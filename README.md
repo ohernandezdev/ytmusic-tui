@@ -120,34 +120,36 @@ One table drives the keys, the hint bar, the `?` overlay and the context menus
 
 | Key | Action |
 |---|---|
-| `Space` | Play / pause |
-| `←` `→` (also `p` `n`) | Previous / next song (`←` after 3 s restarts it); in an open page `←` goes back |
+| any letter | Search for it: a word typed by accident lands in the search field, never fires keys |
+| `Space` | Play / pause (with nothing playing: plays the selected song) |
+| `←` `→` (also `p` `n`) | Previous / next song (`←` after 3 s restarts it); in a list `→` opens the row's album, artist or playlist |
 | `Shift+←` `Shift+→`, `,` `.` | Seek −5 s / +5 s |
-| `+` `-` | Volume ±5 |
-| `↑` `↓` `j` `k`, `Home` `End` `PgUp` `PgDn` | Move in the focused list |
+| `+` `-` | Volume ±5 (or drag the volume slider beside the transport) |
+| `↑` `↓`, `Home` `End`, `PgUp` `PgDn` | Move in the focused list (headings are skipped) |
 | `Enter` | Play the song (or the list from that row); open a playlist, album, artist or mood |
-| `Tab` / `Shift+Tab` | Next / previous panel |
-| `/` | Search: type, `↑` `↓` through suggestions, `Enter`; `Esc` leaves the field, keeping the text |
-| `a` | Add to the queue, after your own picks and before autoplay: `✓ Queued #2 · Title — Artist` |
+| `Tab` / `Shift+Tab` · `[` `]` | Next / previous panel · previous / next tab |
+| `Shift+F10` | The selected row's menu (as a right click) |
+| `/` | Search: type, `↑` `↓` through suggestions, `Enter`; `Esc` goes back |
+| `A` | Add to the queue, after your own picks and before autoplay: `✓ Queued #2 · Title — Artist` |
 | `N` | Play next |
 | `H` | Shuffle play a playlist or album |
-| `o` | Start a radio from the selected (or playing) song or playlist |
-| `g a` · `g b` | Go to the artist · the album |
-| `d` | Remove the queue row (on the playing row: press twice) |
+| `o` | On a song row or the player: start a radio from it (`U` undoes) |
+| `G` · `B` | Go to the artist · the album |
+| `Supr` `X` | Remove the queue row (on the playing row: press twice) |
 | `Shift+↑` `Shift+↓` | Move the queue row |
-| `u` | Undo the last add, removal, move or agent mood (5 s) |
-| `L` | Like / unlike |
-| `s` · `r` | Shuffle on/off · repeat |
+| `U` `Ctrl+Z` | Undo the last add, removal, move, radio or agent change |
+| `L` | Like / unlike (the selected song, else the playing one) |
+| `S` · `Ctrl+R` | Shuffle on/off · repeat on/off |
 | `D` | DJ mode on/off (agents may queue / only read) |
-| `m` | Moods (Explore) |
-| `v` | Next visualizer: Terrain, Spectrum, Waves, Oscilloscope |
+| `M` | Moods (Explore) |
+| `V` | Next visualizer: Terrain, Spectrum, Waves, Oscilloscope |
 | `Alt+V` `Alt+E` `Alt+B` `Alt+H` `Alt+G` · `W` | Panels · the Windows menu (and the Theme menu in it) |
-| `F` · `V` | Fullscreen visualizer · visualizer overlay |
-| `R` | Retry, when something's broken (the player stopped, mpv missing, no network) |
+| `F` | Fullscreen visualizer |
+| `R` | Retry, when something's broken (the player stopped, mpv missing, no network, YouTube's bot check) |
 | `Ctrl+L` | Sign in with your browser's session |
 | `?` | Keys |
 | `q` `q` | Close the UI; the music keeps playing |
-| `Q` | Stop the music and quit |
+| `Q` `Q` | Stop the music and quit |
 
 ### Mouse
 
@@ -189,6 +191,7 @@ $ ytm play "daft punk get lucky"        # --next, --queue, --id <videoId>, --pla
 $ ytm now | search "bonobo" | artist "Daft Punk" | album "random access memories"
 $ ytm queue | queue add "tycho awake" | queue next "…" | queue rm 3 | queue mv 4 1 | undo | queue clear
 queued #2: Awake — Tycho                  # what `ytm queue add` prints
+$ ytm radio | artist | album              # without arguments: from the playing song
 $ ytm pause | resume | toggle | next | prev | seek 90 | seek +10 | vol 40 | vol -5
 $ ytm like [on|off] | shuffle [on|off] | repeat [on|off] | radio [--id <videoId>]
 $ ytm mood debugging --reason "tests failing" | moods | taste [--refresh] | history | dj on|off
@@ -197,6 +200,7 @@ $ ytm stop
 ```
 
 `view`, `panel`, `viz`, `fullscreen`, `windows`, `retry` and `quit` act on the open player.
+Queue positions count from the playing song, as the player shows them: `▶` is playing, 1 is next.
 The daemon listens on `$XDG_RUNTIME_DIR/ytm/ytm.sock` (newline-delimited JSON-RPC 2.0) and exits
 after 10 minutes with nothing playing and no clients.
 
@@ -216,7 +220,7 @@ The MCP server has one tool per player action (`ytm_play`, `ytm_next`, `ytm_queu
 `ytm_set_mood`, `ytm_queue_undo`, `ytm_open_artist`…), the same list as the keys and the CLI; the
 full table is in [skills/ytm-dj/SKILL.md](skills/ytm-dj/SKILL.md). When an agent picks the music,
 the player says so: `◆ Agent pick · taste: Bonobo · calm · no vocals` under the artist, a DJ row in
-the sidebar, and a 5 s toast after a mood change that `u` undoes.
+the sidebar, and a toast with the reason after every agent change, which `U` undoes.
 
 Agents set a mood at natural boundaries (tests fail → `debugging`, a PR merges → `celebrate`…), and
 ytm builds 12 tracks from your taste: your top artists' songs, similar artists (only when they're in
@@ -225,13 +229,15 @@ the mood with the audio's measured energy (first 20 s, cached) and lyrics; conte
 rain, "music for…", hours-long mixes) blocked; at least 70 % by your or similar artists. Every
 track says why (`taste: Daft Punk · steady · no vocals`): `ytm queue`, and the player. The mood's
 energy is a cap (its energy + 0.2), and moods without vocals prefer instrumental versions. Your own
-queued songs stay in front of a mood's. The daemon enforces the etiquette:
+queued songs stay in front of a mood's. The daemon enforces what agents may do:
 
-- If you played, skipped or edited the queue in the last 20 minutes, agent mood changes fail with
-  `user-picked`.
-- One agent mood change per 10 minutes (`rate-limited`).
-- Agents don't change the current track or resume after you paused unless you asked.
-- `ytm dj off` turns agents into read-only observers.
+- On their own, agents only read, add songs after your own picks (queue add, play next, radio)
+  and set moods, each with a short reason you see on the row and in a toast.
+- Those changes wait 20 minutes after you last changed the music (`user-picked`) and come at most
+  once every 10 minutes (`rate-limited`).
+- Anything else (skip, pause, seek, volume, remove, clear, undo, shuffle, like, theme…) happens
+  only when you asked the agent for it (`userAsked: true`).
+- `ytm dj off` (or `D`) turns agents into read-only observers.
 
 Taste (top artists from your liked songs, playlists and local plays) and history stay on this
 machine, in `~/.local/state/ytm/`.

@@ -11,6 +11,8 @@ export interface BadgeProps {
   state?: State
   on?: OnHit
   bg?: number
+  /** The most cells it may take (the label, then the hint, are cut with …). */
+  w?: number
 }
 
 /**
@@ -27,8 +29,11 @@ export function badge(ctx: Ctx, x: number, y: number, p: BadgeProps): number {
   const fill = s === "hover" ? tk.raise : s === "active" ? fg : bg
   if (s === "active") fg = tk.onAccent
   const bold = p.tier === "premium" || s === "active" || s === "hover" ? BOLD : 0
-  let cx = cv.put(x, y, `${glyph} ${p.label}`, fg, fill, bold)
-  if (p.hint) cx = cv.put(cx, y, ` · ${p.hint}`, s === "disabled" ? tk.disabled : s === "active" ? tk.onAccent : tk.warn, fill)
+  const max = p.w ?? Infinity
+  const head = ellipsize(`${glyph} ${p.label}`, Math.max(1, max))
+  let cx = cv.put(x, y, head, fg, fill, bold)
+  const room = max - width(head)
+  if (p.hint && room > 3) cx = cv.put(cx, y, ellipsize(` · ${p.hint}`, room), s === "disabled" ? tk.disabled : s === "active" ? tk.onAccent : tk.warn, fill)
   hit(ctx, { x, y, w: cx - x, h: 1 }, s === "disabled" ? undefined : p.on)
   return cx - x
 }

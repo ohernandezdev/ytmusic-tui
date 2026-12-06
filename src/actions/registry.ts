@@ -12,6 +12,7 @@ const line = (t: Partial<Track> | null | undefined) => (t ? `${t.title ?? ""}${t
 const playing = (s: any) => (s?.track ? `${s.loading ? "Loading" : s.paused ? "Paused" : "Playing"}: ${line(s.track)}` : "Nothing playing")
 
 const USER_ASKED: ArgSpec = { name: "userAsked", type: "boolean", optional: true, flags: { "--user-asked": true }, description: "The user asked for this (agents only)." }
+const REASON: ArgSpec = { name: "reason", type: "string", optional: true, flags: { "--reason": "" }, description: "Why, in a few words (agents must say why they add songs; the player shows it)." }
 const VIDEO: ArgSpec = { name: "videoId", type: "string", optional: true, flags: { "--id": "" }, description: "A song's videoId; the selected or playing song when absent." }
 const PANELS = ["visualizer", "queue", "sidebar", "hints", "eq"] as const
 const VIEWS = ["home", "search", "library", "playlists", "liked", "queue", "explore", "now"] as const
@@ -23,11 +24,29 @@ async function ui(ctx: ActionCtx, id: string, args: Record<string, unknown>): Pr
   return ctx.call("ui.do", { action: id, args })
 }
 
-/** The song an action targets: its videoId argument, else the TUI's selection or playing song. */
-function target(ctx: ActionCtx, args: Record<string, any>): { videoId?: string; track?: Track } {
-  if (args.videoId) return { videoId: String(args.videoId) }
-  const t = ctx.ui?.target()
+/** The song an action targets: its videoId argument, else the TUI's selection, else what plays (CLI, MCP). */
+async function target(ctx: ActionCtx, args: Record<string, any>): Promise<{ videoId?: string; track?: Track }> {
+  if (args.videoId) return { videoId: String(args.videoId), ...(args.track && typeof args.track === "object" ? { track: args.track as Track } : {}) }
+  const t = ctx.ui?.target() ?? ((await ctx.call("status").catch(() => null))?.track as Track | null)
   return t ? { videoId: t.id, track: t } : {}
+}
+
+/**
+ * Queue positions are relative to the playing song everywhere (TUI, CLI, MCP): 0 = playing,
+ * 1 = next. The daemon's rows are absolute: this turns a position into a row.
+ */
+async function rowOf(ctx: ActionCtx, position: number): Promise<number> {
+  const q = await ctx.call("queue.list")
+  return Math.max(0, q.current) + position
+}
+
+/** The queue as the TUI shows it: the playing song (▶), then 1, 2, 3… */
+function queueLines(q: { current: number; tracks: Track[] }): string {
+  const from = Math.max(0, q.current)
+  return q.tracks
+    .slice(from)
+    .map((t: Track, i: number) => `${i === 0 && q.current >= 0 ? "   ▶" : String(i + (q.current >= 0 ? 0 : 1)).padStart(4)}. ${line(t)}${t.reason ? `   ← ${t.reason}` : ""}`)
+    .join("\n")
 }
 
 const statusArgs = (args: Record<string, any>) => (args.userAsked ? { userAsked: true } : {})
@@ -36,6 +55,7 @@ export const ACTIONS: ActionDef[] = [
   // ── Playback ──────────────────────────────────────────────────────────
   {
     id: "toggle",
+    cls: "now-playing",
     label: "action.toggle",
     group: "playback",
     args: [USER_ASKED],
@@ -48,9 +68,10 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "pause",
+    cls: "now-playing",
     label: "action.pause",
     group: "playback",
-    args: [],
+    args: [USER_ASKED],
     keys: [],
     mouse: "click the pause button while playing",
     cli: ["pause"],
@@ -60,6 +81,7 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "resume",
+    cls: "now-playing",
     label: "action.resume",
     group: "playback",
     args: [USER_ASKED],
@@ -72,6 +94,7 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "next",
+    cls: "now-playing",
     label: "action.next",
     group: "playback",
     args: [USER_ASKED],
@@ -84,6 +107,7 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "prev",
+    cls: "now-playing",
     label: "action.prev",
     group: "playback",
     args: [USER_ASKED],
@@ -96,12 +120,11 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "seek",
+    cls: "now-playing",
     label: "action.seek",
     group: "playback",
-    args: [
-      { name: "seconds", type: "string", positional: true, description: "Seconds: 90 jumps there, +10 / -10 move." },
-      { name: "relative", type: "boolean", optional: true, description: "Move by seconds instead of jumping." },
-    ],
+    args: [{ name: "seconds", type: "string", positional: true, description: "Seconds: 90 jumps there, +10 / -10 move." },
+      { name: "relative", type: "boolean", optional: true, description: "Move by seconds instead of jumping." }, USER_ASKED],
     keys: [
       { key: "S-right", args: { seconds: "+5" } },
       { key: "S-left", args: { seconds: "-5" } },
@@ -120,14 +143,11 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "volume",
+    cls: "now-playing",
     label: "action.volume",
     group: "playback",
-    args: [{ name: "level", type: "string", optional: true, positional: true, description: "0–100, or +n / -n." }],
-    keys: [
-      { key: "+", args: { level: "+5" } },
-      { key: "=", args: { level: "+5" } },
-      { key: "-", args: { level: "-5" } },
-    ],
+    args: [{ name: "level", type: "string", optional: true, positional: true, description: "0–100, or +n / -n." }, USER_ASKED],
+    keys: [{ key: "+", args: { level: "+5" } }, { key: "-", args: { level: "-5" } }],
     mouse: "click or drag the volume slider",
     cli: ["vol"],
     cliAliases: [["volume"]],
@@ -142,9 +162,10 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "stop",
+    cls: "now-playing",
     label: "action.stop",
     group: "view",
-    args: [],
+    args: [USER_ASKED],
     keys: [{ key: "Q" }],
     mouse: "none",
     cli: ["stop"],
@@ -154,25 +175,27 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "like",
+    cls: "account",
     label: "action.like",
     group: "playback",
-    args: [VIDEO, { name: "on", type: "boolean", optional: true, positional: true, description: "on likes, off removes; toggles when absent." }],
-    keys: [{ key: "L" }, { key: "l" }],
+    args: [VIDEO, { name: "on", type: "boolean", optional: true, positional: true, description: "on likes, off removes; toggles when absent." }, USER_ASKED],
+    keys: [{ key: "L" }],
     mouse: "click ♡ (Now Playing or a row)",
     cli: ["like"],
     description: "Like or unlike a song (the playing one by default).",
-    run: (ctx, a) => {
-      const t = target(ctx, a)
-      return ctx.call("like", { ...(a.videoId ? { videoId: a.videoId } : t.videoId && ctx.ui ? { videoId: t.videoId } : {}), ...(typeof a.on === "boolean" ? { on: a.on } : {}) })
+    run: async (ctx, a) => {
+      const t = await target(ctx, a)
+      return ctx.call("like", { ...(t.videoId ? { videoId: t.videoId } : {}), ...(t.track ? { track: t.track } : {}), ...(typeof a.on === "boolean" ? { on: a.on } : {}), ...statusArgs(a) })
     },
     format: (r) => (r.liked ? "♥ Liked" : "♡ Removed from Liked"),
   },
   {
     id: "shuffle",
+    cls: "user-queue",
     label: "action.shuffle",
     group: "playback",
-    args: [{ name: "on", type: "boolean", optional: true, positional: true, description: "on / off; toggles when absent." }],
-    keys: [{ key: "s" }],
+    args: [{ name: "on", type: "boolean", optional: true, positional: true, description: "on / off; toggles when absent." }, USER_ASKED],
+    keys: [{ key: "S" }],
     mouse: "click ⇄",
     cli: ["shuffle"],
     description: "Shuffle the upcoming songs on or off.",
@@ -181,10 +204,11 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "repeat",
+    cls: "now-playing",
     label: "action.repeat",
     group: "playback",
-    args: [{ name: "on", type: "boolean", optional: true, positional: true, description: "on / off; toggles when absent." }],
-    keys: [{ key: "r" }],
+    args: [{ name: "on", type: "boolean", optional: true, positional: true, description: "on / off; toggles when absent." }, USER_ASKED],
+    keys: [{ key: "C-r" }],
     mouse: "click ↻",
     cli: ["repeat"],
     description: "Repeat the queue on or off.",
@@ -193,28 +217,27 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "play",
+    cls: "now-playing",
     label: "action.play",
     group: "browse",
-    args: [
-      { name: "query", type: "string", optional: true, positional: true, rest: true, description: "A search query (its top song)." },
+    args: [{ name: "query", type: "string", optional: true, positional: true, rest: true, description: "A search query (its top song)." },
       VIDEO,
       { name: "playlistId", type: "string", optional: true, flags: { "--playlist": "" }, description: "A playlist or album id (VL…, PL…, MPRE…)." },
       { name: "when", type: "enum", values: ["now", "next", "queue"], optional: true, flags: { "--next": "next", "--queue": "queue" }, description: "now (default for people), next, or queue." },
-      USER_ASKED,
-    ],
+      USER_ASKED, REASON],
     keys: [{ key: "enter" }],
     mouse: "double click a row",
     cli: ["play"],
     description: "Play a query, a videoId or a playlist. when=now replaces what plays (agents: userAsked).",
-    run: (ctx, a) => {
-      const p: Record<string, unknown> = { when: a.when ?? (ctx.via === "mcp" ? "next" : "now"), ...statusArgs(a) }
+    run: async (ctx, a) => {
+      const p: Record<string, unknown> = { when: a.when ?? (ctx.via === "mcp" ? "next" : "now"), ...statusArgs(a), ...(a.reason ? { reason: a.reason } : {}) }
       const q = String(a.query ?? "")
       if (a.playlistId) p.playlistId = a.playlistId
       else if (/^(VL|PL|RD|OLAK|MPRE)[\w-]+$/.test(q)) p.playlistId = q
       else if (a.videoId) p.videoId = a.videoId
       else if (q) p.query = q
       else {
-        const t = target(ctx, a)
+        const t = await target(ctx, a)
         if (!t.videoId) throw new Error("name a query, videoId or playlistId")
         p.videoId = t.videoId
       }
@@ -224,9 +247,10 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "shuffle-play",
+    cls: "now-playing",
     label: "action.shufflePlay",
     group: "browse",
-    args: [{ name: "playlistId", type: "string", positional: true, description: "A playlist or album id." }],
+    args: [{ name: "playlistId", type: "string", positional: true, description: "A playlist or album id." }, USER_ASKED],
     keys: [{ key: "H" }],
     mouse: "context menu › Shuffle",
     cli: ["shuffle-play"],
@@ -236,23 +260,25 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "radio",
+    cls: "safe-queue",
     label: "action.radio",
     group: "browse",
-    args: [VIDEO, { name: "playlistId", type: "string", optional: true, flags: { "--playlist": "" }, description: "Radio from a playlist instead." }, USER_ASKED],
+    args: [VIDEO, { name: "playlistId", type: "string", optional: true, flags: { "--playlist": "" }, description: "Radio from a playlist instead." }, USER_ASKED, REASON],
     keys: [{ key: "o" }],
     mouse: "context menu › Start radio",
     cli: ["radio"],
     description: "Start a radio from a song (the selected or playing one) or a playlist.",
-    run: (ctx, a) => {
-      const t = target(ctx, a)
+    run: async (ctx, a) => {
+      const t = a.playlistId ? {} : await target(ctx, a)
       if (!t.videoId && !a.playlistId) throw new Error("nothing to start a radio from")
-      return ctx.call("radio", { ...(a.playlistId ? { playlistId: a.playlistId } : { videoId: t.videoId }), ...statusArgs(a) })
+      return ctx.call("radio", { ...(a.playlistId ? { playlistId: a.playlistId } : { videoId: t.videoId }), ...statusArgs(a), ...(a.reason ? { reason: a.reason } : {}) })
     },
     format: (r) => `Radio: ${line(r.track)} · ${r.queued} songs`,
   },
   // ── Queue ─────────────────────────────────────────────────────────────
   {
     id: "queue.list",
+    cls: "read",
     label: "action.queueList",
     group: "queue",
     args: [],
@@ -262,17 +288,15 @@ export const ACTIONS: ActionDef[] = [
     cliAliases: [["queue"]],
     description: "The queue: every song, the playing one marked.",
     run: (ctx) => ctx.call("queue.list"),
-    format: (q) =>
-      q.tracks.length
-        ? q.tracks.map((t: Track, i: number) => `${i === q.current ? "▶" : " "} ${String(i + 1).padStart(3)}. ${line(t)}${t.reason ? `   ← ${t.reason}` : ""}`).join("\n")
-        : "Queue is empty",
+    format: (q) => (q.tracks.length ? queueLines(q) : "Queue is empty"),
   },
   {
     id: "queue.add",
+    cls: "safe-queue",
     label: "action.queueAdd",
     group: "queue",
-    args: [{ name: "query", type: "string", optional: true, positional: true, rest: true, description: "A search query (its top song)." }, VIDEO, { name: "playlistId", type: "string", optional: true, flags: { "--playlist": "" }, description: "Queue a whole playlist or album." }],
-    keys: [{ key: "a" }],
+    args: [{ name: "query", type: "string", optional: true, positional: true, rest: true, description: "A search query (its top song)." }, VIDEO, { name: "playlistId", type: "string", optional: true, flags: { "--playlist": "" }, description: "Queue a whole playlist or album." }, REASON, USER_ASKED],
+    keys: [{ key: "A" }],
     mouse: "context menu › Add to queue",
     cli: ["queue", "add"],
     description: "Add to the queue: after your picks, before autoplay.",
@@ -281,9 +305,10 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "queue.next",
+    cls: "safe-queue",
     label: "action.queueNext",
     group: "queue",
-    args: [{ name: "query", type: "string", optional: true, positional: true, rest: true, description: "A search query (its top song)." }, VIDEO],
+    args: [{ name: "query", type: "string", optional: true, positional: true, rest: true, description: "A search query (its top song)." }, VIDEO, REASON, USER_ASKED],
     keys: [{ key: "N" }],
     mouse: "context menu › Play next",
     cli: ["queue", "next"],
@@ -293,24 +318,27 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "queue.remove",
+    cls: "user-queue",
     label: "action.queueRemove",
     group: "queue",
-    args: [{ name: "index", type: "number", positional: true, description: "The row number (1 = first in the queue)." }],
-    keys: [{ key: "d" }],
+    args: [{ name: "index", type: "number", positional: true, description: "The position: 1 = the next song (as `queue` and the player number it; 0 = the playing one)." }, USER_ASKED],
+    keys: [{ key: "delete" }, { key: "X" }],
     mouse: "context menu › Remove from queue",
     cli: ["queue", "rm"],
     cliAliases: [["queue", "remove"]],
     description: "Remove a row from the queue.",
-    run: (ctx, a) => ctx.call("queue.remove", { index: Number(a.index) - 1 }),
+    run: async (ctx, a) => ctx.call("queue.remove", { index: await rowOf(ctx, Number(a.index)), ...statusArgs(a) }),
     format: (r) => `Removed${r.track ? ` ${line(r.track)}` : ""} · ${r.length} in queue`,
   },
   {
     id: "queue.move",
+    cls: "user-queue",
     label: "action.queueMove",
     group: "queue",
     args: [
-      { name: "from", type: "number", positional: true, description: "The row to move (1-based)." },
-      { name: "to", type: "number", positional: true, description: "Where it goes (1-based)." },
+      { name: "from", type: "number", positional: true, description: "The position to move (1 = the next song)." },
+      { name: "to", type: "number", positional: true, description: "The position it goes to (1 = next)." },
+      USER_ASKED,
     ],
     keys: [
       { key: "S-up", args: { by: -1 } },
@@ -320,15 +348,16 @@ export const ACTIONS: ActionDef[] = [
     cli: ["queue", "mv"],
     cliAliases: [["queue", "move"]],
     description: "Move a queue row.",
-    run: (ctx, a) => ctx.call("queue.move", { from: Number(a.from) - 1, to: Number(a.to) - 1 }),
-    format: (r) => `Moved to #${r.to + 1}`,
+    run: async (ctx, a) => ctx.call("queue.move", { from: await rowOf(ctx, Number(a.from)), to: await rowOf(ctx, Number(a.to)) }),
+    format: (r) => `Moved to #${r.position}`,
   },
   {
     id: "queue.undo",
+    cls: "user-queue",
     label: "action.undo",
     group: "queue",
-    args: [],
-    keys: [{ key: "u" }],
+    args: [USER_ASKED],
+    keys: [{ key: "U" }, { key: "C-z" }],
     mouse: "none",
     cli: ["undo"],
     cliAliases: [["queue", "undo"]],
@@ -338,9 +367,10 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "queue.clear",
+    cls: "user-queue",
     label: "action.queueClear",
     group: "queue",
-    args: [],
+    args: [USER_ASKED],
     keys: [],
     mouse: "none",
     cli: ["queue", "clear"],
@@ -350,19 +380,21 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "queue.jump",
+    cls: "now-playing",
     label: "action.queueJump",
     group: "queue",
-    args: [{ name: "index", type: "number", positional: true, description: "The row to play (1-based)." }, USER_ASKED],
+    args: [{ name: "index", type: "number", positional: true, description: "The position to play: 1 = the next song." }, USER_ASKED],
     keys: [],
     mouse: "double click a queue row",
     cli: ["queue", "jump"],
     description: "Play the queue from a row.",
-    run: (ctx, a) => ctx.call("queue.jump", { index: Number(a.index) - 1, ...statusArgs(a) }),
+    run: async (ctx, a) => ctx.call("queue.jump", { index: await rowOf(ctx, Number(a.index)), ...statusArgs(a) }),
     format: (r) => `Playing row ${r.index + 1}`,
   },
   // ── Browse ────────────────────────────────────────────────────────────
   {
     id: "status",
+    cls: "read",
     label: "action.status",
     group: "browse",
     args: [],
@@ -385,6 +417,7 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "search",
+    cls: "read",
     label: "action.search",
     group: "browse",
     args: [{ name: "query", type: "string", optional: true, positional: true, rest: true, description: "What to search for." }],
@@ -409,42 +442,47 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "open.artist",
+    cls: "read",
     label: "action.openArtist",
     group: "browse",
     args: [{ name: "name", type: "string", optional: true, positional: true, rest: true, description: "An artist's name; the selected or playing song's artist when absent." }, { name: "artistId", type: "string", optional: true, flags: { "--id": "" }, description: "A channel id (UC…)." }],
-    keys: [{ key: "g a" }],
+    keys: [{ key: "G" }],
     mouse: "click an artist's name",
     cli: ["artist"],
     description: "An artist's page: top songs, albums and related artists.",
     run: async (ctx, a) => {
       if (ctx.ui && (await ctx.ui.local("open.artist", a))) return { ok: true }
-      const t = ctx.ui?.target()
+      const t = a.name || a.artistId ? undefined : (await target(ctx, a)).track
+      if (!a.name && !a.artistId && !t) throw new Error("nothing plays: name an artist")
       return ctx.call("artist", { id: a.artistId ?? t?.artistId, name: a.name ?? t?.artists?.split(",")[0] })
     },
     format: (r) => [`${r.name}`, ...r.songs.slice(0, 10).map((t: Track, i: number) => `${String(i + 1).padStart(2)}. ${line(t)}`), r.albums?.length ? `Albums: ${r.albums.map((x: any) => x.title).join(", ")}` : ""].filter(Boolean).join("\n"),
   },
   {
     id: "open.album",
+    cls: "read",
     label: "action.openAlbum",
     group: "browse",
     args: [{ name: "query", type: "string", optional: true, positional: true, rest: true, description: "An album id (MPRE…) or a search; the selected or playing song's album when absent." }],
-    keys: [{ key: "g b" }],
+    keys: [{ key: "B" }],
     mouse: "click an album's name",
     cli: ["album"],
     description: "An album's page: its songs.",
     run: async (ctx, a) => {
       if (ctx.ui && (await ctx.ui.local("open.album", a))) return { ok: true }
-      const t = ctx.ui?.target()
       const q = String(a.query ?? "")
-      return ctx.call("album", /^MPRE/.test(q) ? { id: q } : q ? { query: q } : { id: t?.albumId, query: t?.album })
+      const t = q ? undefined : (await target(ctx, a)).track
+      if (!q && !t?.album) throw new Error("nothing plays: name an album")
+      return ctx.call("album", /^MPRE/.test(q) ? { id: q } : q ? { query: q } : { id: t?.albumId, query: `${t!.album} ${t!.artists.split(",")[0]}` })
     },
     format: (r) => [`${r.name}${r.owner ? ` · ${r.owner}` : ""}`, ...r.tracks.map((t: Track, i: number) => `${String(i + 1).padStart(2)}. ${line(t)}`)].join("\n"),
   },
   {
     id: "view",
+    cls: "settings",
     label: "action.view",
     group: "browse",
-    args: [{ name: "name", type: "enum", values: VIEWS, positional: true, description: "The view to show." }],
+    args: [{ name: "name", type: "enum", values: VIEWS, positional: true, description: "The view to show." }, USER_ASKED],
     keys: [],
     mouse: "click a nav item or tab",
     cli: ["view"],
@@ -453,6 +491,7 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "mood.set",
+    cls: "mood",
     label: "action.moodSet",
     group: "browse",
     args: [
@@ -471,10 +510,11 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "moods",
+    cls: "read",
     label: "action.moods",
     group: "browse",
     args: [],
-    keys: [{ key: "m" }],
+    keys: [{ key: "M" }],
     mouse: "the sidebar's moods",
     cli: ["moods"],
     description: "The moods ytm knows (energy, vocals, seeds) and YouTube Music's moods & genres.",
@@ -487,6 +527,7 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "taste",
+    cls: "read",
     label: "action.taste",
     group: "browse",
     args: [{ name: "refresh", type: "boolean", optional: true, flags: { "--refresh": true }, description: "Rebuild it from the library now." }],
@@ -499,6 +540,7 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "history",
+    cls: "read",
     label: "action.history",
     group: "browse",
     args: [{ name: "limit", type: "number", optional: true, flags: { "--limit": "" }, description: "How many (50)." }],
@@ -511,9 +553,10 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "dj",
+    cls: "settings",
     label: "action.dj",
     group: "browse",
-    args: [{ name: "on", type: "boolean", optional: true, positional: true, description: "on / off; toggles when absent." }],
+    args: [{ name: "on", type: "boolean", optional: true, positional: true, description: "on / off; toggles when absent." }, USER_ASKED],
     keys: [{ key: "D" }],
     mouse: "click the DJ row",
     cli: ["dj"],
@@ -523,14 +566,13 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "eq",
+    cls: "settings",
     label: "action.eq",
     group: "view",
-    args: [
-      { name: "preset", type: "string", optional: true, positional: true, description: "A preset (Flat, Rock, Pop, Electronic…)." },
+    args: [{ name: "preset", type: "string", optional: true, positional: true, description: "A preset (Flat, Rock, Pop, Electronic…)." },
       { name: "band", type: "number", optional: true, flags: { "--band": "" }, description: "A band 0 (preamp)–10." },
       { name: "delta", type: "number", optional: true, flags: { "--delta": "" }, description: "dB to add to that band." },
-      { name: "on", type: "boolean", optional: true, flags: { "--on": true, "--off": false }, description: "The EQ on or off." },
-    ],
+      { name: "on", type: "boolean", optional: true, flags: { "--on": true, "--off": false }, description: "The EQ on or off." }, USER_ASKED],
     keys: [],
     mouse: "drag a band in the EQ panel",
     cli: ["eq"],
@@ -548,50 +590,52 @@ export const ACTIONS: ActionDef[] = [
   // ── View ──────────────────────────────────────────────────────────────
   {
     id: "theme",
+    cls: "settings",
     label: "action.theme",
     group: "view",
-    args: [
-      { name: "bg", type: "string", optional: true, flags: { "--bg": "" }, description: "midnight, black, deepBlue, plum, graphite, warm or #RRGGBB." },
-      { name: "accent", type: "string", optional: true, positional: true, description: "neon, cyan, magenta, amber, album or #RRGGBB." },
-    ],
+    args: [{ name: "bg", type: "string", optional: true, flags: { "--bg": "" }, description: "midnight, black, deepBlue, plum, graphite, warm or #RRGGBB." },
+      { name: "accent", type: "string", optional: true, positional: true, description: "neon, cyan, magenta, amber, album or #RRGGBB." }, USER_ASKED],
     keys: [],
     mouse: "Windows menu › Theme",
     cli: ["theme"],
     description: "Change the background and/or accent (saved; open TUIs crossfade to it).",
     run: async (ctx, a) => {
+      // The daemon judges the call first (agents need userAsked): a refusal writes nothing.
+      const r = await ui(ctx, "theme", a)
       for (const [k, v] of [["bg", a.bg], ["accent", a.accent]] as const) {
         if (v === undefined || v === "") continue
         const error = setSetting(k, String(v))
         if (error) throw new Error(error)
       }
-      return ui(ctx, "theme", a)
+      return r
     },
     format: () => "Theme saved",
   },
   {
     id: "lang",
+    cls: "settings",
     label: "action.lang",
     group: "view",
-    args: [{ name: "lang", type: "enum", values: ["es", "en"], positional: true, description: "es or en." }],
+    args: [{ name: "lang", type: "enum", values: ["es", "en"], positional: true, description: "es or en." }, USER_ASKED],
     keys: [],
     mouse: "Windows menu › Theme › Language",
     cli: ["lang"],
     description: "The interface language (saved).",
     run: async (ctx, a) => {
+      const r = await ui(ctx, "lang", a)
       const error = setSetting("lang", String(a.lang))
       if (error) throw new Error(error)
-      return ui(ctx, "lang", a)
+      return r
     },
     format: (_, a) => `Language: ${a.lang}`,
   },
   {
     id: "panel",
+    cls: "settings",
     label: "action.panel",
     group: "view",
-    args: [
-      { name: "name", type: "enum", values: PANELS, positional: true, description: "visualizer, queue, sidebar, hints or eq." },
-      { name: "on", type: "boolean", optional: true, positional: true, description: "on / off; toggles when absent." },
-    ],
+    args: [{ name: "name", type: "enum", values: PANELS, positional: true, description: "visualizer, queue, sidebar, hints or eq." },
+      { name: "on", type: "boolean", optional: true, positional: true, description: "on / off; toggles when absent." }, USER_ASKED],
     keys: [
       { key: "M-v", args: { name: "visualizer" } },
       { key: "M-e", args: { name: "queue" } },
@@ -606,9 +650,10 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "windows",
+    cls: "settings",
     label: "action.windows",
     group: "view",
-    args: [],
+    args: [USER_ASKED],
     keys: [{ key: "W" }],
     mouse: "Tablet's Más",
     cli: ["windows"],
@@ -617,9 +662,10 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "fullscreen",
+    cls: "settings",
     label: "action.fullscreen",
     group: "view",
-    args: [],
+    args: [USER_ASKED],
     keys: [{ key: "F" }],
     mouse: "double click a panel's title",
     cli: ["fullscreen"],
@@ -628,10 +674,11 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "viz",
+    cls: "settings",
     label: "action.viz",
     group: "view",
-    args: [{ name: "mode", type: "enum", values: VIZ, optional: true, positional: true, description: "terrain, spectrum, waves or scope; the next one when absent." }],
-    keys: [{ key: "v" }],
+    args: [{ name: "mode", type: "enum", values: VIZ, optional: true, positional: true, description: "terrain, spectrum, waves or scope; the next one when absent." }, USER_ASKED],
+    keys: [{ key: "V" }],
     mouse: "click a visualizer tab",
     cli: ["viz"],
     description: "Pick the visualizer.",
@@ -639,10 +686,11 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "viz.overlay",
+    cls: "settings",
     label: "action.vizOverlay",
     group: "view",
-    args: [],
-    keys: [{ key: "V" }],
+    args: [USER_ASKED],
+    keys: [],
     mouse: "none",
     cli: ["viz-overlay"],
     description: "Show the visualizer over the screen (layouts without a visualizer frame).",
@@ -650,6 +698,7 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "help",
+    cls: "read",
     label: "action.help",
     group: "view",
     args: [],
@@ -665,9 +714,10 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "retry",
+    cls: "settings",
     label: "action.retry",
     group: "view",
-    args: [],
+    args: [USER_ASKED],
     keys: [{ key: "R" }],
     mouse: "click the fault's keycap",
     cli: ["retry"],
@@ -676,6 +726,7 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "login",
+    cls: "account",
     label: "action.login",
     group: "view",
     args: [{ name: "browser", type: "string", optional: true, flags: { "--browser": "" }, description: "chrome (default), chrome:\"Profile 2\", firefox…" }],
@@ -693,9 +744,10 @@ export const ACTIONS: ActionDef[] = [
   },
   {
     id: "quit",
+    cls: "settings",
     label: "action.quit",
     group: "view",
-    args: [],
+    args: [USER_ASKED],
     keys: [{ key: "q" }],
     mouse: "none",
     cli: ["quit"],
@@ -704,14 +756,15 @@ export const ACTIONS: ActionDef[] = [
   },
 ]
 
-/** queue.add's target: a query, a videoId, a playlist, else the TUI's selection. */
+/** queue.add's target: a query, a videoId, a playlist, else the TUI's selection; and why (agents). */
 function queueTarget(ctx: ActionCtx, a: Record<string, any>): Record<string, unknown> {
-  if (a.playlistId) return { playlistId: a.playlistId }
-  if (a.videoId) return { videoId: a.videoId, single: true }
-  if (a.query) return { query: a.query }
+  const why = a.reason ? { reason: a.reason } : {}
+  if (a.playlistId) return { playlistId: a.playlistId, ...why }
+  if (a.videoId) return { videoId: a.videoId, single: true, ...why }
+  if (a.query) return { query: a.query, ...why }
   const t = ctx.ui?.target()
   if (!t) throw new Error("name a query or videoId")
-  return { track: t }
+  return { track: t, ...why }
 }
 
 export const action = (id: string) => ACTIONS.find((a) => a.id === id)

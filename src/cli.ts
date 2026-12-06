@@ -88,7 +88,8 @@ export async function runCommand(argv: string[]): Promise<number> {
   try {
     const call = async (method: string, params: Record<string, unknown> = {}) => {
       client ??= await Client.connect()
-      return client.call(method, { source, ...params })
+      // An action run with --user-asked says so on every call it makes (src/policy.ts).
+      return client.call(method, { source, ...(parsed.args.userAsked === true ? { userAsked: true } : {}), ...params })
     }
     const result = await action.run({ call, source, via: "cli" }, parsed.args)
     process.stdout.write((parsed.json || !action.format ? JSON.stringify(result ?? null, null, 2) : action.format(result, parsed.args)) + "\n")

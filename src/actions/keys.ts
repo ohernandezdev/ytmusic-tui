@@ -27,8 +27,13 @@ export interface Bound {
 const TABLE = new Map<string, Bound>()
 for (const action of ACTIONS) for (const k of action.keys) TABLE.set(k.key, { action, args: k.args ?? {} })
 
-/** Chord state: after `g`, the next key completes `g a` / `g b`. */
+/** Chord state: a key that starts a chord waits for the next one. */
 export class KeyMap {
+  /** Whether a single key is bound to an action. */
+  isBound(spec: string): boolean {
+    return TABLE.has(spec)
+  }
+
   private pending = ""
   private pendingAt = 0
 
@@ -52,7 +57,7 @@ export class KeyMap {
 
 /** How a binding reads on a keycap: `Espacio`, `Shift+→`, `Ctrl+L`, `Alt+V`, `g a`. */
 export function capOf(spec: string): string {
-  const names: Record<string, string> = { space: t("key.space"), enter: t("key.enter"), escape: t("key.esc"), left: "←", right: "→", up: "↑", down: "↓", home: t("key.home"), end: t("key.end"), pageup: t("key.pgUp"), pagedown: t("key.pgDn"), tab: t("key.tab") }
+  const names: Record<string, string> = { space: t("key.space"), enter: t("key.enter"), escape: t("key.esc"), left: "←", right: "→", up: "↑", down: "↓", home: t("key.home"), end: t("key.end"), pageup: t("key.pgUp"), pagedown: t("key.pgDn"), tab: t("key.tab"), delete: t("key.delete") }
   return spec
     .split(" ")
     .map((part) => {
@@ -72,11 +77,14 @@ export function keyOf(id: string): string {
 
 /** Navigation keys (not actions): they move the cursor and focus. Shown in `?` under Navegar. */
 export const NAV_KEYS: { keys: string; label: StringId }[] = [
-  { keys: "↑ ↓ · j k", label: "key.navigate" },
-  { keys: `${"Home"} End PgUp PgDn`, label: "key.navigate" },
-  { keys: "Enter", label: "key.select" },
-  { keys: "Tab", label: "key.navigate" },
-  { keys: "Esc", label: "key.back" },
+  { keys: "up down", label: "key.navigate" },
+  { keys: "home end", label: "help.jump" },
+  { keys: "pageup pagedown", label: "help.page" },
+  { keys: "Tab Shift+Tab", label: "help.nextPanel" },
+  { keys: "[ ]", label: "help.tabs" },
+  { keys: "Shift+F10", label: "help.menu" },
+  { keys: "Esc", label: "help.back" },
+  { keys: "a–z", label: "help.typeSearch" },
 ]
 
 /** Two caps with one modifier read as one: `Shift+→` `Shift+←` → `Shift+→←`. */
@@ -88,15 +96,32 @@ export function joinCaps(caps: string[]): string {
   return `${a} ${b}`
 }
 
-/** The `?` overlay: per group, each action with keys as (keycap, label). */
+/** The `?` overlay: per group, every action with keys (all of them, §11.1), as (keycap, label). */
 export function helpGroups(): { group: HelpGroup; title: string; rows: { key: string; label: string }[] }[] {
   const titles: Record<HelpGroup, StringId> = { playback: "help.playback", browse: "help.browse", queue: "help.queue", view: "help.view" }
   return (["playback", "browse", "queue", "view"] as HelpGroup[]).map((group) => ({
     group,
     title: t(titles[group]),
     rows: [
-      ...(group === "browse" ? NAV_KEYS.map((n) => ({ key: n.keys, label: t(n.label) })) : []),
-      ...ACTIONS.filter((a) => a.group === group && a.keys.length).map((a) => ({ key: joinCaps(a.keys.slice(0, 2).map((k) => capOf(k.key))), label: t(a.label) })),
+      ...(group === "browse" ? NAV_KEYS.map((n) => ({ key: capOf(n.keys), label: t(n.label) })) : []),
+      ...ACTIONS.filter((a) => a.group === group && a.keys.length).map((a) => {
+        // Keys with the same modifier collapse (Shift+→←); the rest join with spaces.
+        const caps = a.keys.map((k) => capOf(k.key))
+        // Three or more letters on one modifier: Alt+V/E/B/H/G.
+        const mod = /^((?:Ctrl\+|Alt\+|Shift\+)+)\S$/.exec(caps[0] ?? "")?.[1]
+        if (mod && caps.length >= 3 && caps.every((c) => c.startsWith(mod) && c.length === mod.length + 1)) {
+          return { key: mod + caps.map((c) => c.slice(-1)).join("/"), label: t(a.label) }
+        }
+        const out: string[] = []
+        for (let i = 0; i < caps.length; i++) {
+          const pair = i + 1 < caps.length ? joinCaps([caps[i]!, caps[i + 1]!]) : ""
+          if (pair && !pair.includes(" ")) {
+            out.push(pair)
+            i++
+          } else out.push(caps[i]!)
+        }
+        return { key: out.join(" "), label: t(a.label) }
+      }),
     ],
   }))
 }

@@ -48,6 +48,7 @@ export interface Handlers {
   mood: (name: string) => OnHit
   eqBand: (band: number, r: Rect) => OnHit
   eqPreset: (name: string) => OnHit
+  helpWheel: (dir: number) => void
 }
 
 export interface VM {

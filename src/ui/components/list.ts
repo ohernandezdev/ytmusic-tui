@@ -39,6 +39,8 @@ export interface TrackRowProps {
   onMenu?: () => void
   /** Rows that aren't songs (albums, playlists): no heart. */
   noHeart?: boolean
+  /** F13: an album, playlist or artist row: its icon in the # column instead of a number. */
+  kindIcon?: string
 }
 
 export interface Columns {
@@ -91,8 +93,8 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
 
   // # column: ▶ + number when playing; Qn when queued; ▌ when selected.
   const numFg = disabled ? tk.disabled : p.playing ? tk.accent : tk.text2
-  let numText = String(p.index)
-  if (p.playing) numText = `${p.glyphs.play} ${p.index}`
+  let numText = p.kindIcon ?? String(p.index)
+  if (p.playing) numText = p.index === 0 ? p.glyphs.play : `${p.glyphs.play} ${p.index}`
   else if (p.queuedAt) numText = `Q${p.queuedAt}`
   const qFg = p.queuedAt === 1 ? tk.accent : tk.text2
   cv.put(x + 1, y, padTo(numText, c.num - 1, "right"), p.queuedAt && !p.playing ? qFg : numFg, fill, p.playing ? BOLD : 0)

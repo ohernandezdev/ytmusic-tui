@@ -37,12 +37,20 @@ test("ytm mcp: one tool per action; ytm_now_playing, ytm_set_mood, ytm_queue_add
   assert.equal(result.mood, "focus")
   assert.ok(result.added >= 10)
 
-  // The agent's mood is undoable (A12), and agents add to the queue through the generated tools.
-  const add = await mcp.callTool({ name: "ytm_queue_add", arguments: { query: "tycho awake" } })
+  // Agent permissions (src/policy.ts): one unasked change per 10 minutes, so a queue add right
+  // after the mood is refused; asked by the user it goes through, and undo needs the user too.
+  const text = (r: Record<string, unknown>) => (r.content as { text: string }[])[0]!.text
+  const limited = await mcp.callTool({ name: "ytm_queue_add", arguments: { query: "tycho awake", reason: "something calm" } })
+  assert.ok(limited.isError)
+  assert.match(text(limited), /rate-limited/)
+  const add = await mcp.callTool({ name: "ytm_queue_add", arguments: { query: "tycho awake", userAsked: true } })
   assert.ok(!add.isError, JSON.stringify(add.content))
-  assert.ok(JSON.parse((add.content as { text: string }[])[0]!.text).position >= 1)
-  const undo = await mcp.callTool({ name: "ytm_queue_undo", arguments: {} })
-  assert.match((undo.content as { text: string }[])[0]!.text, /add 1/)
+  assert.ok(JSON.parse(text(add)).position >= 1)
+  const unasked = await mcp.callTool({ name: "ytm_queue_undo", arguments: {} })
+  assert.ok(unasked.isError)
+  assert.match(text(unasked), /user-asked-required/)
+  const undo = await mcp.callTool({ name: "ytm_queue_undo", arguments: { userAsked: true } })
+  assert.match(text(undo), /add 1/)
   const login = await mcp.callTool({ name: "ytm_login", arguments: {} })
   assert.ok(login.isError, "agents can't sign in")
 

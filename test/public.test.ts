@@ -128,10 +128,22 @@ test("YTM_DEMO=1: a made-up signed-in library, real search, and playback without
     assert.equal(playlist.tracks.length, 6)
     const r = run(["play", "daft punk around the world"], env)
     assert.equal(r.code, 0, r.stderr)
-    await waitFor(async () => ((await client.call("debug.mpv", { property: "time-pos" }).catch(() => 0)) as number) > 1, 30_000, "signed-out playback: mpv time-pos > 1 s")
+    // Signed out, YouTube may answer yt-dlp with its bot check for a while: then the daemon must
+    // stop on the `blocked` fault (no skip-through), which the test accepts and reports.
+    const outcome = await waitFor(
+      async () => {
+        if (((await client.call("debug.mpv", { property: "time-pos" }).catch(() => 0)) as number) > 1) return "played"
+        return (await client.call("status")).fault === "blocked" ? "blocked" : null
+      },
+      30_000,
+      "signed-out playback (mpv time-pos > 1 s) or the bot-check fault",
+    )
     const status = await client.call("status")
     assert.equal(status.tier, "free")
-    console.log(`demo playback: ${status.kbps} kbps`)
+    if (outcome === "blocked") {
+      assert.equal(status.playing, false, "a bot check stops playback instead of skipping through the queue")
+      console.log("demo playback: YouTube's bot check on this network; the daemon stopped on the blocked fault")
+    } else console.log(`demo playback: ${status.kbps} kbps`)
   } finally {
     client.close()
   }

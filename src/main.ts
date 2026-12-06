@@ -1,12 +1,15 @@
 #!/usr/bin/env node
-import { cookieHeader, deleteCookies, exportCookies } from "./auth.ts"
+// Only what every command needs is imported here: the TUI must not load youtubei.js (~10 MB of
+// heap) for nothing, so the account, tier and YouTube client load inside the commands using them.
 import { cookiesPath, hasCookies } from "./config.ts"
-import { DEMO } from "./demo.ts"
-import { checks, passes } from "./doctor.ts"
-import { detectTier, type Tier, type TierInfo } from "./tier.ts"
-import { YTMusic } from "./ytmusic.ts"
+import type { Tier, TierInfo } from "./tier.ts"
+
+const DEMO = /^(1|true|yes)$/i.test(process.env.YTM_DEMO ?? "")
 
 async function login(args: string[]): Promise<number> {
+  const { cookieHeader, exportCookies } = await import("./auth.ts")
+  const { detectTier } = await import("./tier.ts")
+  const { YTMusic } = await import("./ytmusic.ts")
   const at = args.indexOf("--browser")
   const browser = at >= 0 ? (args[at + 1] ?? "chrome") : "chrome"
   process.stdout.write(`Reading your YouTube cookies from ${browser} (stays on this machine: ${cookiesPath()}, mode 0600)…\n`)
@@ -36,6 +39,10 @@ const TIER_NAMES: Record<Tier, string> = { premium: "Premium", free: "Free", "si
 
 /** Requirements, sign-in and tier; exits 1 only when a requirement is missing. */
 async function doctor(args: string[]): Promise<number> {
+  const { cookieHeader } = await import("./auth.ts")
+  const { checks, passes } = await import("./doctor.ts")
+  const { detectTier } = await import("./tier.ts")
+  const { YTMusic } = await import("./ytmusic.ts")
   const list = checks()
   let tier: (TierInfo & { error?: string }) | null = null
   if (DEMO) tier = await detectTier(new YTMusic(""), { demo: true })
@@ -85,7 +92,7 @@ async function main(): Promise<number> {
     case "login":
       return login(rest)
     case "logout":
-      deleteCookies()
+      ;(await import("./auth.ts")).deleteCookies()
       process.stdout.write("Signed out.\n")
       return 0
     case "doctor":
@@ -135,6 +142,13 @@ async function main(): Promise<number> {
         return 2
       }
       process.stdout.write(`${rest[1]} = ${rest[2]}\n`)
+      // §16 #12 / M13: accepted for when the renderer supports them; until then, say what's drawn.
+      if (rest[1] === "images" && (rest[2] === "sixel" || rest[2] === "iterm")) {
+        process.stdout.write(`Note: ${rest[2] === "sixel" ? "sixel" : "iTerm2"} images aren't drawn yet (the renderer doesn't send them): covers use sextants until it does.\n`)
+      }
+      if (rest[1] === "images" && rest[2] === "kitty" && process.env.TERM !== "xterm-kitty" && process.env.TERM !== "xterm-ghostty") {
+        process.stdout.write("Note: kitty images are drawn in kitty and Ghostty (outside tmux/screen); elsewhere covers use sextants.\n")
+      }
       return 0
     }
     default: {

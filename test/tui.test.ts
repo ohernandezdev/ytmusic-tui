@@ -115,20 +115,20 @@ test("frame p95 ≤ 8 ms at 160×48 while playing (visualizer on)", async () => 
   assert.ok(p95 <= 8, `p95 ${p95} ms`)
 })
 
-test("a queues after your picks with ✓ toast, flash and Qn; u undoes", async () => {
+test("A queues after your picks with ✓ toast, flash and Qn; U undoes", async () => {
   ytm.run("search", { query: "tycho awake" })
   await waitFor(() => !ytm.state.search.loading && ytm.state.search.submitted === "tycho awake" && ytm.state.search.songs.some((t) => t.title === "Awake"), 15_000, "results")
   ytm.state.search.focused = false
   ytm.state.focus = "list"
   const before = ytm.state.queue.length
-  app.press("a")
+  app.press("A")
   await waitFor(() => ytm.state.queue.length === before + 1, 5000, "queued")
   await tick()
   assert.match(ytm.state.toast?.text ?? "", /^✓ Queued #1 · /)
   assert.ok(ytm.state.flashes.size > 0, "the row flashes")
   await tick(100)
   assert.match(screen(), /Q1/, screen())
-  app.press("u")
+  app.press("U")
   await waitFor(() => ytm.state.queue.length === before, 5000, "undone")
 })
 
@@ -217,6 +217,74 @@ test("§8 every size from 12×1 to 300×100 draws its layout without throwing; b
   }
   assert.deepEqual(slow, [])
   app.resize(160, 48)
+})
+
+test("input model: typing lofi, queen, radio, love on every view only types into the search", async () => {
+  const snapshot = async () => {
+    const st = await client.call("status")
+    const q = await client.call("queue.list")
+    return JSON.stringify({ track: st.track?.id, playing: st.playing, shuffle: st.shuffle, repeat: st.repeat, liked: st.liked, volume: st.volume, mood: st.mood, dj: st.dj, queue: q.tracks.map((t: { id: string }) => t.id), current: q.current })
+  }
+  const views: [string, () => void][] = [
+    ["home", () => ytm.run("view", { name: "home" })],
+    ["library", () => ytm.run("view", { name: "library" })],
+    ["playlists", () => ytm.run("view", { name: "playlists" })],
+    ["liked", () => ytm.run("view", { name: "liked" })],
+    ["explore", () => ytm.run("view", { name: "explore" })],
+  ]
+  const before = await snapshot()
+  const quits = quit
+  for (const [name, open] of views) {
+    for (const focus of ["list", "player", "nav", "viz"] as const) {
+      for (const word of ["lofi", "queen", "radio", "love"]) {
+        app.press("escape")
+        open()
+        await tick()
+        ytm.state.search.focused = false
+        ytm.state.search.value = ""
+        ytm.state.focus = focus
+        ytm.state.overlay = null
+        app.type(word)
+        await tick(30)
+        assert.equal(ytm.state.search.value, word, `${word} on ${name} (${focus}) → the search field`)
+        assert.equal(ytm.state.view, "search", `${word} on ${name} opens the search`)
+        assert.equal(ytm.state.overlay, null, `${word} on ${name} opened no overlay`)
+      }
+    }
+  }
+  await sleep(500)
+  assert.equal(await snapshot(), before, "no playback, queue, like, shuffle, repeat, volume or mood change")
+  assert.equal(quit, quits, "nothing quit")
+  ytm.state.search.value = ""
+  app.press("escape")
+})
+
+test("queue positions: the playing row is ▶ in the TUI, `ytm queue` and MCP, across track changes", async () => {
+  const { ACTIONS } = await import("../src/actions/registry.ts")
+  const list = ACTIONS.find((a) => a.id === "queue.list")!
+  for (let step = 0; step < 2; step++) {
+    const q = await client.call("queue.list")
+    assert.ok(q.tracks.length - q.current >= 3, "a queue with songs after the playing one")
+    const playing = q.tracks[q.current]
+    ytm.run("view", { name: "queue" })
+    ytm.state.focus = "player"
+    await tick(100)
+    // The TUI: the queue's first row is the playing song, marked ▶ with no number, the next is 1.
+    const lines = app.screen()
+    const row = lines.findIndex((l) => l.includes(playing.title.slice(0, 20)) && l.includes("▶"))
+    assert.ok(row >= 0, `the playing row (${playing.title}) carries ▶\n${lines.join("\n")}`)
+    const nextTitle = q.tracks[q.current + 1].title.slice(0, 20)
+    const nextRow = lines.findIndex((l, i) => i > row && l.includes(nextTitle))
+    assert.match(lines[nextRow]!, /\b1\s/, "the next song is 1")
+    // The CLI / MCP text numbers it the same way.
+    const text = list.format!(q, {})
+    assert.match(text.split("\n")[0]!, new RegExp(`▶\\. .*${playing.title.slice(0, 12).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`))
+    assert.match(text.split("\n")[1]!, /^\s+1\. /)
+    // n: the next song plays; the frame follows it.
+    app.press("n")
+    await waitFor(async () => (await client.call("queue.list")).current === q.current + 1, 15_000, "the next song")
+    await waitFor(() => ytm.state.remote.index === q.current + 1, 5000, "the TUI follows")
+  }
 })
 
 test("A15 q asks again, q q closes and says the music keeps playing", async () => {

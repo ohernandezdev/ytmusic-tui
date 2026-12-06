@@ -3,11 +3,52 @@ import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { createImage, type Image } from "tui"
+import type { Image } from "tui"
 import { findExecutable } from "./doctor.ts"
 
-const LRU_SIZE = 200
 const PARALLEL = 4
+/** Art in memory is capped by bytes (≤ 8 MB in all); what's evicted reloads from the disk cache. */
+const IMAGE_BYTES = 4 << 20
+const RAW_BYTES = 3 << 20
+const PIXEL_BYTES = 1 << 20
+
+/** A least-recently-used map capped by the bytes of its values. */
+export class ByteLru<V> {
+  private map = new Map<string, { value: V; bytes: number }>()
+  private total = 0
+  private cap: number
+  constructor(cap: number) {
+    this.cap = cap
+  }
+  get(key: string): V | undefined {
+    const hit = this.map.get(key)
+    if (!hit) return undefined
+    this.map.delete(key)
+    this.map.set(key, hit)
+    return hit.value
+  }
+  set(key: string, value: V, bytes: number): void {
+    const old = this.map.get(key)
+    if (old) {
+      this.total -= old.bytes
+      this.map.delete(key)
+    }
+    this.map.set(key, { value, bytes })
+    this.total += bytes
+    // The newest entry always stays, even when it alone is over the cap.
+    while (this.total > this.cap && this.map.size > 1) {
+      const [oldest, entry] = this.map.entries().next().value!
+      this.map.delete(oldest)
+      this.total -= entry.bytes
+    }
+  }
+  get bytes(): number {
+    return this.total
+  }
+  get size(): number {
+    return this.map.size
+  }
+}
 
 export function cacheDir(): string {
   return join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "ytm", "art")
@@ -38,8 +79,8 @@ interface Job {
  * `onReady` so the view draws it.
  */
 export class Art {
-  private images = new Map<string, Image>()
-  private pixels = new Map<string, Uint8Array>()
+  private images = new ByteLru<Image>(IMAGE_BYTES)
+  private pixels = new ByteLru<Uint8Array>(PIXEL_BYTES)
   private pending = new Set<string>()
   private failed = new Set<string>()
   private queue: Job[] = []
@@ -48,9 +89,12 @@ export class Art {
   private sources = new Map<string, Promise<string>>()
 
   private onReady: () => void
+  /** tui's createImage, from the TUI (the daemon only asks for pixels: it never loads tui). */
+  private makeImage: ((pixels: Uint8Array, width: number, height: number) => Image) | null
 
-  constructor(onReady: () => void) {
+  constructor(onReady: () => void, makeImage: ((pixels: Uint8Array, width: number, height: number) => Image) | null = null) {
     this.onReady = onReady
+    this.makeImage = makeImage
   }
 
   /** The image of `url` at `width`×`height` pixels, or null while it loads (or when it can't). */
@@ -58,15 +102,10 @@ export class Art {
     if (!url || width <= 0 || height <= 0) return null
     const key = `${url}|${width}x${height}`
     const found = this.images.get(key)
-    if (found) {
-      this.images.delete(key)
-      this.images.set(key, found)
-      return found
-    }
-    this.load(url, width, height, key, (rgba) => {
-      this.images.set(key, createImage(rgba, width, height))
-      while (this.images.size > LRU_SIZE) this.images.delete(this.images.keys().next().value!)
-    })
+    if (found) return found
+    if (!this.makeImage) return null
+    const make = this.makeImage
+    this.load(url, width, height, key, (rgba) => this.images.set(key, make(rgba, width, height), rgba.length))
     return null
   }
 
@@ -76,14 +115,16 @@ export class Art {
     const key = `${url}|${size}x${size}|px`
     const found = this.pixels.get(key)
     if (found) return found
-    this.load(url, size, size, key, (rgba) => {
-      this.pixels.set(key, rgba)
-      while (this.pixels.size > 50) this.pixels.delete(this.pixels.keys().next().value!)
-    })
+    this.load(url, size, size, key, (rgba) => this.pixels.set(key, rgba, rgba.length))
     return null
   }
 
-  private raws = new Map<string, { width: number; height: number; data: Uint8Array }>()
+  private raws = new ByteLru<{ width: number; height: number; data: Uint8Array }>(RAW_BYTES)
+
+  /** Bytes of art held in memory (tests: the budget). */
+  get bytes(): number {
+    return this.images.bytes + this.raws.bytes + this.pixels.bytes
+  }
 
   /**
    * The pixels of `url` `width` wide at its own aspect (not cropped), or null while they load: the
@@ -93,15 +134,8 @@ export class Art {
     if (!url) return null
     const key = `${url}|${width}|raw`
     const found = this.raws.get(key)
-    if (found) {
-      this.raws.delete(key)
-      this.raws.set(key, found)
-      return found
-    }
-    this.load(url, width, 0, key, (rgba) => {
-      this.raws.set(key, { width, height: Math.floor(rgba.length / (width * 4)), data: rgba })
-      while (this.raws.size > LRU_SIZE) this.raws.delete(this.raws.keys().next().value!)
-    })
+    if (found) return found
+    this.load(url, width, 0, key, (rgba) => this.raws.set(key, { width, height: Math.floor(rgba.length / (width * 4)), data: rgba }, rgba.length))
     return null
   }
 

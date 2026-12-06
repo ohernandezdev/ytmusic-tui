@@ -15,44 +15,126 @@ const TAU_DECAY = 0.13
 const PEAK_HOLD = 0.25
 const PEAK_FALL = 1.6
 
-/** A track's audio as mono 16-bit PCM at 22050 Hz, filled in as ffmpeg decodes it. */
+/** Seconds of PCM kept per track: a ring around the playhead, never the whole track (700 kB). */
+export const RING_SECONDS = 16
+/** A burst of decoding starts when less than this is decoded ahead of the playhead… */
+const LOW_SECONDS = 3
+/** …and ffmpeg goes once this much is (a 64 kB pipe chunk may overshoot it by 1.5 s). */
+const HIGH_SECONDS = 13
+/** A decoder that isn't current stops after this much (the next track's first moments). */
+const PREFIX_SECONDS = 2
+
+/**
+ * A track's audio as mono 16-bit PCM at 22050 Hz around the playhead: a ring of RING_SECONDS
+ * filled in bursts. ffmpeg starts (with -ss where the ring ends) when less than LOW_SECONDS are
+ * decoded ahead, and is stopped at HIGH_SECONDS: it lives ~0.4 s every ~10 s instead of the whole
+ * track (an idle ffmpeg holds ~50 MB of RSS), and a seek outside the ring restarts it there.
+ */
 export class Pcm {
-  samples = new Int16Array(RATE * 30)
-  length = 0
+  private ring = new Int16Array(RATE * RING_SECONDS)
+  /** One past the newest decoded sample, as an index into the whole track. */
+  end = 0
+  /** ffmpeg reached the end of the track. */
   done = false
+  /** The playhead as a sample index (follow()); the decoder stays within reach of it. */
+  private clock = 0
+  /** Where this run of samples started (after a seek, older ring slots are stale). */
+  private first = 0
   private process: ChildProcess | null = null
   private odd: number | null = null
-  /** After free(), ffmpeg's last chunks are dropped (growing an empty buffer would never end). */
+  /** After free(), ffmpeg's last chunks are dropped. */
   private freed = false
+  private url: string
+  private ffmpeg: string
+  private onFail: ((failure: { code: number | null; stderr: string }) => void) | undefined
+  /** Decode only the first PREFIX_SECONDS, then let ffmpeg go (a prefetched next track). */
+  private prefixOnly: boolean
 
   /** A23: ffmpeg's exit code and the end of its stderr, when it failed. */
   failure: { code: number | null; stderr: string } | null = null
   private stderr = ""
 
-  constructor(url: string, ffmpeg: string, onFail?: (failure: { code: number | null; stderr: string }) => void) {
-    const child = spawn(ffmpeg, ["-loglevel", "error", "-i", url, "-ac", "1", "-ar", String(RATE), "-f", "s16le", "-"], {
+  constructor(url: string, ffmpeg: string, onFail?: (failure: { code: number | null; stderr: string }) => void, prefixOnly = false) {
+    this.url = url
+    this.ffmpeg = ffmpeg
+    this.onFail = onFail
+    this.prefixOnly = prefixOnly
+    this.start(0)
+  }
+
+  /** Samples decoded so far (the index one past the newest): 0 means no signal yet. */
+  get length(): number {
+    return this.end
+  }
+
+  /** The sample at `index` (of the whole track) as -1…1, or 0 when it isn't in the ring. */
+  at(index: number): number {
+    if (index < this.first || index >= this.end || index < this.end - this.ring.length) return 0
+    return this.ring[index % this.ring.length]! / 32768
+  }
+
+  /** The playhead moved to `seconds`: decode on from there (resume, or restart after a seek). */
+  follow(seconds: number): void {
+    if (this.freed) return
+    const want = Math.max(0, Math.floor(seconds * RATE))
+    this.clock = want
+    this.prefixOnly = false
+    const oldest = this.end - this.ring.length
+    // A seek back out of the ring, or far ahead of what's decoded: start again just before it.
+    if (want < oldest + FFT_SIZE || want > this.end + 4 * RATE) {
+      if (!(this.done && want >= this.end)) this.start(Math.max(0, want - FFT_SIZE))
+      return
+    }
+    // The next burst: carry on from where the ring ends.
+    if (!this.process && !this.done && want + LOW_SECONDS * RATE > this.end) this.start(this.end)
+  }
+
+  /** Whether ffmpeg is running (tests). */
+  get decoding(): boolean {
+    return this.process !== null
+  }
+
+  /** (Re)starts ffmpeg at sample `from`. */
+  private start(from: number): void {
+    this.stop()
+    if (from !== this.end) this.first = from
+    this.end = from
+    this.done = false
+    this.odd = null
+    const seek = from > 0 ? ["-ss", (from / RATE).toFixed(3)] : []
+    const http = /^https?:/.test(this.url) ? ["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "4"] : []
+    const child = spawn(this.ffmpeg, ["-loglevel", "error", ...http, ...seek, "-i", this.url, "-ac", "1", "-ar", String(RATE), "-f", "s16le", "-"], {
       stdio: ["ignore", "pipe", "pipe"],
     })
     this.process = child
-    child.stdout!.on("data", (chunk: Buffer) => this.push(chunk))
+    child.stdout!.on("data", (chunk: Buffer) => {
+      if (this.process === child) this.push(chunk)
+    })
     child.stderr!.on("data", (chunk: Buffer) => {
       this.stderr = (this.stderr + chunk.toString()).slice(-300)
     })
-    child.on("close", (code) => {
-      this.done = true
+    child.on("close", (code, signal) => {
+      if (this.process !== child) return
       this.process = null
-      if (code !== 0 && !this.freed) {
+      if (code === 0) this.done = true
+      else if (!this.freed && signal === null) {
+        this.done = true
         this.failure = { code, stderr: this.stderr }
-        onFail?.(this.failure)
+        this.onFail?.(this.failure)
       }
     })
     child.on("error", () => {
-      this.done = true
+      if (this.process === child) this.done = true
     })
   }
 
+  private stop(): void {
+    const child = this.process
+    this.process = null
+    child?.kill("SIGKILL")
+  }
+
   private push(chunk: Buffer): void {
-    // Data still buffered after free(): dropped (growing an empty buffer by doubling never ends).
     if (this.freed) return
     let bytes = chunk
     if (this.odd !== null) {
@@ -61,23 +143,24 @@ export class Pcm {
     }
     const count = bytes.length >> 1
     if (bytes.length & 1) this.odd = bytes[bytes.length - 1]!
-    if (this.length + count > this.samples.length) {
-      let size = Math.max(RATE, this.samples.length * 2)
-      while (size < this.length + count) size *= 2
-      const grown = new Int16Array(size)
-      grown.set(this.samples.subarray(0, this.length))
-      this.samples = grown
-    }
-    for (let i = 0; i < count; i++) this.samples[this.length + i] = bytes.readInt16LE(i * 2)
-    this.length += count
+    const size = this.ring.length
+    for (let i = 0; i < count; i++) this.ring[(this.end + i) % size] = bytes.readInt16LE(i * 2)
+    this.end += count
+    // Enough ahead (or, for the next track, its first moments): ffmpeg goes; follow() starts the
+    // next burst where this one ended.
+    if (this.prefixOnly ? this.end >= PREFIX_SECONDS * RATE : this.end - this.clock >= HIGH_SECONDS * RATE) this.stop()
+  }
+
+  /** Nobody draws the music: the burst stops (follow() starts the next where it ended). */
+  sleep(): void {
+    this.stop()
   }
 
   free(): void {
     this.freed = true
-    this.process?.kill("SIGKILL")
-    this.process = null
-    this.samples = new Int16Array(0)
-    this.length = 0
+    this.stop()
+    this.ring = new Int16Array(0)
+    this.end = 0
   }
 }
 
@@ -90,7 +173,8 @@ export class PcmStore {
   onFail: ((id: string, failure: { code: number | null; stderr: string }) => Promise<string | null>) | null = null
   private retried = new Set<string>()
 
-  ensure(id: string, url: string): Pcm | null {
+  /** `prefix`: only the first seconds for now (the next track, prefetched). */
+  ensure(id: string, url: string, prefix = false): Pcm | null {
     if (!this.ffmpeg) return null
     let pcm = this.map.get(id)
     if (!pcm) {
@@ -105,12 +189,12 @@ export class PcmStore {
               if (!fresh || this.map.get(id) !== pcm) return
               pcm!.free()
               this.map.delete(id)
-              this.ensure(id, fresh)
+              this.ensure(id, fresh, prefix)
             })
             .catch(() => undefined)
         }, 2000).unref()
       }
-      pcm = new Pcm(url, ffmpeg, fail)
+      pcm = new Pcm(url, ffmpeg, fail, prefix)
       this.map.set(id, pcm)
     }
     return pcm
@@ -118,6 +202,11 @@ export class PcmStore {
 
   get(id: string): Pcm | undefined {
     return this.map.get(id)
+  }
+
+  /** No visualizer asked for a while: the decoders stop (their rings stay). */
+  sleep(): void {
+    for (const pcm of this.map.values()) pcm.sleep()
   }
 
   keep(ids: ReadonlySet<string>): void {
@@ -243,11 +332,9 @@ export class Analyzer {
   update(pcm: Pcm | null, clock: number, now: number, dt: number, mainBands: boolean): void {
     const started = performance.now()
     const end = Math.floor(clock * RATE)
-    const samples = pcm?.samples
-    const available = pcm?.length ?? 0
+    pcm?.follow(clock)
     for (let i = 0; i < FFT_SIZE; i++) {
-      const at = end - FFT_SIZE + i
-      const s = samples && at >= 0 && at < available ? samples[at]! / 32768 : 0
+      const s = pcm ? pcm.at(end - FFT_SIZE + i) : 0
       this.wave[i] = s
       this.re[this.reversed[i]!] = s * this.window[i]!
       this.im[this.reversed[i]!] = 0

@@ -6,13 +6,18 @@ import { helpGroups } from "../../actions/keys.ts"
 import { clock, type StringId, t } from "../../i18n/index.ts"
 import {
   bareIcon,
+  region,
+  scrollbar,
   bottomNav,
   miniSpectrum,
   toggleIcon,
   type Ctx,
   clear as clearRect,
   compactTabs,
+  agentTag,
   cover,
+  faultBlock,
+  faultLine,
   frame,
   icon,
   keycap,
@@ -27,7 +32,7 @@ import {
 } from "../../ui/components/index.ts"
 import { coverImageRect } from "../../ui/components/cover.ts"
 import { PRESETS } from "../../eq.ts"
-import { contentPanel, eqPanel, hintFrame, hints, NAV, nowPlaying, progressBlock, rail, rowList, sidebar, status, transport, vizArea, vizPanel } from "./parts.ts"
+import { cardRows, contentPanel, eqPanel, faultHelp, fitCard, hintFrame, hints, localReason, NAV, nowPlaying, progressBlock, rail, rowList, sidebar, status, transport, vizArea, vizPanel } from "./parts.ts"
 import type { VM } from "./vm.ts"
 import { hintBar } from "../../ui/components/keycap.ts"
 
@@ -89,38 +94,40 @@ function desktop(v: VM): void {
   if (hintsOn) hintFrame(v, { x: 0, y: H - 3, w: W, h: 3 })
 }
 
+/** Rows the visualizer frame needs for ≥ 6 rows of picture (frame 2 + tabs 3), and the EQ's. */
+const VIZ_MIN = 11
+const EQ_MIN = 8
+
 /** The center column: Now Playing over the visualizer and/or EQ frames. */
 function center(v: VM, r: { x: number; y: number; w: number; h: number }, coverSize: [number, number]): void {
   const vizOn = v.panel("visualizer")
   const eqOn = v.panel("eq")
-  const npH = Math.min(r.h, vizOn || eqOn ? Math.max(coverSize[1] + 15, Math.min(28, r.h - 8)) : r.h)
+  const below = (vizOn ? VIZ_MIN : 0) + (eqOn ? EQ_MIN : 0)
+  // §8.1: Now Playing is 28 rows when the frames under it keep their minimum; it shrinks (the card
+  // degrades with it) before they lose theirs, and takes the whole column when they're off.
+  const npH = below ? Math.max(Math.min(28, r.h - below), Math.min(r.h, 13)) : r.h
   npFrame(v, { x: r.x, y: r.y, w: r.w, h: npH }, coverSize)
-  let y = r.y + npH
+  const y = r.y + npH
   const rest = r.h - npH
   if (rest < 5) return
   if (vizOn && eqOn) {
-    const half = Math.floor(rest / 2)
-    vizPanel(v, { x: r.x, y, w: r.w, h: half })
-    eqPanel(v, { x: r.x, y: y + half, w: r.w, h: rest - half }, PRESET_NAMES)
+    const half = Math.max(VIZ_MIN, rest - EQ_MIN)
+    vizPanel(v, { x: r.x, y, w: r.w, h: Math.min(rest, half) })
+    if (rest - half >= 5) eqPanel(v, { x: r.x, y: y + half, w: r.w, h: rest - half }, PRESET_NAMES)
   } else if (vizOn) vizPanel(v, { x: r.x, y, w: r.w, h: rest })
   else if (eqOn) eqPanel(v, { x: r.x, y, w: r.w, h: rest }, PRESET_NAMES)
-  void y
 }
 
 function npFrame(v: VM, r: { x: number; y: number; w: number; h: number }, coverSize: [number, number]): void {
   const inner = frame(v.ctx, r, { title: t("np.title"), icon: icon(v.ctx, "nowPlaying"), state: v.focused("player") ? "hover" : "normal" })
-  // The cover shrinks to what fits: 2 cols a row, the rest of the card under it.
-  const room = inner.h - 9
-  let [cw, ch] = coverSize
-  if (ch > room) {
-    ch = Math.max(4, room)
-    cw = ch * 2
-  }
-  if (cw > inner.w - 20) {
-    cw = Math.max(8, inner.w - 20)
-    ch = Math.floor(cw / 2)
-  }
-  nowPlaying(v, { x: inner.x, y: inner.y + 1, w: inner.w, h: inner.h - 1 }, { cover: [cw, ch], waveform: inner.h - ch >= 12, album: true, buttons: "boxed", transport: true })
+  // Covers from the layout's own down to 12×6 that leave the title column ≥ 20 wide; the card
+  // degrades (§15.2) to the rows there are, then sits in the middle of the spare ones (M8).
+  const covers = ([coverSize, [24, 12], [20, 10], [16, 8], [12, 6]] as [number, number][]).filter((c, i, all) => c[1] <= coverSize[1] && (c[0] <= inner.w - 20 || i === all.length - 1))
+  const avail = inner.h - 1
+  const size = fitCard(avail, covers)
+  const rows = cardRows(size)
+  const top = inner.y + 1 + Math.max(0, Math.floor((avail - rows) / 2))
+  nowPlaying(v, { x: inner.x, y: top, w: inner.w, h: rows }, size)
 }
 
 /** §8.2 Laptop: rail, Now Playing, the content frame with Cola · Explorar. */
@@ -159,20 +166,18 @@ function tablet(v: VM): void {
   const navH = 3
   const bottom = H - navH - (hintsOn ? 1 : 0)
   const r = { x: 0, y: 3, w: W, h: bottom - 3 }
-  if (s.view !== "home" || s.tabletTab !== "now") contentPanel(v, r, { tabs: "short" })
+  // The compact tabs above are the only tab strip (the content frame draws none of its own).
+  if (s.view !== "home" || s.tabletTab !== "now") contentPanel(v, r, { tabs: "none" })
   else {
     const inner = frame(v.ctx, r, { state: v.focused("player") ? "hover" : "normal" })
-    // §15.2 degrade: cover 20×10 → 16×8 → 12×6, then waveform, then album, then bare buttons.
     const avail = inner.h
-    let cw = 20
-    let ch = 10
-    if (avail < ch + 7) [cw, ch] = [16, 8]
-    if (avail < ch + 7) [cw, ch] = [12, 6]
-    const wave = avail >= ch + 7 + 3 && avail >= 20
-    const album = avail >= 13
-    const buttons = avail >= 12 ? "boxed" : "bare"
-    nowPlaying(v, { x: inner.x, y: inner.y + Math.max(0, Math.floor((avail - (ch + (wave ? 10 : 7))) / 2)), w: inner.w, h: inner.h }, { cover: [cw, ch], waveform: wave, album, buttons, transport: true })
-    if (v.panel("visualizer") && avail - (ch + 10) >= 6) vizArea(v, { x: inner.x, y: inner.y + inner.h - (avail - ch - 10) + 1, w: inner.w, h: avail - ch - 11 })
+    const size = fitCard(avail)
+    const rows = cardRows(size)
+    // Room for a visualizer under the card (≥ 6 rows): the card at the top, else centered.
+    const vizRows = v.panel("visualizer") ? avail - rows - 1 : 0
+    const top = vizRows >= 6 ? inner.y : inner.y + Math.max(0, Math.floor((avail - rows) / 2))
+    nowPlaying(v, { x: inner.x, y: top, w: inner.w, h: rows }, size)
+    if (vizRows >= 6) vizArea(v, { x: inner.x, y: top + rows + 1, w: inner.w, h: vizRows })
   }
   if (hintsOn) hintBar(v.ctx, 1, H - navH - 1, W - 2, hints(v))
   bottomNav(
@@ -207,12 +212,33 @@ function mobile(v: VM): void {
     label(v.ctx, cx - 2, y + Math.floor(ch / 2), { level: "meta", text: "‹", w: 1, on: v.on.act("prev") })
     label(v.ctx, cx + cw + 1, y + Math.floor(ch / 2), { level: "meta", text: "›", w: 1, on: v.on.act("next") })
     y += ch + 1
-    if (tr && !v.fault) {
-      label(v.ctx, inner.x, y, { level: "h1", text: tr.title, w: inner.w, align: "center" })
-      label(v.ctx, inner.x, y + 1, { level: "meta", text: tr.artists, w: inner.w, align: "center", on: v.on.artist(tr) })
-    } else label(v.ctx, inner.x, y, { level: "h1", text: v.fault ? t(`fault.${v.fault.id}.title` as StringId) : t("np.nothing"), w: inner.w, align: "center" })
-    progressBlock(v, inner.x, y + 2, inner.w)
-    if (y + 7 <= inner.y + inner.h) transport(v, inner.x, y + 4, inner.w)
+    if (v.fault) {
+      // H4: §11.4's block (✕ title, help, the fix's key) under the empty cover; ▶ on the primary.
+      const fw = Math.min(inner.w - 2, 44)
+      const rows = faultBlock(v.ctx, inner.x + Math.floor((inner.w - fw) / 2), y, fw, {
+        title: t(`fault.${v.fault.id}.title` as StringId),
+        help: faultHelp(v),
+        key: v.fault.key,
+        color: v.fault.color,
+        onKey: v.on.act(v.fault.key === "R" ? "retry" : "login"),
+      })
+      if (y + rows + 4 <= inner.y + inner.h) transport(v, inner.x, y + rows + 1, inner.w)
+    } else {
+      if (tr) {
+        label(v.ctx, inner.x, y, { level: "h1", text: `${tr.by === "agent" ? "◆ " : ""}${tr.title}`, w: inner.w, align: "center" })
+        label(v.ctx, inner.x, y + 1, { level: "meta", text: tr.artists, w: inner.w, align: "center", on: v.on.artist(tr) })
+        // #13: an agent's pick says so (and why) under the artist when the column has the rows.
+        if (tr.by === "agent" && v.s.remote.dj && y + 8 <= inner.y + inner.h) {
+          const tag = t("dj.pickTag")
+          const reason = localReason(tr.reason ?? "")
+          const tw = Math.min(inner.w, width(reason ? `${tag} · ${reason}` : tag))
+          agentTag(v.ctx, inner.x + Math.floor((inner.w - tw) / 2), y + 2, tw, { text: tag, reason, state: "active" })
+          y += 1
+        }
+      } else label(v.ctx, inner.x, y, { level: "h1", text: t("np.nothing"), w: inner.w, align: "center" })
+      progressBlock(v, inner.x, y + 2, inner.w)
+      if (y + 7 <= inner.y + inner.h) transport(v, inner.x, y + 4, inner.w)
+    }
   }
   bottomNav(
     v.ctx,
@@ -224,8 +250,21 @@ function mobile(v: VM): void {
   )
 }
 
-/** The one-line state glyph: ▶ playing, ❚❚ paused, ■ stopped. */
-const stateGlyph = (v: VM) => (!v.s.remote.track ? "■" : v.s.remote.paused ? icon(v.ctx, "pause") : icon(v.ctx, "play"))
+/**
+ * The one-line state glyph: ▶ playing, ❚❚ paused, ■ stopped (Micro/Nano's status, what *is*);
+ * C10: while a track loads it blinks at 4 Hz (a blank of its width every other 125 ms).
+ */
+const stateGlyph = (v: VM) => {
+  const r = v.s.remote
+  if (r.track && r.loading && !v.fault && Math.floor(v.ctx.now / 125) % 2) return " "
+  return !r.track ? "■" : r.paused || v.fault ? icon(v.ctx, "pause") : icon(v.ctx, "play")
+}
+/** A transport's play button: what pressing it does (❚❚ while playing), blinking while loading. */
+const actionGlyph = (v: VM) => {
+  const r = v.s.remote
+  if (r.track && r.loading && !v.fault && Math.floor(v.ctx.now / 125) % 2) return " "
+  return r.track && !r.paused && !v.fault ? icon(v.ctx, "pause") : icon(v.ctx, "play")
+}
 
 /** §8.5 Mini (§15.3: 7 rows): title line, 6×3 cover + title/artist/time, progress, transport; extra rows: up next. */
 function mini(v: VM): void {
@@ -234,18 +273,26 @@ function mini(v: VM): void {
   const r = { x: 0, y: 0, w: W, h: Math.min(H, 7) }
   const inner = frame(v.ctx, r, { title: v.fault ? t(`fault.${v.fault.id}.short` as StringId) : t("np.title"), icon: icon(v.ctx, "nowPlaying"), state: "hover" })
   const x = r.x + 2
-  cover(v.ctx, { x, y: inner.y, w: 6, h: 3 }, { image: tr?.thumb ? v.cover(tr.thumb, 6, 3) : null, state: tr ? "normal" : "disabled" })
+  const showTrack = !!tr && !v.fault
+  cover(v.ctx, { x, y: inner.y, w: 6, h: 3 }, { image: showTrack && tr!.thumb ? v.cover(tr!.thumb, 6, 3) : null, state: showTrack ? "normal" : "disabled" })
   const tx = x + 8
   const tw = r.w - tx - 2
-  label(v.ctx, tx, inner.y, { level: "h1", text: `${tr?.by === "agent" ? "◆ " : ""}${tr?.title ?? t("np.nothing")}`, w: tw })
-  label(v.ctx, tx, inner.y + 1, { level: "meta", text: tr?.artists ?? "", w: tw })
-  label(v.ctx, tx, inner.y + 2, { level: "meta", text: tr ? `${clock(v.pos)} / ${clock(v.dur)}` : "", w: tw })
-  slider(v.ctx, x, inner.y + 3, r.w - 4, { value: v.dur ? v.pos / v.dur : 0, state: tr ? "normal" : "disabled", on: v.on.seek({ x, y: inner.y + 3, w: r.w - 4, h: 1 }) })
-  // The transport on one row: ⇄ ⏮ ▶ ⏭ ↻ (bare icons, the play state in accent).
+  if (v.fault) {
+    // M4: the fault in place of the title, its help under it.
+    faultLine(v.ctx, tx, inner.y, tw, { short: t(`fault.${v.fault.id}.short` as StringId), key: v.fault.key, color: v.fault.color, onKey: v.on.act(v.fault.key === "R" ? "retry" : "login") })
+    label(v.ctx, tx, inner.y + 1, { level: "meta", text: faultHelp(v), w: tw })
+  } else {
+    label(v.ctx, tx, inner.y, { level: "h1", text: `${tr?.by === "agent" ? "◆ " : ""}${tr?.title ?? t("np.nothing")}`, w: tw })
+    label(v.ctx, tx, inner.y + 1, { level: "meta", text: tr?.artists ?? "", w: tw })
+    label(v.ctx, tx, inner.y + 2, { level: "meta", text: tr ? `${clock(v.pos)} / ${clock(v.dur)}` : "", w: tw })
+  }
+  slider(v.ctx, x, inner.y + 3, r.w - 4, { value: v.dur ? v.pos / v.dur : 0, state: showTrack ? "normal" : "disabled", on: v.on.seek({ x, y: inner.y + 3, w: r.w - 4, h: 1 }) })
+  // The transport on one row: ⇄ ⏮ ❚❚ ⏭ ↻ (bare icons; M5: the button shows what it does, like
+  // every other layout's primary).
   let bx = x + Math.max(0, Math.floor((r.w - 4 - 17) / 2))
   bx += toggleIcon(v.ctx, bx, inner.y + 4, { icon: icon(v.ctx, "shuffle"), state: v.s.remote.shuffle ? "active" : "normal", on: v.on.act("shuffle") })
   bx += bareIcon(v.ctx, bx, inner.y + 4, { icon: icon(v.ctx, "prev"), on: v.on.act("prev") })
-  bx += bareIcon(v.ctx, bx, inner.y + 4, { icon: stateGlyph(v), state: tr && !v.s.remote.paused ? "active" : "normal", on: v.on.act("toggle") })
+  bx += bareIcon(v.ctx, bx, inner.y + 4, { icon: actionGlyph(v), state: v.fault ? "disabled" : showTrack && !v.s.remote.paused ? "active" : "normal", on: v.on.act("toggle") })
   bx += bareIcon(v.ctx, bx, inner.y + 4, { icon: icon(v.ctx, "next"), on: v.on.act("next") })
   toggleIcon(v.ctx, bx, inner.y + 4, { icon: icon(v.ctx, "repeat"), state: v.s.remote.repeat ? "active" : "normal", on: v.on.act("repeat") })
   if (H > 8) {
@@ -254,12 +301,12 @@ function mini(v: VM): void {
   }
 }
 
-/** §8.6 Micro: one line by priority; more rows add next ▸, keycaps, a spectrum. */
+/** §8.6 Micro: one line by priority; more rows add next ▸, keycaps (§11.3), a spectrum. */
 function micro(v: VM): void {
   const { W, H } = v
   const tr = v.s.remote.track
   if (v.fault) {
-    label(v.ctx, 0, 0, { level: "body", text: t("fault.line", { short: t(`fault.${v.fault.id}.short` as StringId), key: v.fault.key }), w: W, bg: v.ctx.tk.bg })
+    faultLine(v.ctx, 0, 0, W, { short: t(`fault.${v.fault.id}.short` as StringId), key: v.fault.key, color: v.fault.color, bg: v.ctx.tk.bg, onKey: v.on.act(v.fault.key === "R" ? "retry" : "login") })
   } else {
     const el = clock(v.pos)
     const total = tr ? clock(v.dur) : ""
@@ -285,7 +332,8 @@ function micro(v: VM): void {
     const next = v.s.queue[v.s.remote.index + 1]
     label(v.ctx, 0, 1, { level: "meta", text: next ? `${t("micro.next")} ▸ ${next.title}` : "", w: W, bg: v.ctx.tk.bg })
   }
-  if (H >= 3) hintBar(v.ctx, 0, 2, W, [{ key: t("key.space"), desc: t("key.playPause") }, { key: "← →", desc: t("key.prevNext") }, { key: "?", desc: t("key.help") }], 1, v.ctx.tk.bg)
+  // M6: §11.3's hints for what's focused, as many as fit.
+  if (H >= 3) hintBar(v.ctx, 0, 2, W, hints(v), 1, v.ctx.tk.bg)
   if (H >= 4) {
     miniSpectrum(v.ctx, 0, 3, W, { bands: v.vis.mini })
   }
@@ -301,15 +349,28 @@ function nano(v: VM): void {
 function fullscreenViz(v: VM): void {
   const r = { x: 0, y: 0, w: v.W, h: v.H }
   const inner = frame(v.ctx, r, { title: t(["viz.terrain", "viz.spectrum", "viz.waves", "viz.scope"][v.s.viz] as StringId), state: "hover" })
-  const showInfo = v.s.toast ? toastAlive(v.ctx.now - v.s.toast.at, v.s.toast.ttl) : false
-  vizArea(v, { x: inner.x, y: inner.y, w: inner.w, h: inner.h - (showInfo ? 1 : 0) })
+  const showInfo = v.ctx.now - v.s.infoAt < 4000
+  const tr = v.s.remote.track
+  // An agent's pick adds its tag and reason on a row above the info row.
+  const agentRow = showInfo && !!tr && tr.by === "agent" && !!v.s.remote.dj
+  const rows = showInfo ? (agentRow ? 2 : 1) : 0
+  vizArea(v, { x: inner.x, y: inner.y, w: inner.w, h: inner.h - rows })
+  if (agentRow) agentTag(v.ctx, inner.x, inner.y + inner.h - 2, inner.w, { text: t("dj.pickTag"), reason: localReason(tr!.reason ?? ""), state: "active" })
   if (showInfo) infoRow(v, inner.x, inner.y + inner.h - 1, inner.w)
 }
 
-/** C15's row: ▶ title — artist, the time right-aligned. */
+/** C15's row: ▶ title — artist, the time right-aligned; a live toast's text instead of the title. */
 function infoRow(v: VM, x: number, y: number, w: number): void {
   const tr = v.s.remote.track
-  if (!tr) return
+  const tt = v.s.toast
+  if (tt && toastAlive(v.ctx.now - tt.at, tt.ttl)) {
+    label(v.ctx, x, y, { level: tt.kind === "error" ? "h1" : "body", text: tt.text, w })
+    return
+  }
+  if (!tr) {
+    label(v.ctx, x, y, { level: "meta", text: t("np.nothing"), w })
+    return
+  }
   const time = `${clock(v.pos)} / ${clock(v.dur)}`
   const used = label(v.ctx, x, y, { level: "h1", text: `▶ ${tr.title}`, w: Math.max(1, w - time.length - 2) })
   label(v.ctx, x + used, y, { level: "meta", text: ` — ${tr.artists}`, w: Math.max(0, w - used - time.length - 2) })
@@ -329,7 +390,7 @@ function overlay(v: VM): void {
   const o = v.s.overlay
   if (!o) return
   if (o.kind === "menu") {
-    const items = o.items.map((it, i) => ({ label: it.label, key: it.key, separator: it.separator, disabled: it.disabled, on: v.on.menuItem(i) }))
+    const items = o.items.map((it, i) => ({ label: it.label, icon: it.icon ? icon(v.ctx, it.icon) : undefined, key: it.key, separator: it.separator, disabled: it.disabled, on: v.on.menuItem(i) }))
     const size = menuSize(items, o.title)
     const w = Math.min(size.w, v.W)
     const h = Math.min(size.h, v.H)
@@ -341,51 +402,90 @@ function overlay(v: VM): void {
   helpOverlay(v)
 }
 
-/** §11.2 keys overlay: up to 76×22, four groups side by side (stacked when narrow). */
+/**
+ * §11.2 keys overlay: up to 76×22 (the whole screen below that), the four groups in two columns
+ * (one when narrow), every key of §11.1; it scrolls (↑ ↓ PgUp PgDn, the wheel) with a §6.14 bar.
+ */
 function helpOverlay(v: VM): void {
   const small = v.W < 76 || v.H < 22 || v.layout === "mobile" || v.layout === "mini" || v.layout === "micro"
   const w = small ? v.W : 76
   const h = small ? v.H : Math.min(v.H, 22)
   const r = { x: Math.floor((v.W - w) / 2), y: Math.floor((v.H - h) / 2), w, h }
   const inner = frame(v.ctx, r, { title: t("help.title"), icon: "?", state: "hover" })
+  region(v.ctx, r, { wheel: v.on.helpWheel })
   const groups = helpGroups()
   // The focused area's group first.
   const first = v.s.focus === "list" ? (v.focusedList() === "queue" ? "queue" : "browse") : v.s.focus === "viz" ? "view" : "playback"
   groups.sort((a, b) => (a.group === first ? -1 : b.group === first ? 1 : 0))
-  const cols = inner.w >= 60 ? 2 : 1
-  const colW = Math.floor(inner.w / cols)
-  const keyW = 14
-  let col = 0
-  let y = inner.y
-  for (const g of groups) {
-    // A group starts in the next column when it wouldn't fit this one.
-    if (y > inner.y && y + 1 + g.rows.length > inner.y + inner.h && col + 1 < cols) {
-      col++
-      y = inner.y
+  const cols = inner.w >= 64 ? 2 : 1
+  const colW = Math.floor((inner.w - 1) / cols)
+  // Lines per column: a heading, its rows, a blank.
+  type Line = { heading?: string; key?: string; label?: string }
+  const columns: Line[][] = Array.from({ length: cols }, () => [])
+  const order = cols === 2 ? [[groups[0]!, groups[2]!], [groups[1]!, groups[3]!]] : [groups]
+  order.forEach((gs, c) => {
+    for (const g of gs) {
+      columns[c]!.push({ heading: g.title })
+      for (const row of g.rows) columns[c]!.push({ key: row.key, label: row.label })
+      columns[c]!.push({})
     }
-    const x = inner.x + col * colW
-    if (y >= inner.y + inner.h) break
-    label(v.ctx, x, y, { level: "h2", text: g.title, w: colW - 1 })
-    y++
-    for (const row of g.rows) {
-      if (y >= inner.y + inner.h) break
-      keycap(v.ctx, x, y, { key: row.key.length > keyW - 2 ? row.key.slice(0, keyW - 2) : row.key })
-      label(v.ctx, x + keyW, y, { level: "meta", text: row.label, w: colW - keyW - 1 })
-      y++
-    }
-    y++
-  }
+  })
+  const total = Math.max(...columns.map((c) => c.length))
+  const visible = inner.h
+  const top = Math.max(0, Math.min(v.s.helpTop, Math.max(0, total - visible)))
+  v.s.helpTop = top
+  columns.forEach((lines, c) => {
+    const x = inner.x + c * colW
+    const keyW = Math.min(18, Math.max(...lines.map((l) => (l.key ? width(l.key) + 2 : 0)))) + 1
+    lines.slice(top, top + visible).forEach((l, i) => {
+      const y = inner.y + i
+      if (l.heading) label(v.ctx, x, y, { level: "h2", text: l.heading, w: colW - 1 })
+      else if (l.key) {
+        keycap(v.ctx, x, y, { key: width(l.key) > keyW - 3 ? l.key.slice(0, keyW - 3) : l.key })
+        label(v.ctx, x + keyW, y, { level: "meta", text: l.label ?? "", w: colW - keyW - 1 })
+      }
+    })
+  })
+  scrollbar(v.ctx, inner.x + inner.w, inner.y, visible, { top, visible, total, focused: true })
 }
 
-/** §6.11 the toast: bottom-right above the hint bar, or on the status bar in small layouts. */
+/**
+ * §6.11 the toast, never on a frame's border (M2): Desktop/Laptop in the hint bar's row (on the
+ * status bar without hints), Tablet/Mobile on the status bar, Mini on its time row; Micro/Nano as
+ * a whole line of its own (row 2 when there is one), and never over a fault's line (M3).
+ */
 function toastLine(v: VM): void {
   const tt = v.s.toast
   if (!tt || v.s.fullscreen) return
   const age = v.ctx.now - tt.at
   if (!toastAlive(age, tt.ttl)) return
-  const y = v.layout === "desktop" || v.layout === "laptop" ? (v.panel("hints") ? v.H - 4 : v.H - 2) : v.layout === "tablet" ? v.H - 4 : 0
-  const maxW = v.layout === "micro" || v.layout === "nano" || v.layout === "mini" || v.layout === "mobile" ? v.W : Math.min(v.W - 2, 70)
-  toast(v.ctx, v.W - 2, y, maxW, { text: tt.text, kind: tt.kind, age, ttl: tt.ttl })
+  const p = { text: tt.text, kind: tt.kind, age, ttl: tt.ttl }
+  const { W, H } = v
+  switch (v.layout) {
+    case "desktop":
+    case "laptop":
+      if (v.panel("hints")) toast(v.ctx, W - 3, H - 2, Math.min(W - 6, 70), p)
+      else toast(v.ctx, W - 2, 0, Math.min(W - 4, 70), p)
+      return
+    case "tablet":
+    case "mobile":
+      toast(v.ctx, W - 1, 0, W, p)
+      return
+    case "mini": {
+      // The time row, right of the cover (x 10…W-3), inside the frame.
+      const y = Math.min(H, 7) >= 5 ? 3 : 0
+      toast(v.ctx, W - 3, y, Math.max(1, W - 12), p)
+      return
+    }
+    case "micro":
+    case "nano": {
+      if (v.fault) return
+      const y = H >= 2 ? 1 : 0
+      clearRect(v.ctx, { x: 0, y, w: W, h: 1 }, v.ctx.tk.bg)
+      toast(v.ctx, W - 1, y, W, p)
+      return
+    }
+  }
 }
 
 export type { Ctx }

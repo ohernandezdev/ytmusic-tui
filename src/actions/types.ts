@@ -4,6 +4,7 @@
  * the CLI (`ytm <words> …`) and MCP (`ytm_<id>`) are all bound from that one list.
  */
 import type { StringId } from "../i18n/index.ts"
+import type { ActionClass } from "../policy.ts"
 import type { Track } from "../ytmusic.ts"
 
 export type ArgType = "string" | "number" | "boolean" | "enum"
@@ -51,6 +52,8 @@ export interface KeyBinding {
 
 export interface ActionDef {
   id: string
+  /** What it changes (src/policy.ts): agents may do read, safe-queue and mood on their own. */
+  cls: ActionClass
   label: StringId
   group: HelpGroup
   args: ArgSpec[]
