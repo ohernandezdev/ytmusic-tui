@@ -207,7 +207,7 @@ export function derive(bg: number, accent: number, options: DeriveOptions = {}):
     raise,
     accent,
     accentDim: nudge(mix(accent, bg, 0.45), panel, 3, bg),
-    rule: mix(accent, bg, 0.84),
+    rule: mix(accent, bg, 0.78),
     onAccent,
     text,
     text2: nudgeAll(mix(text, bg, 0.3), [panel, raise], 4.5, bg),

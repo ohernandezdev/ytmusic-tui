@@ -9,6 +9,7 @@ import { installHint } from "../../doctor.ts"
 import {
   agentTag,
   badge,
+  outlinedBadge,
   bareIcon,
   compactTabs,
   connectionDot,
@@ -120,7 +121,7 @@ export function sidebar(v: VM, r: Rect): void {
   const x = inner.x - 1
   const w = inner.w + 2
   const by = r.y + r.h - 5
-  const sy = by - 2
+  const sy = by - 3
   const hover = (i: number) => v.focused("nav") && v.s.navCursor === i
   let y = inner.y + 1
   NAV.forEach((n, i) => {
@@ -144,14 +145,19 @@ export function sidebar(v: VM, r: Rect): void {
   navItem(v.ctx, x, sActive ? sy - 1 : sy, w, { icon: icon(v.ctx, "settings"), big: "settings", label: t("settings.title"), state: sActive ? "active" : hover(NAV_SETTINGS) ? "hover" : "normal", on: v.on.act("settings") })
   // E3: a 2-row mini waveform, then "● YT Music" with the tier badge right-aligned on its row, and
   // the connection's state under it.
-  mark(v.ctx, "E3", { x: r.x, y: by - 1, w: r.w, h: r.y + r.h - by + 1 })
-  waveform(v.ctx, inner.x, by, inner.w, 2, { levels: v.vis.mini })
+  mark(v.ctx, "E3", { x: r.x, y: by - 2, w: r.w, h: r.y + r.h - by + 2 })
+  // E3: a 2-row mini waveform, then "● YT Music" with the tier as an outlined pill at the right,
+  // and the connection's state under it in accent.
+  waveform(v.ctx, inner.x, by - 1, inner.w, 2, { levels: v.vis.mini })
   const conn = v.s.daemonDown ? "down" : v.s.offline ? "offline" : "connected"
-  connectionDot(v.ctx, inner.x, by + 2, { status: conn, label: t("status.connected") })
+  // The footer uses the frame's whole inside (1 col of padding): the pill fits beside the name.
+  const fx = r.x + 2
+  const fw = r.w - 4
+  connectionDot(v.ctx, fx, by + 2, { status: conn, label: t("status.connected") })
   const tierLabel = t(`tier.${tierOf(v)}` as StringId)
-  const bw = Math.min(inner.w - 11, width(tierLabel) + 2)
-  if (bw > 4) badge(v.ctx, inner.x + inner.w - bw, by + 2, { tier: tierOf(v), label: tierLabel, on: tierOf(v) === "none" ? v.on.act("login") : undefined, w: bw })
-  label(v.ctx, inner.x + 2, by + 3, { level: "caption", text: t(conn === "connected" ? "status.online" : conn === "offline" ? "fault.offline.short" : "fault.daemon.short"), w: inner.w - 2 })
+  const bw = width(tierLabel) + 2
+  if (bw <= fw - width(t("status.connected")) - 3) outlinedBadge(v.ctx, fx + fw - bw, by + 2, { tier: tierOf(v), label: tierLabel, on: tierOf(v) === "none" ? v.on.act("login") : undefined })
+  label(v.ctx, fx + 2, by + 3, { level: "caption", state: conn === "connected" ? "active" : "normal", text: t(conn === "connected" ? "status.online" : conn === "offline" ? "fault.offline.short" : "fault.daemon.short"), w: inner.w - 2 })
 }
 
 /** A sidebar mood's label: its name, and a spinner while its queue is being refined (§18 instant moods). */
@@ -202,8 +208,8 @@ function titleBlock(v: VM, x: number, y: number, w: number, opts: { album: boole
   // E6: with room, a blank row between the lines (the reference's rhythm).
   const step = opts.spaced ? 2 : 1
   label(v.ctx, x, y, { level: "h1", text: tr.title, w, align })
-  // E6: the title bold in text; the artist a step down, in text-2.
-  label(v.ctx, x, y + step, { level: "meta", text: tr.artists, w, align, on: v.on.artist(tr) })
+  // E6: the title bold in text, the artist in text, the album a step down in text-2.
+  label(v.ctx, x, y + step, { level: "body", text: tr.artists, w, align, on: v.on.artist(tr) })
   let rows = 1 + step
   const sameAsTitle = tr.album && tr.album.replace(/\s*\(feat\..*?\)/i, "").toLowerCase() === tr.title.replace(/\s*\(feat\..*?\)/i, "").toLowerCase()
   if (opts.album && tr.album && !sameAsTitle) {
@@ -262,7 +268,7 @@ export function faultHelp(v: VM): string {
 export type CardSize = { cover: [number, number]; waveform: boolean; album: boolean; buttons: "boxed" | "bare"; transport: boolean; gaps?: boolean; big?: boolean; wave?: 1 | 2 | 4; mid?: boolean }
 
 /** Rows the transport takes. */
-export const transportRows = (big: boolean) => (big ? 5 : 3)
+export const transportRows = (big: boolean) => (big ? 4 : 3)
 
 /** The rows a Now Playing card takes for a size (layouts budget with it). */
 export function cardRows(size: CardSize): number {
@@ -305,25 +311,26 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
   if (showTrack) {
     const boxed = size.buttons === "boxed"
     // §17: 7×4 action buttons with 3×2 pixel icons when the cover is tall enough for them.
-    const bigButtons = boxed && !!size.big && ch >= 6 && tw >= 26
+    const bigButtons = boxed && !!size.big && ch >= 6 && tw >= 23
     const bh = 3
     // E6 / E7: the text top-aligned with the cover, the buttons bottom-aligned with it.
     const spaced = ch - (boxed ? bh : 1) >= 6
     const rows = titleBlock(v, tx, y, tw, { album: size.album, room: ch - (boxed ? bh + 1 : 2), spaced })
     const by = Math.max(y + rows, y + ch - (boxed ? bh : 1))
-    // M14: + adds to a playlist (not there yet: disabled), never the playing song again.
+    // M14: + opens the song menu (never queues the playing song again); a playlist pick joins it later.
     mark(v.ctx, "E7", { x: tx, y: by, w: Math.min(tw, 28), h: bh })
     if (bigButtons) {
       iconButton(v.ctx, tx, by, { icon: "", big: r.liked ? "heartFull" : "heart", toggled: r.liked, on: v.on.act("like", tr ? { videoId: tr.id, track: tr } : {}) })
-      iconButton(v.ctx, tx + 9, by, { icon: "", big: "add", state: "disabled" })
-      iconButton(v.ctx, tx + 18, by, { icon: "", big: "more", on: v.on.rowMenu("player", 0) })
+      // + opens the song's menu (queue it, play next, radio…); adding to a playlist joins it there.
+      iconButton(v.ctx, tx + 8, by, { icon: "", big: "add", on: v.on.rowMenu("player", 0) })
+      iconButton(v.ctx, tx + 16, by, { icon: "", big: "more", on: v.on.rowMenu("player", 0) })
     } else if (boxed) {
       iconButton(v.ctx, tx, by, { icon: r.liked ? icon(v.ctx, "heartFull") : icon(v.ctx, "heart"), toggled: r.liked, on: v.on.act("like", tr ? { videoId: tr.id, track: tr } : {}) })
-      iconButton(v.ctx, tx + 6, by, { icon: icon(v.ctx, "add"), state: "disabled" })
+      iconButton(v.ctx, tx + 6, by, { icon: icon(v.ctx, "add"), on: v.on.rowMenu("player", 0) })
       iconButton(v.ctx, tx + 12, by, { icon: icon(v.ctx, "more"), on: v.on.rowMenu("player", 0) })
     } else {
       heart(v.ctx, tx, by, { liked: r.liked, glyphs: [icon(v.ctx, "heart"), icon(v.ctx, "heartFull")], on: v.on.act("like", tr ? { videoId: tr.id, track: tr } : {}) })
-      bareIcon(v.ctx, tx + 2, by, { icon: icon(v.ctx, "add"), state: "disabled" })
+      bareIcon(v.ctx, tx + 2, by, { icon: icon(v.ctx, "add"), on: v.on.rowMenu("player", 0) })
       bareIcon(v.ctx, tx + 5, by, { icon: icon(v.ctx, "more"), on: v.on.rowMenu("player", 0) })
     }
   } else emptyBlock(v, tx, y, tw)
@@ -343,7 +350,8 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
 export function progressBlock(v: VM, x: number, y: number, w: number): void {
   const r = v.s.remote
   const dur = v.dur
-  label(v.ctx, x, y, { level: "meta", text: r.track ? `${clock(v.pos)} / ${clock(dur)}` : "", w })
+  // E9: the time in accent.
+  label(v.ctx, x, y, { level: "meta", state: r.track ? "hover" : "normal", text: r.track ? `${clock(v.pos)} / ${clock(dur)}` : "", w })
   mark(v.ctx, "E9", { x, y, w: Math.min(w, 16), h: 1 })
   mark(v.ctx, "E10", { x, y: y + 1, w, h: 1 })
   const value = dur > 0 ? v.pos / dur : 0
@@ -366,9 +374,11 @@ export function transport(v: VM, x: number, y: number, w: number, mode: "lg" | "
   const primary = { icon: playing ? icon(v.ctx, "pause") : icon(v.ctx, "play"), state: (usable ? (playing ? "active" : "normal") : "disabled") as CState, loading: !v.fault && !!r.track && r.loading, on: v.on.act("toggle") }
   let cx: number
   if (big) {
-    // E11: the five controls spread evenly across the panel, the row centered on the 10×5 primary.
-    const slot = w / 5
-    const at = (i: number, cw: number) => x + Math.round(slot * (i + 0.5) - cw / 2)
+    // E11: the five controls evenly spaced (a compact centered group on wide panels, E20), the row
+    // centered on the 10×4 primary (its 2-row icon exactly in the middle).
+    const slot = Math.min(w / 5, 13)
+    const x0 = x + (w - slot * 5) / 2
+    const at = (i: number, cw: number) => Math.round(x0 + slot * (i + 0.5) - cw / 2)
     const iy = y + 1
     toggleIcon(v.ctx, at(0, 4), iy, { icon: "", big: "shuffle", state: r.shuffle ? "active" : "normal", on: v.on.act("shuffle") })
     bareIcon(v.ctx, at(1, 4), iy, { icon: "", big: "prev", state: r.track ? "normal" : "disabled", on: v.on.act("prev") })
@@ -404,7 +414,7 @@ export function transport(v: VM, x: number, y: number, w: number, mode: "lg" | "
 export function vizPanel(v: VM, r: Rect, fullscreenHint = false): void {
   mark(v.ctx, "E18", r)
   const inner = frame(v.ctx, r, { state: v.focused("viz") ? "hover" : "normal" })
-  underlineTabs(
+  compactTabs(
     v.ctx,
     inner.x,
     inner.y,
@@ -412,7 +422,7 @@ export function vizPanel(v: VM, r: Rect, fullscreenHint = false): void {
     // More tabs than fit: a window that keeps the active one in view (‹ › mark what's hidden).
     vizTabWindow(inner.w, v.s.viz).map((i) => ({ label: i < 0 ? (i === -1 ? "‹" : "›") : t(VIZ_LABELS[i]!), state: (v.s.viz === i ? "active" : "normal") as CState, on: v.on.act("viz", i < 0 ? {} : { mode: VIZ_NAMES[i] }) })),
   )
-  const area = { x: inner.x, y: inner.y + 3, w: inner.w, h: Math.max(0, inner.h - 3 - (fullscreenHint ? 1 : 0)) }
+  const area = { x: inner.x, y: inner.y + 2, w: inner.w, h: Math.max(0, inner.h - 2 - (fullscreenHint ? 1 : 0)) }
   vizArea(v, area)
 }
 
@@ -706,10 +716,13 @@ export function hints(v: VM): Hint[] {
   else if (f === "list") out.push({ key: t("key.enter"), desc: t("key.play") }, { key: keyOf("queue.add"), desc: t("key.add") }, { key: keyOf("queue.next"), desc: t("key.playNext") }, { key: keyOf("radio"), desc: t("key.radio") })
   else
     out.push(
-      { key: t("key.space"), desc: s.remote.paused || !s.remote.track ? t("key.play") : t("key.pause") },
+      // E17: the reference's eight groups (Shift+← → seek stays in `?`).
+      { key: t("key.space"), desc: t("key.playPause") },
       { key: "← →", desc: t("key.prevNext") },
-      { key: joinCaps([capOf("S-left"), capOf("S-right")]), desc: t("key.seek") },
+      { key: "↑ ↓", desc: t("key.navigate") },
+      { key: t("key.enter"), desc: t("key.select") },
       { key: capOf("L"), desc: t("key.like") },
+      { key: "P", desc: t("key.playlist") },
     )
   if (f !== "search") out.push({ key: keyOf("search"), desc: t("key.search") })
   out.push({ key: keyOf("help"), desc: t("key.help") })
@@ -734,7 +747,7 @@ export function tabletCard(v: VM, r: Rect): void {
   const rem = v.s.remote
   const tr = rem.track
   const showTrack = !!tr && !v.fault
-  const tRows = r.h >= 20 ? 5 : 3
+  const tRows = r.h >= 15 ? 4 : 3
   const ch = Math.max(6, Math.min(14, r.h - tRows - 2, Math.floor((r.w * 0.24) / 2)))
   const cw = ch * 2
   const y = r.y + Math.max(0, Math.floor((r.h - ch - 1 - tRows) / 2))
@@ -750,8 +763,8 @@ export function tabletCard(v: VM, r: Rect): void {
     titleBlock(v, tx, y, textW, { album: true, room: ch - 4, spaced: ch >= 11 })
     const by = y + ch - 3
     iconButton(v.ctx, tx, by, { icon: "", big: rem.liked ? "heartFull" : "heart", toggled: rem.liked, on: v.on.act("like", { videoId: tr!.id, track: tr }) })
-    iconButton(v.ctx, tx + 9, by, { icon: "", big: "add", state: "disabled" })
-    iconButton(v.ctx, tx + 18, by, { icon: "", big: "more", on: v.on.rowMenu("player", 0) })
+    iconButton(v.ctx, tx + 8, by, { icon: "", big: "add", on: v.on.rowMenu("player", 0) })
+    iconButton(v.ctx, tx + 16, by, { icon: "", big: "more", on: v.on.rowMenu("player", 0) })
   } else emptyBlock(v, tx, y, textW)
   if (ww >= 12) {
     const wr = ch >= 10 ? 4 : 2
@@ -759,7 +772,7 @@ export function tabletCard(v: VM, r: Rect): void {
     waveform(v.ctx, wx, wy, ww, wr, { levels: v.vis.bands, state: showTrack ? "normal" : "disabled" })
     progressBlock(v, wx, wy + wr + 1, ww)
   } else progressBlock(v, tx, y + ch - 5, textW)
-  transport(v, r.x, y + ch + 1, r.w, tRows === 5 ? "lg" : "md")
+  transport(v, r.x, y + ch + 1, r.w, tRows === 4 ? "lg" : "md")
 }
 
 /**

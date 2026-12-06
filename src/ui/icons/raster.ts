@@ -56,24 +56,66 @@ export class IconImages {
     this.images = new ByteLru<Image>(capBytes)
   }
 
-  /** The icon for `cols`×`rows` cells of `cell` px, in `color`; null while it renders (or when it can't). */
+  /** Coverage masks (0–255) by icon and pixel size: rasterized once, tinted for any color. */
+  private masks = new Map<string, Uint8Array>()
+
+  /** An icon's coverage mask at w×h px (square icons centered); null until rasterized. */
+  mask(name: string, w: number, h: number): Uint8Array | null {
+    const mk = `${name}|${w}x${h}`
+    const found = this.masks.get(mk)
+    if (found) return found
+    if (!this.ffmpeg || !LUCIDE[name] || this.pending.has(mk) || this.failed.has(mk)) return null
+    this.pending.add(mk)
+    this.queue.push(async () => {
+      try {
+        const rgba = await this.render(name, w, h, 0xffffff, 0x000000)
+        const m = new Uint8Array(w * h)
+        for (let i = 0; i < m.length; i++) m[i] = rgba[i * 4]!
+        this.masks.set(mk, m)
+        this.onReady()
+      } catch {
+        this.failed.add(mk)
+      } finally {
+        this.pending.delete(mk)
+      }
+    })
+    setImmediate(() => this.pump())
+    return null
+  }
+
+  /**
+   * The icon for `cols`×`rows` cells of `cell` px, in `color` on `bg`; null only until its mask
+   * is first rasterized. Any later color (a theme change, a hover) is tinted in process at once,
+   * so icons never fall back to glyphs while a new color renders.
+   */
   get(name: string, cols: number, rows: number, color: number, bg: number, cell: { w: number; h: number }): Image | null {
     const w = Math.max(8, Math.round(cols * cell.w * 2))
     const h = Math.max(8, Math.round(rows * cell.h * 2))
     const key = `${name}|${w}x${h}|${color}|${bg}`
     const found = this.images.get(key)
     if (found) return found
-    if (!this.ffmpeg || !LUCIDE[name] || this.pending.has(key) || this.failed.has(key)) return null
-    this.pending.add(key)
+    const mk = `${name}|${w}x${h}`
+    const mask = this.masks.get(mk)
+    if (mask) {
+      const rgba = tint(mask, color, bg)
+      const image = this.makeImage(rgba, w, h)
+      this.images.set(key, image, rgba.length)
+      return image
+    }
+    if (!this.ffmpeg || !LUCIDE[name] || this.pending.has(mk) || this.failed.has(mk)) return null
+    this.pending.add(mk)
     this.queue.push(async () => {
       try {
-        const rgba = await this.render(name, w, h, color, bg)
-        this.images.set(key, this.makeImage(rgba, w, h), rgba.length)
+        // White on black: the red channel is the coverage.
+        const rgba = await this.render(name, w, h, 0xffffff, 0x000000)
+        const m = new Uint8Array(w * h)
+        for (let i = 0; i < m.length; i++) m[i] = rgba[i * 4]!
+        this.masks.set(mk, m)
         this.onReady()
       } catch {
-        this.failed.add(key)
+        this.failed.add(mk)
       } finally {
-        this.pending.delete(key)
+        this.pending.delete(mk)
       }
     })
     setImmediate(() => this.pump())
@@ -122,4 +164,19 @@ export class IconImages {
       rmSync(src, { force: true })
     }
   }
+}
+
+/** RGBA of `color` over `bg` by a coverage mask (opaque: terminals show their own background through alpha). */
+export function tint(mask: Uint8Array, color: number, bg: number): Uint8Array {
+  const out = new Uint8Array(mask.length * 4)
+  const [cr, cg, cb] = [(color >> 16) & 255, (color >> 8) & 255, color & 255]
+  const [br, bgg, bb] = [(bg >> 16) & 255, (bg >> 8) & 255, bg & 255]
+  for (let i = 0; i < mask.length; i++) {
+    const a = mask[i]! / 255
+    out[i * 4] = Math.round(br + (cr - br) * a)
+    out[i * 4 + 1] = Math.round(bgg + (cg - bgg) * a)
+    out[i * 4 + 2] = Math.round(bb + (cb - bb) * a)
+    out[i * 4 + 3] = 255
+  }
+  return out
 }

@@ -229,23 +229,29 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
   const dots = new Dots(r.w, r.h)
   const W = r.w * 2
   const H = r.h * 4
-  const hy = Math.round(H * 0.5)
-  // The floor: horizontal lines at perspective depths, scrolling with the motion's offset.
-  const rows = Math.max(3, Math.round((H - hy) / 4))
+  const hy = Math.round(H * 0.6)
+  // The floor: solid horizontal lines (box drawing, one a row at most) at perspective depths,
+  // scrolling with the motion's offset; the rails and ridges in braille over them.
+  const rows = Math.max(4, Math.round((H - hy) / 3))
+  const floorRows = new Map<number, number>()
   for (let k = 0; k < rows; k++) {
     const z = (k + p.motion.offset) / rows
     const y = hy + (H - 1 - hy) * z * z
-    if (y > hy + 1) dots.line(0, y, W - 1, y, 0.6 + 0.4 * z)
+    const row = Math.floor(y / 4)
+    if (y > hy + 2 && row < r.h && !floorRows.has(row)) floorRows.set(row, z)
   }
-  for (let k = -8; k <= 8; k++) dots.line(W / 2 + k * 2, hy, W / 2 + (k / 8) * W * 1.1, H - 1, 0.8)
+  const drawFloor = () => {
+    for (const [row, z] of floorRows) for (let x = 0; x < r.w; x++) ctx.cv.cell(r.x + x, r.y + row, 0x2500, mix(ctx.tk.accent, ctx.tk.accentDim, Math.min(1, 0.35 + z * 0.5)), ctx.tk.panel)
+  }
+  for (let k = -7; k <= 7; k++) dots.line(W / 2 + k * 3, hy, W / 2 + (k / 7) * W * 1.25, H - 1, 0.7)
   // The ridges, front to back: a dot shows only above everything nearer (the skyline so far).
   const sky = new Float32Array(W).fill(hy + 0.5)
   const profiles = p.motion.profiles
   const pick = (j: number) => profiles[Math.max(0, profiles.length - 1 - j * 3)] ?? new Float32Array(32)
   for (const [j, scale, level] of [
-    [0, 0.55, 0.45],
-    [1, 0.8, 0.25],
-    [2, 1, 0.05],
+    [0, 0.6, 0.45],
+    [1, 0.82, 0.25],
+    [2, 1, 0.02],
   ] as const) {
     const prof = pick(2 - j)
     let prev = -1
@@ -257,9 +263,10 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
       const music = (prof[a] ?? 0) * (1 - t) + (prof[Math.min(prof.length - 1, a + 1)] ?? 0) * t
       const ridge = 0.8 + 0.2 * Math.sin(u * (29 + j * 7) + j) * Math.sin(u * (11 + j * 3) - j * 2)
       const shape = mountainEnvelope((u + j * 0.17) % 1)
-      const y = hy - (hy - 1) * scale * shape * ridge * Math.min(1, 0.45 + music * 0.9)
+      const y = hy - (hy - 1) * scale * shape * ridge * Math.min(1, 0.72 + music * 0.6)
       const from = prev < 0 ? y : prev
-      // A vertical run from the previous column's height to this one's: the ridge never breaks.
+      // A vertical run from the previous column's height to this one's (the ridge never breaks),
+      // two dots thick: a solid line, not a dot trail.
       for (let yy = Math.min(from, y); yy <= Math.max(from, y); yy += 1) if (yy < sky[x]!) dots.set(x, yy, level)
       prev = y
     }
@@ -270,18 +277,20 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
       const t = f - a
       const music = (prof[a] ?? 0) * (1 - t) + (prof[Math.min(prof.length - 1, a + 1)] ?? 0) * t
       const ridge = 0.8 + 0.2 * Math.sin(u * (29 + j * 7) + j) * Math.sin(u * (11 + j * 3) - j * 2)
-      const y = hy - (hy - 1) * scale * mountainEnvelope((u + j * 0.17) % 1) * ridge * Math.min(1, 0.45 + music * 0.9)
+      const y = hy - (hy - 1) * scale * mountainEnvelope((u + j * 0.17) % 1) * ridge * Math.min(1, 0.72 + music * 0.6)
       sky[x] = Math.min(sky[x]!, y)
     }
   }
   // The crests (level near 0) brightest, the floor toward accent-dim.
   dots.draw(ctx, r, (z) => (z < 0.3 ? ctx.tk.accent : mix(ctx.tk.accent, ctx.tk.accentDim, Math.min(1, (z - 0.3) / 0.7))))
+  // The floor lines over the rails: solid lines, the rails between them.
+  drawFloor()
 }
 
 /** E18's skyline: peaks near both sides, a lower range in the middle (0 … 1 across). */
 function mountainEnvelope(u: number): number {
   const g = (c: number, w: number) => Math.exp(-(((u - c) / w) ** 2))
-  return Math.min(1, 0.95 * g(0.22, 0.13) + 0.85 * g(0.78, 0.14) + 0.55 * g(0.5, 0.1) + 0.3 * g(0.05, 0.08) + 0.35 * g(0.95, 0.07))
+  return Math.min(1, 0.22 + 0.85 * g(0.22, 0.13) + 0.85 * g(0.78, 0.14) + 0.55 * g(0.5, 0.1) + 0.3 * g(0.05, 0.08) + 0.35 * g(0.95, 0.07))
 }
 
 /** The sidebar's mini spectrum: 1 row of eighth blocks in `accent`; silence is `▁` in `rule`. */

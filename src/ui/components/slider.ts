@@ -25,6 +25,25 @@ export function slider(ctx: Ctx, x: number, y: number, w: number, p: SliderProps
   const s = p.state ?? "normal"
   if (w <= 0) return
   const k = knobAt(w, p.value)
+  const pix = p.thick && s !== "disabled" ? ctx.pixImage : undefined
+  if (pix && cv.inClip({ x, y, w, h: 1 })) {
+    // E10 where images show: the whole bar as one image, re-made only when the knob moves half a
+    // cell: a slim capsule track (played accent, the rest the bluish track), a round glowing knob.
+    const halves = Math.round(Math.max(0, Math.min(1, p.value)) * (w * 2 - 1))
+    const colors = [tk.accent, tk.progressTrack, tk.panel, tk.accentDim]
+    const image = pix(`progress|${w}|${halves}|${colors.join(",")}`, w, 1, (pw, ph) => progressPixels(pw, ph, (halves + 0.5) / (w * 2), colors))
+    if (image) {
+      cv.fill(x, y, w, 1, 0x20, tk.text, tk.panel)
+      cv.images.push({ x, y, w, h: 1, image })
+      if (s === "active" && p.preview && y > 0) {
+        const pw = width(p.preview)
+        const px = Math.max(x, Math.min(x + w - pw, x + k - Math.floor(pw / 2)))
+        cv.put(px, y - 1, p.preview, tk.accent, tk.panel, BOLD)
+      }
+      hit(ctx, { x, y, w, h: 1 }, p.on, true)
+      return
+    }
+  }
   if (p.thick) {
     // E10: a band half a row thick, centered (octant 3456; the middle-third sextant where the
     // terminal has no octants), and a big round knob (⬤) with an accent-dim glow cell after it.
@@ -33,10 +52,8 @@ export function slider(ctx: Ctx, x: number, y: number, w: number, p: SliderProps
       const fg = s === "disabled" ? tk.disabled : i < k ? tk.accent : tk.progressTrack
       cv.cell(x + i, y, band, fg, tk.panel)
     }
-    if (s !== "disabled") {
-      if (k < w - 1) cv.cell(x + k + 1, y, band, tk.accentDim, tk.panel)
-      cv.cell(x + k, y, ctx.octants ? 0x2b24 : 0x25cf, tk.accent, tk.panel, BOLD)
-    }
+    // The knob alone (no glow cells: they read as squares beside it).
+    if (s !== "disabled") cv.cell(x + k, y, ctx.octants ? 0x2b24 : 0x25cf, tk.accent, tk.panel, BOLD)
   } else {
     for (let i = 0; i < w; i++) {
       const fg = s === "disabled" ? tk.disabled : i < k ? tk.accent : tk.rule
@@ -95,14 +112,21 @@ export function waveform(ctx: Ctx, x: number, y: number, w: number, h: number, p
     const v = (p.levels[a] ?? 0) * (1 - t) + (p.levels[Math.min(n - 1, a + 1)] ?? 0) * t
     return v * COLUMN_SHAPE[i % COLUMN_SHAPE.length]!
   }
+  // E8: the levels stretched between the quietest and the loudest bar (about 10:1 and more), then
+  // curved: hills and peaks over a dotted baseline where it's quiet.
+  let lo = Infinity
   let peak = 0
-  for (let i = 0; i < w; i++) peak = Math.max(peak, value(i))
-  const scale = 1 / Math.max(0.2, peak)
+  for (let i = 0; i < w; i++) {
+    peak = Math.max(peak, value(i))
+    lo = Math.min(lo, value(i))
+  }
+  const span = Math.max(0.05, peak - lo)
+  const level01 = (i: number) => Math.max(0, Math.min(1, (value(i) - lo) / span)) ** 1.4
   if (ctx.sextants === false) {
     // Fonts without sextants (Terminal.app): eighth-block bars on every other cell, `·` when quiet.
     for (let i = 0; i < w; i++) {
-      const raw = Math.max(0, Math.min(1, value(i) * scale)) ** 1.6
-      const level = i % 2 ? 0 : Math.round(raw * rows * 8)
+      const raw = level01(i)
+      const level = i % 2 || raw < 0.08 ? 0 : Math.max(1, Math.round(raw * rows * 8))
       for (let r = 0; r < rows; r++) {
         const cy = y + rows - 1 - r
         const inRow = Math.max(0, Math.min(8, level - r * 8))
@@ -114,8 +138,8 @@ export function waveform(ctx: Ctx, x: number, y: number, w: number, h: number, p
   }
   const steps = rows * 3
   for (let i = 0; i < w; i++) {
-    const raw = Math.max(0, Math.min(1, value(i) * scale)) ** 1.6
-    const level = raw < 0.04 ? 0 : Math.max(1, Math.round(raw * steps))
+    const raw = level01(i)
+    const level = raw < 0.08 ? 0 : Math.max(1, Math.round(raw * steps))
     for (let r = 0; r < rows; r++) {
       const cy = y + rows - 1 - r
       const inRow = Math.max(0, Math.min(3, level - r * 3))
@@ -143,4 +167,51 @@ function sextantCell(mask: number): number {
   if (mask < 21) return 0x1fb00 + mask - 1
   if (mask < 42) return 0x1fb00 + mask - 2
   return 0x1fb00 + mask - 3
+}
+
+/**
+ * The progress bar's pixels: a capsule track a third of the height thick, played up to `frac` in
+ * the accent and the rest in the track color, a round knob at `frac` with a soft accent-dim glow,
+ * on the panel. Anti-aliased (coverage by distance).
+ */
+export function progressPixels(w: number, h: number, frac: number, colors: number[]): Uint8Array {
+  const [accent, track, panel, glow] = colors as [number, number, number, number]
+  const out = new Uint8Array(w * h * 4)
+  const cy = h / 2
+  const th = Math.max(2, h * 0.3) / 2
+  const kr = Math.max(3, h * 0.36)
+  const kx = Math.max(kr + 1, Math.min(w - kr - 1, frac * w))
+  const rgb = (c: number) => [(c >> 16) & 255, (c >> 8) & 255, c & 255]
+  const P = rgb(panel)
+  const A = rgb(accent)
+  const T = rgb(track)
+  const G = rgb(glow)
+  for (let py = 0; py < h; py++) {
+    for (let px = 0; px < w; px++) {
+      let c = P
+      const x = px + 0.5
+      const y = py + 0.5
+      // The capsule: the distance to the segment from (th, cy) to (w - th, cy).
+      const sx = Math.max(th, Math.min(w - th, x))
+      const dTrack = Math.hypot(x - sx, y - cy) - th
+      const cover = Math.max(0, Math.min(1, 0.5 - dTrack))
+      if (cover > 0) c = mixRgb(c, x < kx ? A : T, cover)
+      // The glow and the knob.
+      const dk = Math.hypot(x - kx, y - cy)
+      const g = Math.max(0, 1 - (dk - kr) / (kr * 0.9))
+      if (dk > kr && g > 0) c = mixRgb(c, G, g * 0.55)
+      const k = Math.max(0, Math.min(1, kr + 0.5 - dk))
+      if (k > 0) c = mixRgb(c, A, k)
+      const i = (py * w + px) * 4
+      out[i] = c[0]!
+      out[i + 1] = c[1]!
+      out[i + 2] = c[2]!
+      out[i + 3] = 255
+    }
+  }
+  return out
+}
+
+function mixRgb(a: number[], b: number[], t: number): number[] {
+  return [a[0]! + (b[0]! - a[0]!) * t, a[1]! + (b[1]! - a[1]!) * t, a[2]! + (b[2]! - a[2]!) * t]
 }

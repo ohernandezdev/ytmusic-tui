@@ -3,11 +3,14 @@
  * as `╭─ ▐▌ Reproduciendo ahora ─…─╮`; only the focused frame's title is `accent` (C6). The inside
  * is filled with `panel`. Also the §5 separator.
  */
-import { BOLD, box, type Ctx, edges, ellipsize, hit, hline, type OnHit, type Rect, type State, width } from "./core.ts"
+import { BOLD, box, type Ctx, edges, ellipsize, hit, hline, type IconName, type OnHit, type Rect, type State, width } from "./core.ts"
+import { pixelIcon } from "./pixel.ts"
 
 export interface FrameProps {
   title?: string
   icon?: string
+  /** E4: the title's icon as a 2×1 image where shown (the glyph `icon` elsewhere). */
+  iconName?: IconName
   state?: State
   /** Clicking the title (e.g. to focus the panel). */
   on?: OnHit
@@ -33,10 +36,11 @@ export function frame(ctx: Ctx, r: Rect, p: FrameProps = {}): Rect {
   }
   if (p.title && r.w >= 8) {
     const titleFg = state === "disabled" ? tk.disabled : state === "hover" || state === "active" ? tk.accent : tk.text2
-    const iconText = p.icon && r.w >= 12 ? `${p.icon} ` : ""
+    const iconText = p.iconName && ctx.iconImage && r.w >= 12 ? "   " : p.icon && r.w >= 12 ? `${p.icon} ` : ""
     const title = ellipsize(p.title, r.w - 6 - width(iconText))
     const start = r.x + 2
     let x = cv.put(start, r.y, " ", line, tk.bg)
+    if (p.iconName && ctx.iconImage && r.w >= 12) pixelIcon(ctx, x, r.y, { name: p.iconName, size: "sm", fg: titleFg, bg: tk.bg })
     x = cv.put(x, r.y, iconText, titleFg, tk.bg, BOLD)
     x = cv.put(x, r.y, title, titleFg, tk.bg, BOLD)
     cv.put(x, r.y, " ", line, tk.bg)
@@ -52,7 +56,9 @@ export function separator(ctx: Ctx, x: number, y: number, w: number, bg?: number
 }
 
 /** FIDELITY-SPEC §1: the window shell, a rounded `frame`-colored outline around the whole screen on `bg`. */
-export function shellFrame(ctx: Ctx, r: Rect): void {
-  ctx.cv.fill(r.x, r.y, r.w, r.h, 0x20, ctx.tk.text, ctx.tk.bg)
+export function shellFrame(ctx: Ctx, r: Rect, surface = false): void {
+  // Tablet and Mobile put content straight in the shell: its inside is a panel (no darker patches
+  // behind icons drawn on the panel color).
+  ctx.cv.fill(r.x, r.y, r.w, r.h, 0x20, ctx.tk.text, surface ? ctx.tk.panel : ctx.tk.bg)
   box(ctx, r, ctx.tk.frame, ctx.tk.bg)
 }

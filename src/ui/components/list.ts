@@ -63,7 +63,7 @@ export function columns(w: number, tall: boolean): Columns {
   // E14: a square 2×1 thumbnail (an image where shown), a cell each side.
   const thumb = tall ? 4 : 1
   // §18: tall rows carry a 2×1 icon heart, a cell before it (the artist never touches it).
-  const heart = tall ? 3 : 2
+  const heart = tall ? 4 : 2
   const dur = 6
   const ind = 3
   const artist = w >= 48 ? Math.floor(w * 0.28) : 0
@@ -112,7 +112,8 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
   else if (p.queuedAt) numText = `Q${p.queuedAt}`
   const qFg = p.queuedAt === 1 ? tk.accent : tk.text2
   cv.put(x + 1, y, padTo(numText, c.num - 1, "right"), p.queuedAt && !p.playing ? qFg : numFg, fill, p.playing ? BOLD : 0)
-  if (p.selected && !p.playing) cv.put(x, y, "▌", p.selected === "focused" ? tk.accent : tk.accentDim, fill)
+  // The cursor mark only while the list has the focus (E14: no stray tick otherwise).
+  if (p.selected === "focused" && !p.playing) cv.put(x, y, "▌", tk.accent, fill)
 
   let cx = x + c.num
   if (p.tall) {
@@ -136,7 +137,16 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
   cx += c.heart
   cv.put(cx, y, padTo(p.duration, c.dur - 1, "right"), disabled ? tk.disabled : tk.text2, fill)
   cx += c.dur
-  if (p.playing) cv.put(cx, y, indicatorFrame(ctx.now, !!p.paused), p.paused ? tk.text2 : tk.accent, fill)
+  if (p.playing) {
+    // E15: three distinct rising bars (an image where shown), the glyph stairs elsewhere.
+    const lv = indicatorLevels(ctx.now, !!p.paused)
+    const color = p.paused ? tk.text2 : tk.accent
+    const image = ctx.pixImage?.(`eq|${lv.join(",")}|${color}|${fill}`, 3, 1, (w, h) => eqBarsPixels(w, h, lv, color, fill))
+    if (image && cv.inClip({ x: cx, y, w: 3, h: 1 })) {
+      cv.fill(cx, y, 3, 1, 0x20, color, fill)
+      cv.images.push({ x: cx, y, w: 3, h: 1, image })
+    } else cv.put(cx, y, indicatorFrame(ctx.now, !!p.paused), color, fill)
+  }
   else if (p.agent) cv.put(cx + 1, y, p.glyphs.agent, tk.warn, fill)
 
   if (p.playing && p.tall) {
@@ -225,4 +235,28 @@ export function scrollbar(ctx: Ctx, x: number, y: number, h: number, p: ScrollPr
   }
   hit(ctx, { x, y, w: 1, h }, p.on, true)
   return true
+}
+
+/** E15's indicator: three bars with gaps, bottom-aligned, heights `lv` of the cell's height. */
+export function eqBarsPixels(w: number, h: number, lv: [number, number, number], color: number, bg: number): Uint8Array {
+  const out = new Uint8Array(w * h * 4)
+  const bw = Math.max(2, Math.round(w * 0.16))
+  const gap = Math.round((w - bw * 3) / 4)
+  const top = (k: number) => Math.round(h * 0.88 - h * 0.76 * lv[k]!)
+  for (let py = 0; py < h; py++) {
+    for (let px = 0; px < w; px++) {
+      let on = false
+      for (let k = 0; k < 3; k++) {
+        const x0 = gap + k * (bw + gap)
+        if (px >= x0 && px < x0 + bw && py >= top(k) && py < Math.round(h * 0.88)) on = true
+      }
+      const c = on ? color : bg
+      const i = (py * w + px) * 4
+      out[i] = (c >> 16) & 255
+      out[i + 1] = (c >> 8) & 255
+      out[i + 2] = c & 255
+      out[i + 3] = 255
+    }
+  }
+  return out
 }

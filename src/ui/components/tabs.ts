@@ -22,13 +22,16 @@ export function tallTabs(ctx: Ctx, x: number, y: number, w: number, tabs: Tab[])
   const { cv, tk } = ctx
   const bg = tk.panel
   let cx = x
+  // E12: the rule under the whole tab row (the active pill draws over it).
+  hline(ctx, x, y + 2, w, 0x2500, tk.frame, bg)
   for (const tab of tabs) {
     const iconText = tab.big ? "   " : tab.icon ? `${tab.icon} ` : ""
     const label = iconText + tab.label
     const tw = width(label) + 4
     const s = hov(ctx, { x: cx, y, w: tw, h: 3 }, tab.state)
     if (cx + tw > x + w) break
-    const big = () => tab.big && pixelIcon(ctx, cx + 2, y + 1, { name: tab.big, size: "sm", fg: s === "active" ? tk.onAccent : s === "disabled" ? tk.disabled : tk.accent, bg: s === "active" ? tk.accent : bg })
+    // E12: inactive icons and labels in text (the reference's white).
+    const big = () => tab.big && pixelIcon(ctx, cx + 2, y + 1, { name: tab.big, size: "sm", fg: s === "active" ? tk.onAccent : s === "disabled" ? tk.disabled : s === "hover" ? tk.accent : tk.text, bg: s === "active" ? tk.accent : bg })
     if (s === "active") {
       cv.cell(cx, y, 0x2597, tk.accent, bg)
       hline(ctx, cx + 1, y, tw - 2, 0x2584, tk.accent, bg)
@@ -41,13 +44,12 @@ export function tallTabs(ctx: Ctx, x: number, y: number, w: number, tabs: Tab[])
       hline(ctx, cx + 1, y + 2, tw - 2, 0x2580, tk.accent, bg)
       cv.cell(cx + tw - 1, y + 2, 0x2598, tk.accent, bg)
     } else {
-      cv.put(cx + 2, y + 1, label, fgOf(ctx, s), bg)
+      cv.put(cx + 2, y + 1, label, s === "normal" ? tk.text : s === "hover" ? tk.accent : fgOf(ctx, s), bg)
     }
     big()
     hit(ctx, { x: cx, y, w: tw, h: 3 }, s === "disabled" ? undefined : tab.on)
     cx += tw + 1
   }
-  if (cx < x + w) hline(ctx, cx, y + 2, x + w - cx, 0x2500, tk.rule, bg)
   return 3
 }
 

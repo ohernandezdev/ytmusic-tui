@@ -120,8 +120,21 @@ const CHECKS: Record<string, Check> = {
     color(p.at(3, 1).bg, { normal: tk.panel, hover: tk.raise, active: tk.panel, disabled: tk.panel }[s], "fill: panel when liked")
     const heart = p.row(1)
     assert.ok(heart.includes(s === "active" ? "♥" : "♡"), heart)
-    color(p.at([...heart].findIndex((c) => c === "♥" || c === "♡"), 1).fg, s === "disabled" ? tk.disabled : tk.accent, "heart in accent")
+    color(p.at([...heart].findIndex((c) => c === "♥" || c === "♡"), 1).fg, { normal: tk.accent, hover: tk.text, active: tk.accent, disabled: tk.disabled }[s], "heart in accent (text on hover)")
   },
+  // The image-sized variants: a hit region and an icon slot of their size (the image itself in a
+  // terminal; the glyph centered in the same cells here).
+  "iconButton.big": (p, s) => {
+    assert.equal(p.at(0, 0).ch, "╭")
+    color(p.at(0, 0).fg, { normal: tk.accentDim, hover: tk.accent, active: tk.accent, disabled: tk.disabled }[s], "outline")
+  },
+  "primaryButton.big": (p) => {
+    assert.equal(p.at(0, 0).ch, "╭")
+    assert.equal(p.at(0, 3).ch, "╰", "10×4: the 2-row icon exactly in the middle")
+  },
+  "bareIcon.big": (p) => assert.ok(p.row(0).trim() || p.row(1).trim(), "drawn"),
+  "toggle.big": (p) => assert.ok(p.row(0).trim() || p.row(1).trim(), "drawn"),
+  "heart.big": (p, s) => assert.ok(p.row(0).includes(s === "active" ? "♥" : "♡")),
   iconButton: (p, s) => {
     assert.equal(p.row(0), "╭━━━╮")
     assert.equal(p.row(1), "┃ + ┃")
@@ -129,7 +142,8 @@ const CHECKS: Record<string, Check> = {
     // FIDELITY-SPEC gap 2: active = an accent outline over active-fill, the icon in accent.
     const want = {
       normal: [tk.accentDim, tk.panel, tk.accent],
-      hover: [tk.accent, tk.raise, tk.accent],
+      // Hover distinct from Active (judging #1, E22): neutral raise, the icon in text.
+      hover: [tk.accent, tk.raise, tk.text],
       active: [tk.accent, tk.activeFill, tk.accent],
       disabled: [tk.disabled, tk.panel, tk.disabled],
     }[s]
@@ -176,10 +190,10 @@ const CHECKS: Record<string, Check> = {
       color(p.at(c.x, 1).bg, tk.accent, "accent pill")
       color(p.at(c.x, 1).fg, tk.onAccent, "on-accent label")
       assert.equal(p.at(c.x, 1).bold, true)
-    } else color(p.at(c.x, 1).fg, { normal: tk.text2, hover: tk.text, active: 0, disabled: tk.disabled }[s], "inactive")
-    // The rule line on the bottom row after the last tab.
+    } else color(p.at(c.x, 1).fg, { normal: tk.text, hover: tk.accent, active: 0, disabled: tk.disabled }[s], "inactive in text (E12)")
+    // E12: the rule spans the whole tab row.
     assert.ok(p.row(2).endsWith("──"), "rule after the tabs")
-    color(p.at(43, 2).fg, tk.rule, "rule color")
+    color(p.at(43, 2).fg, tk.frame, "rule color")
   },
   "tabs.compact": (p, s) => {
     const a = p.find("A")!
@@ -209,7 +223,7 @@ const CHECKS: Record<string, Check> = {
       color(p.at(p.find("I")!.x, 1).bg, tk.activeFill, "active-fill")
     } else {
       assert.match(p.row(0), /^ {2}⌂ {3}Inicio$/, "icon, 2 spaces… label")
-      color(p.at(2, 0).fg, { normal: tk.accentDim, hover: tk.accent, active: 0, disabled: tk.disabled }[s], "icon (E2: accent-dim)")
+      color(p.at(2, 0).fg, { normal: tk.accent, hover: tk.accent, active: 0, disabled: tk.disabled }[s], "icon (E2: bright accent)")
       color(p.at(6, 0).fg, s === "disabled" ? tk.disabled : tk.text, "label")
     }
   },
@@ -417,8 +431,8 @@ const CHECKS: Record<string, Check> = {
       const dash = p.find("—")!
       color(p.at(dash.x, 0).fg, tk.text3, "— kbps while loading (C10)")
     } else {
-      const sig = p.find("▂")!
-      color(p.at(sig.x, 0).fg, tk.accent, "premium signal accent")
+      const sig = p.find("⣾")!
+      color(p.at(sig.x, 0).fg, tk.accent, "the signal stair in accent")
       assert.ok(r.includes("Hi-Fi · 256 kbps"))
     }
     if (s === "disabled") color(p.at(p.find("●")!.x, 0).fg, tk.error, "fault dot")
@@ -558,7 +572,7 @@ describe("component details", () => {
     assert.equal(p.at(0, 0).ch, "▌")
     color(p.at(0, 0).fg, tk.accent, "focused marker")
     color(p.at(10, 0).bg, tk.raise, "focused fill")
-    color(p.at(0, 1).fg, tk.accentDim, "unfocused marker")
+    assert.notEqual(p.at(0, 1).ch, "▌", "no marker while the list isn't focused (E14)")
     color(p.at(10, 1).bg, tk.panel, "unfocused no fill")
   })
   test("§6.6 queued Q1 accent, Q2 text-2; agent ◆ warn with reason; paused ▃▃▃ text-2; flash", () => {

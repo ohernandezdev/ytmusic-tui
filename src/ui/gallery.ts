@@ -21,14 +21,15 @@ const STATE_LABEL: Record<State, Parameters<typeof t>[0]> = {
 }
 
 /** Draws the gallery on `cv` (cols × rows), scrolled by `top` rows; returns the content height. */
-export function drawGallery(cv: Canvas, tk: Tokens, icons: IconSet, cols: number, rows: number, top: number, now = 0, iconImage?: Ctx["iconImage"]): number {
+export function drawGallery(cv: Canvas, tk: Tokens, icons: IconSet, cols: number, rows: number, top: number, now = 0, iconImage?: Ctx["iconImage"], extra: Partial<Ctx> = {}): number {
   cv.begin(cols, rows)
-  const ctx: Ctx = { cv, tk, icons, now, iconImage }
+  const ctx: Ctx = { cv, tk, icons, now, iconImage, ...extra }
   const inner = frame(ctx, { x: 0, y: 0, w: cols, h: rows }, { title: t("gallery.title"), state: "hover" })
   cv.setClip(inner.x, inner.y, inner.x + inner.w, inner.y + inner.h - 1)
   let y = inner.y - top
-  y += drawIcons(ctx, inner.x, y, inner.w)
+  // E22: the components in their four states first, then every icon at its sizes.
   for (const e of CATALOG) {
+    if (e.fallback && iconImage) continue
     label(ctx, inner.x, y, { level: "caption", text: `${e.section}  ${e.id}`, w: inner.w })
     y += 1
     const colW = Math.max(e.w, 14) + 2
@@ -41,6 +42,7 @@ export function drawGallery(cv: Canvas, tk: Tokens, icons: IconSet, cols: number
     })
     y += across ? e.h + 2 : 4 * (e.h + 1) + 1
   }
+  y += drawIcons(ctx, inner.x, y, inner.w)
   cv.noClip()
   label(ctx, inner.x, rows - 1, { level: "caption", text: ` ${t("gallery.hint")} `, w: inner.w, bg: tk.bg })
   return y + top - inner.y
@@ -57,7 +59,8 @@ function drawIcons(ctx: Ctx, x: number, y0: number, w: number): number {
     label(ctx, x, y, { level: "caption", text: title, w })
     y += 1
     const [cw, ch] = size === "sm" ? [2, 1] : size === "lg" ? [4, 2] : [6, 3]
-    const slot = Math.max(cw + 2, size === "sm" ? 10 : 12)
+    // Room for the longest name: no cut labels.
+    const slot = Math.max(cw + 2, size === "sm" ? 15 : 12)
     const per = Math.max(1, Math.floor((w - 12) / slot))
     for (const st of STATES) {
       const style = iconButtonStyle(ctx, st)
@@ -116,12 +119,34 @@ export async function runGallery(args: string[], theme: { bg: number; accent: nu
     process.stdout.write(toAnsi(cv) + "\n")
     return 0
   }
-  let top = 0
+  // `--top N`: start scrolled (screenshots of the later pages).
+  let top = args.includes("--top") ? Math.max(0, Number(args[args.indexOf("--top") + 1]) || 0) : 0
   let height = 0
   let redraw = () => undefined as void
   // Every icon at three sizes in four states is on screen at once: room for all of them.
   const images = new IconImages(() => redraw(), createImage as (p: Uint8Array, w: number, h: number) => Image, 48 << 20)
   const iconImage: Ctx["iconImage"] = kittyAvailable().ok ? (name, c, r, color, bg) => images.get(name, c, r, color, bg, { w: 10, h: 20 }) : undefined
+  // In-process images (buttons, the progress bar) as in the player.
+  const pixCache = new Map<string, Image>()
+  const extra: Partial<Ctx> = kittyAvailable().ok
+    ? {
+        octants: true,
+        wedges: true,
+        iconMask: (name, w, h) => images.mask(name, w, h),
+        pixImage: (key, c, r, draw) => {
+          const w = c * 20
+          const h = r * 40
+          const k = `${key}|${w}x${h}`
+          const found = pixCache.get(k)
+          if (found) return found
+          const rgba = draw(w, h)
+          if (!rgba) return null
+          const image = (createImage as (p: Uint8Array, w: number, h: number) => Image)(rgba, w, h)
+          pixCache.set(k, image)
+          return image
+        },
+      }
+    : {}
   let themeAt = THEMES.findIndex((x) => x.bg.hex === theme.bg && x.accent.hex === theme.accent)
   const app = runApp({
     mouse: false,
@@ -129,7 +154,7 @@ export async function runGallery(args: string[], theme: { bg: number; accent: nu
       const cols = f.cells.columns
       const rows = f.cells.rows
       redraw = () => f.redraw()
-      height = drawGallery(cv, tk, icons, cols, rows, top, Date.now(), iconImage)
+      height = drawGallery(cv, tk, icons, cols, rows, top, Date.now(), iconImage, extra)
       cv.flush(f)
     },
     keys(key) {

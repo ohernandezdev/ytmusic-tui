@@ -37,6 +37,8 @@ export async function demoEnv(): Promise<{ env: Record<string, string | undefine
     YTM_VOLUME: "0",
     YTM_TEST_CLOCK: "1",
     YTM_DEMO: "1",
+    // The reference shows a Premium account (Hi-Fi, the Premium badge).
+    YTM_DEMO_TIER: "premium",
     YTM_LANG: process.env.YTM_LANG ?? "es",
     YTM_TEST_STREAM_URL: `http://127.0.0.1:${port}/song.webm`,
     COLORTERM: "truecolor",

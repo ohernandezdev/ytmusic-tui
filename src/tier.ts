@@ -58,7 +58,8 @@ function readCache(): Cached | null {
 export async function detectTier(music: YTMusic, options: { refresh?: boolean; demo?: boolean } = {}): Promise<TierInfo> {
   const now = new Date().toISOString()
   // The demo library plays without an account: Free quality, whatever it shows.
-  if (options.demo) return { tier: "free", via: "demo", checked: now }
+  // Screenshots set YTM_DEMO_TIER=premium to show the reference's Premium account.
+  if (options.demo) return { tier: process.env.YTM_DEMO_TIER === "premium" ? "premium" : "free", via: "demo", checked: now }
   if (!music.signedIn) return { tier: "signed-out", via: "no cookies", checked: now }
   if (!options.refresh) {
     const cached = readCache()

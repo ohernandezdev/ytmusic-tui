@@ -22,6 +22,7 @@ import { CellCache, type CellEngine, type CellImage, renderCells, squareCrop } f
 import { colorOf, IMAGE_SETTINGS, loadUi, saveUi, type UiSettings, VIZ_NAMES } from "../ui/settings.ts"
 import { imageEngine } from "../ui/engine.ts"
 import { IconImages } from "../ui/icons/raster.ts"
+import { ByteLru } from "../art.ts"
 import { nerdFontInstalled } from "../fonts.ts"
 import { colorDepth, detectTerminal, FRAME_SETTINGS, type FrameSetting, frameStyle, parseXtversion } from "../ui/terminal.ts"
 import { encodeSixel, fitPixels } from "../ui/sixel.ts"
@@ -158,6 +159,20 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   }, createImage)
   const cells = new CellCache()
   const iconImages = new IconImages(redraw, createImage)
+  // In-process images (the progress bar…): drawn on demand, cached by look and cell size.
+  const pixImages = new ByteLru<Image>(4 << 20)
+  const pixImage = (key: string, cols: number, rows: number, draw: (w: number, h: number) => Uint8Array | null): Image | null => {
+    const w = Math.max(4, Math.round(cols * cellPx.w * 2))
+    const h = Math.max(4, Math.round(rows * cellPx.h * 2))
+    const k = `${key}|${w}x${h}`
+    const found = pixImages.get(k)
+    if (found) return found
+    const rgba = draw(w, h)
+    if (!rgba) return null
+    const image = createImage(rgba, w, h)
+    pixImages.set(k, image, rgba.length)
+    return image
+  }
   const keymap = new KeyMap()
   const terrainMotion = new TerrainMotion()
   const scopeMotion = new ScopeMotion()
@@ -1060,6 +1075,11 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     }
     if (s.search.focused && inputKeys(key)) return true
     if (quitKeys(key)) return true
+    // P: the playing song's menu (queue it, play next, radio; playlists join it there).
+    if (key.name === "char" && key.text === "P" && !key.ctrl && !key.alt && s.focus === "player" && s.remote.track) {
+      openMenu(songMenu(s.remote.track, null), Math.floor(W / 2) - 16, Math.floor(H / 2) - 6)
+      return true
+    }
     if (navKeys(key)) return true
     if (typeToSearch(key)) return true
     const bound = keymap.resolve(key)
@@ -2185,7 +2205,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const tk = quantize(fade.at(now), depth())
     // §17: pixel icons in sextants, or half blocks when that's the images setting.
     // §17: icons as images where the terminal shows them (kitty graphics), glyphs elsewhere.
-    const ctx: Ctx = { cv: canvas, tk, icons: iconSet(), now, pointer, octants: terminal.octants, wedges: terminal.wedges, sextants: terminal.sextants, frames: frameStyle(ui.frames, terminal), iconImage: images() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined }
+    const ctx: Ctx = { cv: canvas, tk, icons: iconSet(), now, pointer, octants: terminal.octants, wedges: terminal.wedges, sextants: terminal.sextants, frames: frameStyle(ui.frames, terminal), iconImage: images() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined, pixImage: images() ? pixImage : undefined, iconMask: images() ? (name, w, h) => iconImages.mask(name, w, h) : undefined }
     const r = s.remote
     const playing = !!r.track && !r.paused && !r.loading
     // C9: on pause the levels release over 400 ms, then stop.

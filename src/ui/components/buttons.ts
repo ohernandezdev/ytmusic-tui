@@ -23,7 +23,8 @@ export function iconButtonStyle(ctx: Ctx, state: State, primary = false): { line
     case "normal":
       return { line: primary ? tk.accent : tk.accentDim, fill: tk.panel, fg: tk.accent, bold: false }
     case "hover":
-      return { line: tk.accent, fill: tk.raise, fg: tk.accent, bold: true }
+      // Distinct from Active (accent on the green tint): a neutral raise with the icon in text.
+      return { line: tk.accent, fill: tk.raise, fg: tk.text, bold: true }
     case "active":
       // FIDELITY-SPEC gap 2: active = an accent outline over active-fill, the icon in accent.
       return { line: tk.accent, fill: tk.activeFill, fg: tk.accent, bold: true }
@@ -55,8 +56,36 @@ function boxedPixel(ctx: Ctx, x: number, y: number, w: number, h: number, p: But
   const state = hov(ctx, { x, y, w, h }, p.state)
   const s = styleOf(ctx, state, primary, p.toggled)
   const bg = p.bg ?? ctx.tk.panel
+  if (ctx.pixImage && ctx.iconMask && p.big && ctx.cv.inClip({ x, y, w, h })) {
+    // E7 / E11 where images show: the whole button as one image: a continuous rounded outline,
+    // the fill reaching it, the icon optically centered at about half the height.
+    const big = p.big
+    // Null while the icon's mask renders (the cells below meanwhile; the image once it's ready).
+    const image = ctx.pixImage(`button|${big}|${w}x${h}|${s.line},${s.fill},${s.fg},${bg}|${p.blank ? 1 : 0}`, w, h, (pw, ph) => {
+      const isz = Math.round(ph * (primary ? 0.42 : 0.5))
+      const mask = p.blank ? null : ctx.iconMask!(big, isz, isz)
+      if (!p.blank && !mask) return null
+      return buttonPixels(pw, ph, { line: s.line, fill: s.fill, fg: s.fg, outer: bg, mask, iconSize: isz })
+    })
+    if (image) {
+      ctx.cv.fill(x, y, w, h, 0x20, s.fg, bg)
+      ctx.cv.images.push({ x, y, w, h, image })
+      ctx.cv.iconSlots.push({ x: x + 1, y: y + 1, w: w - 2, h: h - 2 })
+      hit(ctx, { x, y, w, h }, state === "disabled" ? undefined : p.on)
+      return
+    }
+  }
   box(ctx, { x, y, w, h }, s.line, bg)
   ctx.cv.fill(x + 1, y + 1, w - 2, h - 2, 0x20, s.fg, s.fill)
+  // The outline's straight edges on the fill: no dark ring between the outline and the fill.
+  for (let i = x + 1; i < x + w - 1; i++) {
+    ctx.cv.cell(i, y, ctx.cv.ch[y * ctx.cv.cols + i]!, s.line, s.fill)
+    ctx.cv.cell(i, y + h - 1, ctx.cv.ch[(y + h - 1) * ctx.cv.cols + i]!, s.line, s.fill)
+  }
+  for (let j = y + 1; j < y + h - 1; j++) {
+    ctx.cv.cell(x, j, ctx.cv.ch[j * ctx.cv.cols + x]!, s.line, s.fill)
+    ctx.cv.cell(x + w - 1, j, ctx.cv.ch[j * ctx.cv.cols + x + w - 1]!, s.line, s.fill)
+  }
   // E11: the primary's icon about half its inner area (4×2 in 10×5), clear padding around it.
   const size = primary ? "lg" : "sm"
   const [iw, ih] = size === "lg" ? [4, 2] : [2, 1]
@@ -66,7 +95,7 @@ function boxedPixel(ctx: Ctx, x: number, y: number, w: number, h: number, p: But
 
 /** §6.1: 5×3, `╭───╮ │ ▶ │ ╰───╯`; with `big`, 8×4 around a 4×2 icon (§17 at the ref's size). */
 export function iconButton(ctx: Ctx, x: number, y: number, p: ButtonProps): void {
-  if (p.big) boxedPixel(ctx, x, y, 8, 3, p, false)
+  if (p.big) boxedPixel(ctx, x, y, 7, 3, p, false)
   else boxed(ctx, x, y, 5, p, false)
 }
 
@@ -78,7 +107,7 @@ export interface PrimaryProps extends ButtonProps {
 /** §6.1 primary (play/pause): 7×3, its Normal outline in `accent`; with `big`, 10×5 around a 6×3 icon. */
 export function primaryButton(ctx: Ctx, x: number, y: number, p: PrimaryProps): void {
   const blinkOff = p.loading && Math.floor(ctx.now / 125) % 2 === 1
-  if (p.big) boxedPixel(ctx, x, y, 10, 5, { ...p, blank: blinkOff }, true)
+  if (p.big) boxedPixel(ctx, x, y, 10, 4, { ...p, blank: blinkOff }, true)
   else boxed(ctx, x, y, 7, blinkOff ? { ...p, icon: " " } : p, true)
 }
 
@@ -192,3 +221,45 @@ export function pill(ctx: Ctx, x: number, y: number, p: PillProps): number {
 }
 
 export const pillWidth = (label: string, icon?: string) => width(label) + 4 + (icon ? width(icon) + 1 : 0)
+
+/**
+ * An icon button's pixels: a rounded rectangle (radius a quarter of the height) with a continuous
+ * outline about 2 px wide, the fill up to it, and the icon mask centered in `fg`. Anti-aliased.
+ */
+export function buttonPixels(w: number, h: number, o: { line: number; fill: number; fg: number; outer: number; mask: Uint8Array | null; iconSize: number }): Uint8Array {
+  const out = new Uint8Array(w * h * 4)
+  const rgb = (c: number) => [(c >> 16) & 255, (c >> 8) & 255, c & 255]
+  const L = rgb(o.line)
+  const F = rgb(o.fill)
+  const G = rgb(o.fg)
+  const O = rgb(o.outer)
+  const r = Math.min(w, h) * 0.26
+  const lw = Math.max(3, Math.round(h * 0.035))
+  const ix = Math.round((w - o.iconSize) / 2)
+  const iy = Math.round((h - o.iconSize) / 2)
+  const mix = (a: number[], b: number[], t: number) => [a[0]! + (b[0]! - a[0]!) * t, a[1]! + (b[1]! - a[1]!) * t, a[2]! + (b[2]! - a[2]!) * t]
+  for (let py = 0; py < h; py++) {
+    for (let px = 0; px < w; px++) {
+      const x = px + 0.5
+      const y = py + 0.5
+      // Signed distance to the rounded rectangle inset by half the line.
+      const half = lw / 2 + 0.5
+      const qx = Math.abs(x - w / 2) - (w / 2 - r - half)
+      const qy = Math.abs(y - h / 2) - (h / 2 - r - half)
+      const d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r
+      const inside = Math.max(0, Math.min(1, 0.5 - d))
+      const onLine = Math.max(0, Math.min(1, lw / 2 + 0.5 - Math.abs(d)))
+      let c = mix(O, F, inside)
+      c = mix(c, L, onLine)
+      const mx = px - ix
+      const my = py - iy
+      if (o.mask && mx >= 0 && my >= 0 && mx < o.iconSize && my < o.iconSize) c = mix(c, G, (o.mask[my * o.iconSize + mx]! / 255) * inside)
+      const i = (py * w + px) * 4
+      out[i] = c[0]!
+      out[i + 1] = c[1]!
+      out[i + 2] = c[2]!
+      out[i + 3] = 255
+    }
+  }
+  return out
+}

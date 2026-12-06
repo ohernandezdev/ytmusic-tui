@@ -29,6 +29,8 @@ export interface Entry {
   h: number
   /** Draws it with its top-left at (x, y) in `state`. */
   draw: (ctx: Ctx, x: number, y: number, state: State) => void
+  /** A glyph fallback: the gallery hides it where the terminal shows images. */
+  fallback?: boolean
 }
 
 /** A 32×32 sample cover: a diagonal gradient with a disc, so engines show real detail. */
@@ -77,11 +79,16 @@ export const CATALOG: Entry[] = [
   { id: "separator", section: "§5", w: 20, h: 1, draw: (ctx, x, y) => separator(ctx, x, y, 20) },
   // Owner rule: liked changes the icon (outline → filled heart) and the outline, never the fill.
   { id: "likeButton", section: "§6.1", w: 8, h: 3, draw: (ctx, x, y, s) => iconButton(ctx, x, y, { icon: icon(ctx, s === "active" ? "heartFull" : "heart"), big: s === "active" ? "heartFull" : "heart", toggled: s === "active", state: s === "active" ? "normal" : s }) },
-  { id: "iconButton", section: "§6.1", w: 5, h: 3, draw: (ctx, x, y, s) => iconButton(ctx, x, y, { icon: icon(ctx, "add"), state: s }) },
-  { id: "primaryButton", section: "§6.1", w: 7, h: 3, draw: (ctx, x, y, s) => primaryButton(ctx, x, y, { icon: icon(ctx, "pause"), state: s }) },
-  { id: "bareIcon", section: "§6.2", w: 3, h: 1, draw: (ctx, x, y, s) => void bareIcon(ctx, x, y, { icon: icon(ctx, "next"), state: s }) },
-  { id: "toggle", section: "§6.2", w: 3, h: 1, draw: (ctx, x, y, s) => void toggleIcon(ctx, x, y, { icon: icon(ctx, "shuffle"), state: s }) },
-  { id: "heart", section: "§6.2", w: 1, h: 1, draw: (ctx, x, y, s) => void heart(ctx, x, y, { liked: false, state: s, glyphs: glyphs(ctx).heart }) },
+  { id: "iconButton.big", section: "§6.1", w: 7, h: 3, draw: (ctx, x, y, s) => iconButton(ctx, x, y, { icon: icon(ctx, "add"), big: "add", state: s }) },
+  { id: "primaryButton.big", section: "§6.1", w: 10, h: 4, draw: (ctx, x, y, s) => primaryButton(ctx, x, y, { icon: icon(ctx, "pause"), big: "pause", state: s }) },
+  { id: "bareIcon.big", section: "§6.2", w: 4, h: 2, draw: (ctx, x, y, s) => void bareIcon(ctx, x, y, { icon: icon(ctx, "next"), big: "next", state: s }) },
+  { id: "toggle.big", section: "§6.2", w: 4, h: 2, draw: (ctx, x, y, s) => void toggleIcon(ctx, x, y, { icon: icon(ctx, "shuffle"), big: "shuffle", state: s }) },
+  { id: "heart.big", section: "§6.2", w: 2, h: 1, draw: (ctx, x, y, s) => void heart(ctx, x, y, { liked: s === "active", state: s === "active" ? "normal" : s, glyphs: glyphs(ctx).heart, big: true }) },
+  { id: "iconButton", section: "§6.1", w: 5, h: 3, fallback: true, draw: (ctx, x, y, s) => iconButton(ctx, x, y, { icon: icon(ctx, "add"), state: s }) },
+  { id: "primaryButton", section: "§6.1", w: 7, h: 3, fallback: true, draw: (ctx, x, y, s) => primaryButton(ctx, x, y, { icon: icon(ctx, "pause"), state: s }) },
+  { id: "bareIcon", section: "§6.2", w: 3, h: 1, fallback: true, draw: (ctx, x, y, s) => void bareIcon(ctx, x, y, { icon: icon(ctx, "next"), state: s }) },
+  { id: "toggle", section: "§6.2", w: 3, h: 1, fallback: true, draw: (ctx, x, y, s) => void toggleIcon(ctx, x, y, { icon: icon(ctx, "shuffle"), state: s }) },
+  { id: "heart", section: "§6.2", w: 1, h: 1, fallback: true, draw: (ctx, x, y, s) => void heart(ctx, x, y, { liked: false, state: s, glyphs: glyphs(ctx).heart }) },
   { id: "pill", section: "§6.3", w: 18, h: 1, draw: (ctx, x, y, s) => void pill(ctx, x, y, { label: t("nav.newPlaylist"), icon: icon(ctx, "add"), state: s }) },
   {
     id: "tabs.tall",

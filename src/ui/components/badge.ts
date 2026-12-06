@@ -83,3 +83,25 @@ export function djRow(ctx: Ctx, x: number, y: number, w: number, p: { mode: Agen
   }
   hit(ctx, { x, y, w, h: 1 }, s === "disabled" ? undefined : p.on)
 }
+
+/**
+ * E3 the tier as an outlined pill: `▕ Premium ▏` on its row, its top (▁) on the row above and its
+ * bottom (▔) on the row below, so the outline hugs the label (accent-dim, accent when hovered);
+ * the label in the tier's color on the active-fill tint. Its width: the label + 2.
+ */
+export function outlinedBadge(ctx: Ctx, x: number, y: number, p: BadgeProps): number {
+  const { cv, tk } = ctx
+  const s = p.state ?? "normal"
+  const bg = p.bg ?? tk.panel
+  const fg = s === "disabled" ? tk.disabled : p.tier === "premium" ? tk.accent : p.tier === "free" ? tk.text2 : tk.warn
+  const line = s === "disabled" ? tk.disabled : s === "hover" || s === "active" ? tk.accent : p.tier === "none" ? tk.warn : tk.accentDim
+  let cx = cv.put(x, y, "▕", line, bg)
+  cx = cv.put(cx, y, p.label, fg, tk.activeFill, p.tier === "premium" ? BOLD : 0)
+  cx = cv.put(cx, y, "▏", line, bg)
+  for (let i = x + 1; i < cx - 1; i++) {
+    cv.cell(i, y - 1, 0x2581, line, bg)
+    cv.cell(i, y + 1, 0x2594, line, bg)
+  }
+  hit(ctx, { x, y: y - 1, w: cx - x, h: 3 }, s === "disabled" ? undefined : p.on)
+  return cx - x
+}

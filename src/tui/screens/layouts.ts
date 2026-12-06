@@ -14,6 +14,7 @@ import {
   type Ctx,
   clear as clearRect,
   compactTabs,
+  tallTabs,
   agentTag,
   cover,
   faultBlock,
@@ -81,9 +82,9 @@ export function drawScreen(v: VM): void {
  * first row with a rule under it; what's inside starts at row 3, a column in from each side. The
  * area left for the panels.
  */
-function shell(v: VM, bottomRows: number): { x: number; y: number; w: number; h: number } {
+function shell(v: VM, bottomRows: number, surface = false): { x: number; y: number; w: number; h: number } {
   const { W, H } = v
-  shellFrame(v.ctx, { x: 0, y: 0, w: W, h: H })
+  shellFrame(v.ctx, { x: 0, y: 0, w: W, h: H }, surface)
   status(v, 1, 2, W - 4)
   separator(v.ctx, 1, 2, W - 2, v.ctx.tk.bg)
   return { x: 2, y: 3, w: W - 4, h: H - 4 - bottomRows }
@@ -93,23 +94,25 @@ function shell(v: VM, bottomRows: number): { x: number; y: number; w: number; h:
 function desktop(v: VM): void {
   const { W, H } = v
   const hintsOn = v.panel("hints")
-  const area = shell(v, hintsOn ? 3 : 0)
+  // E17: the keycap panel takes 5 rows where there's height for it.
+  const hintH = H >= 40 ? 5 : 3
+  const area = shell(v, hintsOn ? hintH : 0)
   const top = area.y
   const bodyH = area.h
   let x = area.x
   const right = area.x + area.w
   if (v.panel("sidebar")) {
-    const sw = Math.max(22, Math.min(36, Math.round(W * 0.145)))
+    const sw = Math.max(24, Math.min(36, Math.round(W * 0.155)))
     sidebar(v, { x, y: top, w: sw, h: bodyH })
     x += sw + 1
   }
   const queueOn = v.panel("queue")
   const centerW = queueOn ? Math.max(44, Math.round(W * 0.33)) : right - x
   // §18 wide terminals: the cover grows with the column (40 % of it, up to 40×20).
-  const cw = Math.max(12, Math.min(40, Math.round(((centerW - 2) * 0.42) / 2) * 2))
+  const cw = Math.max(12, Math.min(40, Math.round(((centerW - 2) * 0.4) / 2) * 2))
   center(v, { x, y: top, w: centerW, h: bodyH }, [cw, cw / 2])
   if (queueOn) contentPanel(v, { x: x + centerW + 1, y: top, w: right - (x + centerW + 1), h: bodyH }, { tabs: "all" })
-  if (hintsOn) hintFrame(v, { x: area.x, y: H - 4, w: area.w, h: 3 })
+  if (hintsOn) hintFrame(v, { x: area.x, y: H - 1 - hintH, w: area.w, h: hintH })
 }
 
 /** Rows the visualizer frame needs for ≥ 6 rows of picture (frame 2 + tabs 3), and the EQ's. */
@@ -146,7 +149,7 @@ function coversFor(coverSize: [number, number], w: number): [number, number][] {
 
 function npFrame(v: VM, r: { x: number; y: number; w: number; h: number }, coverSize: [number, number]): void {
   mark(v.ctx, "E4", { x: r.x, y: r.y, w: r.w, h: 2 })
-  const inner = frame(v.ctx, r, { title: t("np.title"), icon: icon(v.ctx, "nowPlaying"), state: v.focused("player") ? "hover" : "normal" })
+  const inner = frame(v.ctx, r, { title: t("np.title"), icon: icon(v.ctx, "nowPlaying"), iconName: "nowPlaying", state: v.focused("player") ? "hover" : "normal" })
   // Covers from the layout's own down to 12×6 that leave the title column ≥ 20 wide; the card
   // degrades (§15.2) to the rows there are, then sits in the middle of the spare ones (M8).
   const covers = coversFor(coverSize, inner.w)
@@ -161,7 +164,8 @@ function npFrame(v: VM, r: { x: number; y: number; w: number; h: number }, cover
 function laptop(v: VM): void {
   const { H } = v
   const hintsOn = v.panel("hints")
-  const area = shell(v, hintsOn ? 3 : 0)
+  const hintH = H >= 40 ? 5 : 3
+  const area = shell(v, hintsOn ? hintH : 0)
   const top = area.y
   const right = area.x + area.w
   let x = area.x
@@ -175,23 +179,24 @@ function laptop(v: VM): void {
   const cw = Math.max(12, Math.min(32, Math.round((centerW * 0.45) / 2) * 2))
   center(v, { x, y: top, w: centerW, h: area.h }, [cw, cw / 2])
   if (queueOn) contentPanel(v, { x: x + centerW + 1, y: top, w: right - (x + centerW + 1), h: area.h }, { tabs: "short" })
-  if (hintsOn) hintFrame(v, { x: area.x, y: H - 4, w: area.w, h: 3 })
+  if (hintsOn) hintFrame(v, { x: area.x, y: H - 1 - hintH, w: area.w, h: hintH })
 }
 
 /** §8.3 / E20 Tablet: the shell, compact tabs Ahora · Cola · Explorar, the card, the bottom nav. */
 function tablet(v: VM): void {
   const s = v.s
-  const area = shell(v, 0)
+  const area = shell(v, 0, true)
   const queued = Math.max(0, s.queue.length - Math.max(0, s.remote.index + 1))
-  compactTabs(v.ctx, area.x, area.y, area.w, [
+  // E20: the reference's tall pill tabs.
+  tallTabs(v.ctx, area.x, area.y, area.w, [
     { label: t("tab.now"), icon: icon(v.ctx, "play"), big: "play", state: s.tabletTab === "now" && s.view === "home" ? "active" : "normal", on: v.on.tabletTab("now") },
     { label: t("tab.queue", { n: queued }), icon: icon(v.ctx, "queue"), big: "queue", state: s.tabletTab === "queue" && s.view === "home" ? "active" : "normal", on: v.on.tabletTab("queue") },
     { label: t("tab.explore"), icon: icon(v.ctx, "explore"), big: "explore", state: s.tabletTab === "explore" && s.view === "home" ? "active" : "normal", on: v.on.tabletTab("explore") },
   ])
   const hintsOn = v.panel("hints")
-  const navH = 4
+  const navH = 5
   const navY = area.y + area.h - navH
-  const top = area.y + 2
+  const top = area.y + 3
   const bottom = navY - (hintsOn ? 1 : 0)
   const r = { x: area.x, y: top, w: area.w, h: bottom - top }
   // The compact tabs above are the only tab strip (the content frame draws none of its own).
@@ -212,8 +217,8 @@ function tablet(v: VM): void {
 /** §8.4 / E21 Mobile: the shell, the centered player column (or a list view), the icon nav. */
 function mobile(v: VM): void {
   const s = v.s
-  const area = shell(v, 0)
-  const navH = 3
+  const area = shell(v, 0, true)
+  const navH = 4
   const body = { x: area.x, y: area.y, w: area.w, h: area.h - navH }
   if (s.view !== "home") contentPanel(v, body, { tabs: "short" })
   else mobileCard(v, body)

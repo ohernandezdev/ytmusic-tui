@@ -13,7 +13,7 @@ for (const bg of BG_PRESETS) {
       // Formula tokens stay exact.
       assert.equal(tk.panel, mix(bg.hex, accent.hex, 0.025))
       assert.equal(tk.raise, mix(bg.hex, accent.hex, 0.07))
-      assert.equal(tk.rule, mix(accent.hex, bg.hex, 0.84))
+      assert.equal(tk.rule, mix(accent.hex, bg.hex, 0.78))
       // C13: warn never collides with the accent's hue.
       assert.ok(hueDistance(tk.warn, accent.hex) > 0 || accent.id !== "amber")
       if (accent.id === "amber") assert.equal(hex(tk.warn), "#FF5A8C")
@@ -29,7 +29,8 @@ test("default tokens match the §3.2 table (within the contrast nudge)", () => {
   assert.ok(near(tk.raise, 0x0b1b10, 2), hex(tk.raise))
   assert.ok(near(tk.text, 0xe5f5e9, 2), hex(tk.text))
   assert.ok(near(tk.text2, 0xa3afa7, 2), hex(tk.text2))
-  assert.ok(near(tk.rule, 0x0f3319, 2), hex(tk.rule))
+  // Judging #1 (E13): rules a step brighter than DESIGN's 0x0f3319.
+  assert.ok(near(tk.rule, 0x12411e, 2), hex(tk.rule))
   assert.ok(near(tk.disabled, 0x46504b, 4), hex(tk.disabled))
   assert.ok(contrast(tk.text3, tk.panel) >= 4.5)
 })

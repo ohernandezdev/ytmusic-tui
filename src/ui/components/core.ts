@@ -41,6 +41,13 @@ export interface Ctx {
   wedges?: boolean
   /** The terminal's font has sextants (default yes); else bars in eighth blocks. */
   sextants?: boolean
+  /**
+   * An image drawn in process (kitty/sixel terminals): `key` names its look; `draw` fills RGBA
+   * at w×h px (twice the cells' pixels). Cached by key; null where images aren't shown.
+   */
+  pixImage?: (key: string, cols: number, rows: number, draw: (w: number, h: number) => Uint8Array | null) => Image | null
+  /** An icon's coverage mask at w×h px (for in-process buttons); null until it's rasterized. */
+  iconMask?: (name: string, w: number, h: number) => Uint8Array | null
 }
 
 

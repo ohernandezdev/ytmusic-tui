@@ -62,9 +62,8 @@ export function statusBar(ctx: Ctx, x: number, y: number, w: number, p: StatusPr
   if (p.fault) parts.push({ s: `● ${p.fault.short}`, fg: p.fault.color === "error" ? tk.error : tk.warn }, { s: gap, fg: tk.text2 })
   if (p.variant === "desktop" || p.variant === "laptop") {
     if (p.loading || p.kbps === null) parts.push({ s: p.kbpsLoading, fg: tk.text3 })
-    else if (p.premium) parts.push({ ...pix("signal", p.icons.signal), fg: tk.accent }, { s: ` ${p.kbpsText}`, fg: tk.accent })
-    // E1: signal bars and the rate in accent, the wifi icon in accent, the date in text.
-    else parts.push({ ...pix("signal", p.icons.signal), fg: tk.accent }, { s: ` ${p.kbpsText}`, fg: tk.accent })
+    // E1: an 8-step signal stair (braille) and the rate in accent, the wifi icon in accent, the date in text.
+    else parts.push({ s: "⢀⣠⣴⣾", fg: tk.accent }, { s: ` ${p.kbpsText}`, fg: tk.accent })
     parts.push({ s: gap, fg: tk.text2 }, { ...pix("network", p.icons.network), fg: tk.accent }, { s: gap, fg: tk.text2 })
     parts.push({ s: p.variant === "desktop" ? p.date : p.time, fg: tk.text })
   } else parts.push({ ...pix("clock", p.icons.clock), fg: tk.text2 }, { s: ` ${p.time}`, fg: tk.text2 })

@@ -25,13 +25,16 @@ export function navItem(ctx: Ctx, x: number, y: number, w: number, p: NavProps):
     // FIDELITY-SPEC gap 2 / E2: an accent outline over active-fill.
     box(ctx, { x, y, w, h: 3 }, tk.accent, bg)
     cv.fill(x + 1, y + 1, w - 2, 1, 0x20, tk.accent, tk.activeFill)
+    // The fill reaches the outline: the side edges on the tint (no dark ring inside the box).
+    cv.cell(x, y + 1, cv.ch[(y + 1) * cv.cols + x]!, tk.accent, tk.activeFill)
+    cv.cell(x + w - 1, y + 1, cv.ch[(y + 1) * cv.cols + x + w - 1]!, tk.accent, tk.activeFill)
     glyph(x + 2, y + 1, tk.accent, true, tk.activeFill)
     cv.put(x + 6, y + 1, ellipsize(p.label, w - 8), tk.accent, tk.activeFill, BOLD)
     hit(ctx, { x, y, w, h: 3 }, p.on)
     return 3
   }
-  // E2: inactive icons in accent-dim, labels in text.
-  const iconFg = s === "disabled" ? tk.disabled : s === "hover" ? tk.accent : tk.accentDim
+  // E2: inactive icons in accent (the reference's bright line icons), labels in text.
+  const iconFg = s === "disabled" ? tk.disabled : tk.accent
   const fg = s === "disabled" ? tk.disabled : tk.text
   glyph(x + 2, y, iconFg, false)
   cv.put(x + 6, y, ellipsize(p.label, w - 8), fg, bg)
@@ -77,22 +80,38 @@ export function bottomNav(ctx: Ctx, x: number, y: number, w: number, items: NavP
   const n = items.length
   if (!n) return
   if (stacked) return stackedNav(ctx, x, y, w, items)
-  if (!iconsOnly) hline(ctx, x, y, w, 0x2500, tk.rule, bg)
+  hline(ctx, x, y, w, 0x2500, tk.rule, bg)
   const slot = Math.floor(w / n)
+  if (iconsOnly) {
+    // E21: 4×2 icons under a rule; the active one on the tint with an accent underline.
+    items.forEach((item, i) => {
+      const sx = x + i * slot
+      const s = hov(ctx, { x: sx, y: y + 1, w: slot, h: 3 }, item.state)
+      const fg = s === "disabled" ? tk.disabled : s === "active" || s === "hover" ? tk.accent : tk.text
+      const fill = s === "active" ? tk.activeFill : bg
+      const bw = Math.min(slot - 1, 8)
+      const bx = sx + Math.floor((slot - bw) / 2)
+      if (s === "active") cv.fill(bx, y + 1, bw, 2, 0x20, fg, fill)
+      if (item.big) pixelIcon(ctx, sx + Math.floor((slot - 4) / 2), y + 1, { name: item.big, size: "lg", fg, bg: fill })
+      else cv.put(sx + Math.floor((slot - width(item.icon)) / 2), y + 1, item.icon, fg, fill, s === "active" ? BOLD : 0)
+      if (s === "active") hline(ctx, bx, y + 3, bw, 0x2594, tk.accent, bg)
+      hit(ctx, { x: sx, y: y + 1, w: slot, h: 3 }, s === "disabled" ? undefined : item.on)
+    })
+    return
+  }
   items.forEach((item, i) => {
     const s = item.state ?? "normal"
     const sx = x + i * slot
-    // §17: a 2×1 icon (an image where shown) before the label, or alone (Mobile).
+    // §17: a 2×1 icon (an image where shown) before the label.
     const iconW = item.big ? 2 : width(item.icon)
-    const label = iconsOnly ? "" : ellipsize(item.label, slot - iconW - 2)
+    const label = ellipsize(item.label, slot - iconW - 2)
     const tw = iconW + (label ? 1 + width(label) : 0)
     const cx = sx + Math.max(0, Math.floor((slot - tw) / 2))
     const fg = s === "disabled" ? tk.disabled : s === "active" || s === "hover" ? tk.accent : tk.text
-    if (iconsOnly && s === "active") box(ctx, { x: cx - 2, y, w: tw + 4, h: 3 }, tk.accent, bg)
     if (item.big) pixelIcon(ctx, cx, y + 1, { name: item.big, size: "sm", fg, bg })
     else cv.put(cx, y + 1, item.icon, fg, bg, s === "active" ? BOLD : 0)
     if (label) cv.put(cx + iconW + 1, y + 1, label, fg, bg, s === "active" ? BOLD : 0)
-    if (!iconsOnly && s === "active") hline(ctx, cx, y + 2, tw, 0x2594, tk.accent, bg)
+    if (s === "active") hline(ctx, cx, y + 2, tw, 0x2594, tk.accent, bg)
     hit(ctx, { x: sx, y, w: slot, h: 3 }, s === "disabled" ? undefined : item.on)
   })
 }
@@ -108,19 +127,19 @@ function stackedNav(ctx: Ctx, x: number, y: number, w: number, items: NavProps[]
   const slot = Math.floor(w / items.length)
   items.forEach((item, i) => {
     const sx = x + i * slot
-    const s = hov(ctx, { x: sx, y: y + 1, w: slot, h: 3 }, item.state)
+    const s = hov(ctx, { x: sx, y: y + 1, w: slot, h: 4 }, item.state)
     const fg = s === "disabled" ? tk.disabled : s === "active" || s === "hover" ? tk.accent : tk.text
     const label = ellipsize(item.label, slot - 2)
     const lw = width(label)
-    const bw = Math.min(slot - 1, Math.max(lw, 2) + 4)
+    const bw = Math.min(slot - 1, Math.max(lw, 4) + 4)
     const bx = sx + Math.floor((slot - bw) / 2)
     const fill = s === "active" ? tk.activeFill : bg
-    if (s === "active") cv.fill(bx, y + 1, bw, 2, 0x20, fg, fill)
-    const ix = sx + Math.floor((slot - 2) / 2)
-    if (item.big) pixelIcon(ctx, ix, y + 1, { name: item.big, size: "sm", fg, bg: fill })
-    else cv.put(sx + Math.floor((slot - width(item.icon)) / 2), y + 1, item.icon, fg, fill, s === "active" ? BOLD : 0)
-    cv.put(sx + Math.floor((slot - lw) / 2), y + 2, label, fg, fill, s === "active" ? BOLD : 0)
-    if (s === "active") hline(ctx, bx, y + 3, bw, 0x2594, tk.accent, bg)
-    hit(ctx, { x: sx, y: y + 1, w: slot, h: 3 }, s === "disabled" ? undefined : item.on)
+    // E20: a 4×2 icon above the label; the active one on the tint with an accent underline.
+    if (s === "active") cv.fill(bx, y + 1, bw, 3, 0x20, fg, fill)
+    if (item.big) pixelIcon(ctx, sx + Math.floor((slot - 4) / 2), y + 1, { name: item.big, size: "lg", fg, bg: fill })
+    else cv.put(sx + Math.floor((slot - width(item.icon)) / 2), y + 2, item.icon, fg, fill, s === "active" ? BOLD : 0)
+    cv.put(sx + Math.floor((slot - lw) / 2), y + 3, label, fg, fill, s === "active" ? BOLD : 0)
+    if (s === "active") hline(ctx, bx, y + 4, bw, 0x2594, tk.accent, bg)
+    hit(ctx, { x: sx, y: y + 1, w: slot, h: 4 }, s === "disabled" ? undefined : item.on)
   })
 }
