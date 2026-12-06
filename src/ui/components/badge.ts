@@ -1,5 +1,5 @@
 /** §6.10 badges (tier) and the connection dot; §6.13 agent tag and DJ row. */
-import { BOLD, type Ctx, ellipsize, hit, type OnHit, type State, width } from "./core.ts"
+import { BOLD, type Ctx, ellipsize, hit, hov, type OnHit, type State, width } from "./core.ts"
 
 export type Tier = "premium" | "free" | "none"
 
@@ -64,7 +64,7 @@ export function agentTag(ctx: Ctx, x: number, y: number, w: number, p: { text: s
  */
 export function djRow(ctx: Ctx, x: number, y: number, w: number, p: { mode: AgentState; text: string; state?: State; on?: OnHit }): void {
   const { cv, tk } = ctx
-  const s = p.state ?? "normal"
+  const s = p.on ? hov(ctx, { x, y, w, h: 1 }, p.state) : (p.state ?? "normal")
   const fill = s === "hover" || s === "active" ? tk.raise : tk.panel
   cv.fill(x, y, w, 1, 0x20, tk.text, fill)
   const text = ellipsize(p.text, w)

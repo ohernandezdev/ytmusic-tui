@@ -26,10 +26,10 @@ QA gate: 3 consecutive blind rounds (5 fresh agents each) with zero medium+; log
 - [x] 1 DESIGN.md
 - [x] 2 components (683df42)
 - [x] 3 actions
-- [ ] 4 screens
-- [ ] 5 section A
+- [x] 4 screens
+- [x] 5 section A
 - [ ] 6 bench
-- [ ] 7 README
+- [x] 7 README
 - [ ] QA gate
 
 ## Evidence
@@ -39,7 +39,10 @@ QA gate: 3 consecutive blind rounds (5 fresh agents each) with zero medium+; log
 - Phase 3: registry of 44 actions → CLI (generic router), MCP (one tool each), TUI keymap (src/actions/keys.ts); parity test; SKILL.md table.
   Daemon: queue.add after your picks (A3), queue.move (A18), queue.undo (adds, removes, moves, moods: A12), radio (A17), like by id fixed (A6), artist/album pages, grouped search (A32), ui.do relay, faults (A4), error ids (A7), PCM retry (A23), analysis A24–A27/A29, duration source (A30), album subtitle artist (A33), Liked count (A36).
   Found: Pcm.push spun forever on a chunk after free() (every daemon at 90 % CPU); fixed, regression test A/B'd.
+- Phase 4: src/tui (controller + screens composed of components; lint test), §8 layouts, panels, themes, ES/EN, cell + kitty images, §10 visualizers, artist/album pages, Start radio. tui.test 11/11 real E2E; frame p95 0.9–1.0 ms at 160×48 playing; paused: 0 frames; 12×1…300×100 sweep clean. Screens 1:1 against the v3 mockup (docs/screens/).
+- Phase 5: every A item is in (daemon in phase 3, TUI in phase 4); tests: queue.test (A2 A3 A6 A17 A18 A32 undo), faults.test (A4 A5 A7 A8 A9 A16), tui.test (A1 A15 A20 A21), dj.test (A11), pcm.test.
+- Phase 6: scripts/bench.ts → docs/BENCHMARK.md (dist JS, Chrome headed on Xvfb, temp profile).
 
 ## Next step
 
-Phase 4: screens on the item-33 engine (rebased onto 2164366).
+Report to the coordinator; it runs the blind QA rounds and sends medium+ findings.

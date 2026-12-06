@@ -466,6 +466,18 @@ for (const e of CATALOG) {
 }
 
 describe("component details", () => {
+  test("§6 Hover comes from the pointer: a Normal button under it draws as Hover", async () => {
+    const { iconButton } = await import("../src/ui/components/index.ts")
+    const p = probe()
+    p.ctx.pointer = { x: 2, y: 1 }
+    iconButton(p.ctx, 0, 0, { icon: "+", on: () => undefined })
+    color(p.at(0, 0).fg, tk.accent, "hover outline")
+    color(p.at(2, 1).bg, tk.raise, "hover fill")
+    const q = probe()
+    q.ctx.pointer = { x: 30, y: 9 }
+    iconButton(q.ctx, 0, 0, { icon: "+", on: () => undefined })
+    color(q.at(0, 0).fg, tk.accentDim, "normal away from the pointer")
+  })
   test("every catalog entry has a check", () => {
     assert.deepEqual(
       CATALOG.map((e) => e.id).filter((id) => !CHECKS[id]),

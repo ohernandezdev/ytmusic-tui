@@ -1,11 +1,11 @@
 # ytm
 
-YouTube Music in the terminal: a player that looks like a 2000s desktop media player, a CLI, and an
-MCP server so your coding agent can DJ for you. It plays through `mpv`, with real-time
-visualizers and a real equalizer driven by the actual audio, and builds mood queues from your own
-taste.
+YouTube Music in the terminal: a neon player that adapts from a 160×48 desktop down to one line,
+a CLI, and an MCP server so your coding agent can DJ for you. It plays through `mpv`, with
+real-time visualizers driven by the actual audio, and builds mood queues from your own taste. It
+uses a fraction of what a browser tab does ([benchmark](docs/BENCHMARK.md)).
 
-![ytm, Now Playing](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/main/docs/screens/now-classic-160x48.png)
+![ytm, Desktop layout](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/main/docs/screens/desktop-home-160x48.png)
 
 > **Unofficial.** ytm is not affiliated with, endorsed by or connected to Google or YouTube.
 > It uses YouTube Music's private web API and plays streams outside YouTube's player, so it
@@ -87,118 +87,116 @@ ytm streams only: there is no download or offline feature.
 
 ## The player
 
-`ytm` opens the player in the **Classic 2026** skin: a 2000s desktop media player, drawn cell for
-cell in the terminal (spec: `odd/tasks/skin-classic-2026.md`, mockup: `docs/mockups/retro.html`).
-Music plays in the daemon, so it keeps playing when the UI closes. The UI is in Spanish by default;
-`L` switches to English (saved), as does `ytm config set lang en` or `YTM_LANG=en`.
+`ytm` opens the player. Its design is [docs/DESIGN.md](docs/DESIGN.md): one neon accent on a
+near-black background, rounded outlines, covers and visualizers bringing the color. Music plays in
+the daemon, so it keeps playing when the UI closes (`q` twice says so as it leaves). The UI is in
+Spanish by default; `ytm lang en` (or `ytm config set lang en`, or `YTM_LANG=en`) switches to
+English.
 
-### Windows and sizes
+### Sizes
 
-Six windows: **Main** (clock, kbps/kHz, spectrum, marquee, transport), **EQ**, **Visualization**,
-**Browser** (the Media Library: search, BROWSE tree, list; Now Playing on `5`), **Playlist** (the
-queue) and **Album Art**. You pick which ones show; the window manager docks them Winamp-style:
-Main / EQ / Visualization / Album Art in a column (left from 120 cols, else on top), Browser and
-Playlist in the rest. Your picks are saved per size class in `state.json`:
+The layout follows the terminal, on every resize:
 
-| Size class | Terminal | Shown until you change it |
+| Layout | Terminal | What's on screen |
 |---|---|---|
-| large | ≥ 150×44 | all six |
-| medium | ≥ 80×24 | Main + Browser (+ Visualization from 30 rows) |
-| small | ≥ 50×12 | Browser + Main as a windowshade bar |
-| mini | ≥ 36×5 | one player card: 3×3 clock, title, artist, kbps · kHz, progress, transport |
-| micro | ≥ 20 cols (1–4 rows) | windowshade lines: `▶ 1:23 Title ━━●── Artist 4:10`, next, keys, a spectrum row |
-| nano | 12–19 cols | `▶ 1:23 ♪` |
+| Desktop | ≥ 150×40 | status bar · sidebar (nav, moods, DJ, tier) · Now Playing · visualizer · Queue / Recommended / Explore / Radio · hint bar |
+| Laptop | ≥ 110×30 | icon rail · Now Playing · Queue / Explore |
+| Tablet | ≥ 80×20 | tabs Now · Queue · Explore, the bottom nav |
+| Mobile | ≥ 30×14 | the player column, an icon nav |
+| Mini | 7–13 rows | one card: cover, title, time, progress, transport; then up next |
+| Micro | 1–6 rows (or 20–35 cols) | `▶ 1:23 Title ━━●── Artist 4:09`, next, keys, a spectrum row |
+| Nano | 12–19 cols | `▶ 1:23 ♪` |
 
-Below 12 columns it says `too small` (or nothing). When your picks don't fit, the EQ collapses to a
-windowshade bar, then Main, then the windows become tabs in a 1-row strip (`Tab` cycles them). A
-window you just turned on wins space over older ones. The Browser shows its full form from 70×14
-(the tree from 90 cols; `b` toggles it), a tab strip and an LCD list below that.
+Panels toggle at any size and are remembered per layout: visualizer `Alt+V`, queue `Alt+E`,
+sidebar `Alt+B`, hint bar `Alt+H`, equalizer `Alt+G`, or the Windows menu (`W`). `F` makes the
+visualizer fullscreen; `V` shows it over a layout that has no room for it.
 
-Screenshots (from the demo library): `docs/screens/` and `docs/screens/responsive/`.
-The account badge next to the search field: **Premium** (accent outline), **Free** (dim
-outline) or *Not signed in*.
+Screenshots (demo library): [`docs/screens/`](docs/screens/).
+
+### Keys
+
+One table drives the keys, the hint bar, the `?` overlay and the context menus
+([src/actions/registry.ts](src/actions/registry.ts)); `?` shows it in the player.
 
 | Key | Action |
 |---|---|
-| `1`–`4` | Home, Search, Library, Queue (in the Browser) |
-| `5` | Now Playing (again: back) |
-| `Tab` / `Shift+Tab` | Focus the next window (or the next tab, when the windows are tabs) |
-| `Alt+W` `Alt+G` `Alt+V` `Alt+L` `Alt+E` `Alt+A` | Show / hide Main, EQ, Visualization, Browser, Playlist, Album Art |
-| `W` | The Windows menu (also a right click on any title bar) |
-| `F` | Maximize the focused window to the whole terminal; again (or `Esc`) restores |
-| `f` | The Visualization full screen, at any size (even 20×3) |
-| `w` / `Ctrl+W` | Windowshade: Main / the focused window (Main, EQ, Playlist) |
-| `/` | Search (type, `↑`/`↓` through suggestions, `Enter`; `Esc` leaves) |
-| `↑` / `↓`, `PgUp` / `PgDn` | Move in the focused list or tree; on Main/Now Playing: volume |
-| `Enter` | Play the song (with its automix) or the playlist from that row; open a playlist |
-| `Shift+Enter` | Play next (where the terminal tells Shift+Enter apart) |
-| `a` | Add to the queue: `✓ QUEUED #3 · Title · Artist` (2.5 s); the row flashes |
-| `u` | Undo the last add (within 5 s): `↶ REMOVED Title` |
-| `m` | The context menu of the selected row |
-| `y` | Copy the selected song's link |
-| `d` | Remove the queue row |
-| `Esc` / `Backspace` | Back from a playlist; clear the search |
-| `space` | Play / pause |
-| `n` / `p` | Next / previous (`p` after 3 s restarts the track) |
-| `←` / `→` | Seek −5 s / +5 s |
-| `+` / `-` | Volume ±5 (saved) |
-| `[` / `]` | Balance left / right |
-| `t` | The clock shows remaining time (or click the clock) |
-| `s` | Skin: Classic, Amber, Ice, Album (from the cover); 400 ms crossfade, saved |
-| `L` | Language: Español / English (saved) |
-| `e` | EQ on / off |
-| EQ focused: `←`/`→`, `↑`/`↓`, `Enter`, `o`, `u` | Pick a band, ±1 dB, next preset, ON, AUTO |
-| `r` / `h` / `l` | Repeat, shuffle, like (the song goes to your Liked songs) |
-| `v` | Visualizer mode: Bars, Scope, Plasma (saved) |
-| `c` | Visualizer palette: Album, Winamp, Synthwave, Amber CRT, Game Boy, Vaporwave |
-| `A` | Auto palette (changes every 32 beats; on by default) |
-| `q`, `Ctrl+C` | Close the UI (the music keeps playing) |
-| `Q` | Stop the music and the daemon |
+| `Space` | Play / pause |
+| `←` `→` (also `p` `n`) | Previous / next song (`←` after 3 s restarts it); in an open page `←` goes back |
+| `Shift+←` `Shift+→`, `,` `.` | Seek −5 s / +5 s |
+| `+` `-` | Volume ±5 |
+| `↑` `↓` `j` `k`, `Home` `End` `PgUp` `PgDn` | Move in the focused list |
+| `Enter` | Play the song (or the list from that row); open a playlist, album, artist or mood |
+| `Tab` / `Shift+Tab` | Next / previous panel |
+| `/` | Search: type, `↑` `↓` through suggestions, `Enter`; `Esc` leaves the field, keeping the text |
+| `a` | Add to the queue, after your own picks and before autoplay: `✓ Queued #2 · Title — Artist` |
+| `N` | Play next |
+| `H` | Shuffle play a playlist or album |
+| `o` | Start a radio from the selected (or playing) song or playlist |
+| `g a` · `g b` | Go to the artist · the album |
+| `d` | Remove the queue row (on the playing row: press twice) |
+| `Shift+↑` `Shift+↓` | Move the queue row |
+| `u` | Undo the last add, removal, move or agent mood (5 s) |
+| `L` | Like / unlike |
+| `s` · `r` | Shuffle on/off · repeat |
+| `D` | DJ mode on/off (agents may queue / only read) |
+| `m` | Moods (Explore) |
+| `v` | Next visualizer: Terrain, Spectrum, Waves, Oscilloscope |
+| `Alt+V` `Alt+E` `Alt+B` `Alt+H` `Alt+G` · `W` | Panels · the Windows menu (and the Theme menu in it) |
+| `F` · `V` | Fullscreen visualizer · visualizer overlay |
+| `R` | Retry, when something's broken (the player stopped, mpv missing, no network) |
+| `Ctrl+L` | Sign in with your browser's session |
+| `?` | Keys |
+| `q` `q` | Close the UI; the music keeps playing |
+| `Q` | Stop the music and quit |
+
+### Mouse
 
 | Mouse | Action |
 |---|---|
-| Click a row | Select it (its DJ reason shows in the status bar) |
-| Double click a row | What `Enter` does: play the song, or open the playlist / album |
-| Right click | The context menu at the pointer: a song (Play now, Play next, Add to queue, Start radio, Go to album, Go to artist, Like, Copy link), a queue row (Play now, Move to next, Remove), a playlist (Play, Shuffle play, Add all to queue, Copy link), an empty area (Paste link to play). `Esc` or a click outside closes it |
-| Wheel | Scroll the list under the pointer, 3 rows a notch |
-| Click a column header | Sort by it; again reverses; `#` restores the order |
-| Click a tree node / its `▾` `▸` | Show that view / collapse or expand it |
-| Click a title bar | Focus the window; double click maximizes it (windowshade for Main, EQ, Playlist); right click opens the Windows menu |
-| Transport, SHUF / REP / LIKE, EQ and visualizer buttons | Press them (120 ms pressed look) |
-| Seek and volume bars | Click to jump; drag to move the knob live |
-| Clock | Remaining / elapsed time |
-| Search field, tab strip | Focus the search; switch the view |
+| Click | Select a row, switch a tab or a nav item, press a button |
+| Double click a row | What `Enter` does |
+| Click an artist's or album's name | Open its page |
+| Right click a row (or `⋯`) | Play, Play next, Add to queue, Start radio, Go to album, Go to artist, Like; on a playlist or album: Open, Play, Shuffle, Add all to queue, Start radio |
+| Wheel | Scroll the list under the pointer |
+| Progress and volume bars | Click to jump, drag to scrub (the time shows over the knob) |
 
-Songs already in the upcoming queue show `Q1`, `Q2`… before their title in every list (`Q1`, the
-next one, in bold). In the Queue, rows you added show `+`; rows an agent added keep their amber
-number.
+### Theme, covers and visualizers
 
-The EQ is real: a preamp and 10 bands through mpv's `af` (`lavfi=[volume, superequalizer]`, plus
-`stereotools` for balance), with presets (Flat, Electronic, Rock, Pop, Dance, Club, Classical,
-Full Bass, Full Treble, Vocal, Soft). AUTO picks a preset from the DJ mood. It's saved in
-`state.json`.
+The background (Midnight, Pure black, Deep blue, Plum, Graphite, Warm or any `#RRGGBB`) and the
+accent (Neon, Cyan, Magenta, Amber, Album: from the cover, or any hex) are yours: the Theme menu
+in `W`, or `ytm theme cyan --bg plum`. Every other color is derived and checked for contrast
+(the menu shows the ratios); changes crossfade in 300 ms.
+
+Covers draw as sextant blocks (2×3 pixels a cell; `ytm config set images half|octant|sextant|off`),
+or as sharp images in terminals with the kitty graphics protocol (kitty, Ghostty, WezTerm).
+Nerd Font icons: `ytm config set icons nerd`.
 
 The visualizers analyse the real audio: the daemon decodes the stream with ffmpeg, runs a 2048-point
-FFT on the window at the playback clock, and detects beats from the bass energy. Agent and DJ
-indicators are amber (in the Album skin, lit-white when the cover's color is orange or amber).
+FFT at the playback clock and detects beats from the bass. Nothing animates when nothing plays: a
+paused player draws no frames.
+
+The equalizer (`Alt+G`) is mpv's: a preamp and 10 bands (`lavfi=[volume, superequalizer]`), with
+presets (Flat, Electronic, Rock, Pop, Dance, Club, Classical, Full Bass, Full Treble, Vocal, Soft);
+`ytm eq Rock`.
 
 ## The CLI
 
-Every command talks to the daemon and starts it if needed. Add `--json` for raw results.
+Every command talks to the daemon and starts it if needed. Add `--json` for raw results. The
+commands are the player's actions, one for one:
 
 ```console
-$ ytm play "daft punk get lucky"        # --next, --queue
-$ ytm now
-$ ytm search "bonobo"
-$ ytm queue | ytm queue add "tycho awake" | ytm queue rm 3 | ytm queue clear
-queued #4: Awake — Tycho                  # what `ytm queue add` prints
-$ ytm pause | resume | next | prev | seek 90 | seek +10 | vol 40 | vol -5
-$ ytm mood debugging --reason "tests failing"
-$ ytm moods | ytm taste [--refresh] | ytm history
-$ ytm dj on|off
+$ ytm play "daft punk get lucky"        # --next, --queue, --id <videoId>, --playlist <id>
+$ ytm now | search "bonobo" | artist "Daft Punk" | album "random access memories"
+$ ytm queue | queue add "tycho awake" | queue next "…" | queue rm 3 | queue mv 4 1 | undo | queue clear
+queued #2: Awake — Tycho                  # what `ytm queue add` prints
+$ ytm pause | resume | toggle | next | prev | seek 90 | seek +10 | vol 40 | vol -5
+$ ytm like [on|off] | shuffle [on|off] | repeat [on|off] | radio [--id <videoId>]
+$ ytm mood debugging --reason "tests failing" | moods | taste [--refresh] | history | dj on|off
+$ ytm theme cyan --bg plum | lang en | panel visualizer off | view library | viz scope | keys
 $ ytm stop
 ```
 
+`view`, `panel`, `viz`, `fullscreen`, `windows`, `retry` and `quit` act on the open player.
 The daemon listens on `$XDG_RUNTIME_DIR/ytm/ytm.sock` (newline-delimited JSON-RPC 2.0) and exits
 after 10 minutes with nothing playing and no clients.
 
@@ -214,13 +212,20 @@ For other agents it prints the MCP command (`ytm mcp`, stdio) and an AGENTS.md s
 `ytm agent uninstall` reverses it. Then ask your agent for music ("put on something for
 debugging", "skip this", "louder"), or let it set a mood when work starts and ends.
 
+The MCP server has one tool per player action (`ytm_play`, `ytm_next`, `ytm_queue_add`,
+`ytm_set_mood`, `ytm_queue_undo`, `ytm_open_artist`…), the same list as the keys and the CLI; the
+full table is in [skills/ytm-dj/SKILL.md](skills/ytm-dj/SKILL.md). When an agent picks the music,
+the player says so: `◆ Agent pick · taste: Bonobo · calm · no vocals` under the artist, a DJ row in
+the sidebar, and a 5 s toast after a mood change that `u` undoes.
+
 Agents set a mood at natural boundaries (tests fail → `debugging`, a PR merges → `celebrate`…), and
 ytm builds 12 tracks from your taste: your top artists' songs, similar artists (only when they're in
 your library or their own similar artists overlap yours), radio from your liked songs; ranked by
 the mood with the audio's measured energy (first 20 s, cached) and lyrics; content farms (sleep,
 rain, "music for…", hours-long mixes) blocked; at least 70 % by your or similar artists. Every
-track says why (`taste: Daft Punk`, `similar to Justice`, `radio from …`): `ytm queue`, and the
-player's status line. The daemon enforces the etiquette:
+track says why (`taste: Daft Punk · steady · no vocals`): `ytm queue`, and the player. The mood's
+energy is a cap (its energy + 0.2), and moods without vocals prefer instrumental versions. Your own
+queued songs stay in front of a mood's. The daemon enforces the etiquette:
 
 - If you played, skipped or edited the queue in the last 20 minutes, agent mood changes fail with
   `user-picked`.
@@ -236,10 +241,15 @@ machine, in `~/.local/state/ytm/`.
 | Path | What |
 |---|---|
 | `~/.config/ytm/cookies.txt` | Cookies (0600) |
-| `~/.config/ytm/state.json` | Volume, visualizer mode, skin, EQ, language, the windows per size class |
+| `~/.config/ytm/state.json` | Volume, EQ; under `ui`: background, accent, language, icons, images, visualizer, the panels per layout |
 | `~/.cache/ytm/art/` | Cover art, downloaded once and decoded to RGBA |
 | `~/.local/state/ytm/` | `history.jsonl`, `taste.json`, `features.json`, `tier.json`, `agent.jsonl`, `daemon.log` |
 | `$XDG_RUNTIME_DIR/ytm/` | The daemon's socket and pidfile |
+
+## Benchmark
+
+ytm (TUI + daemon + mpv) against YouTube Music in one Chrome tab, same song, 60 s, median of 3:
+[docs/BENCHMARK.md](docs/BENCHMARK.md) (`npm run bench`).
 
 ## Development
 
@@ -247,10 +257,17 @@ machine, in `~/.local/state/ytm/`.
 $ git clone https://github.com/ohernandezdev/ytmusic-tui && cd ytmusic-tui
 $ npm install
 $ ./bin/ytm doctor          # runs src/*.ts directly with Node 24+
+$ ytm dev components        # every design-system component in every state, at your theme and language
 $ npm run build             # dist/, what the npm package ships (Node won't strip types under node_modules)
-$ YTM_DEMO=1 npm run screens   # regenerates docs/screens/ from the demo library
+$ npm run shots             # regenerates docs/screens/ from the demo library
+$ npm run bench             # docs/BENCHMARK.md
 $ YTM_AUDIT_PATTERNS=~/private/patterns.txt npm run audit:public   # fails if a tracked file has a private string
 ```
+
+The code: `src/ui/components/` (the design system: every component draws from theme tokens and
+`t()` strings), `src/tui/` (the controller and the screens, which compose components only),
+`src/actions/` (every action once: the TUI's keys, the CLI and MCP are bound from it),
+`src/daemon.ts` (playback, queue, moods), `src/i18n/` (the only place with other languages).
 
 Screenshots and examples use the demo library or well-known public songs, never a real account.
 
@@ -260,23 +277,18 @@ Real end-to-end tests against YouTube Music, mpv and the daemon (no mocks), at v
 $ npm test
 ```
 
-They need `ytm login` first (the tier test checks the real account, whatever its tier). Each test file runs its own daemon (`YTM_RUNTIME_DIR`, a temporary
-`XDG_STATE_HOME`), and with `YTM_VOLUME` set the daemon never writes `state.json`. The tests read the
-English strings (`YTM_LANG=en`).
+They need `ytm login` first. Each test file runs its own daemon in temporary dirs
+(`YTM_RUNTIME_DIR`, `XDG_STATE_HOME`), kills it on the way out even after a failure, and with
+`YTM_VOLUME` set the daemon never writes `state.json`. The tests read the English strings.
 
-- `test/responsive.test.ts`: every size class at its boundary sizes (no size message from 12×1,
-  every drawn cell inside a window, every frame's corners and rails on its border cells, title and
-  time visible from micro up), a resize sweep 300×100 → 1×1 → 300×100 (each frame ≤ 8 ms of CPU),
-  the window manager (toggles, rects, degrade order, maximize, per-size-class persistence, no
-  overlap at any size).
-- `test/interact.test.ts`: mouse (double click plays within 2 s, single click selects, wheel, header
-  sort, tree, ❚❚), queue feedback (toast, `Q` marker, `+`, `u`), the context menu, no duplicate
-  buttons, one transport per screen.
-- `test/static.test.ts`: `tsc`, `ytm doctor`, no hex color or untranslated string in the views, every
-  string in English and Spanish.
-
-Screenshots: `node scripts/screens.ts <dir>` (xterm.js in chrome-headless-shell with the font's own
-box drawing, plus a real xterm under Xvfb with every window corner cropped and zoomed).
+- `test/components.test.ts`, `test/tokens.test.ts`: every component in every state; contrast over
+  every background × accent preset.
+- `test/actions.test.ts`: every action has a CLI and an MCP binding, keys don't collide.
+- `test/tui.test.ts`, `test/faults.test.ts`, `test/queue.test.ts`: the player end to end (search,
+  play, pause, keys, mouse, pages, panels, theme, every size from 12×1 to 300×100, frame time,
+  faults and recovery, the queue's order and undo).
+- `test/static.test.ts`: `tsc`, `ytm doctor`, screens draw only through components, no untranslated
+  string, English everywhere but the string tables.
 
 ## License
 

@@ -4,7 +4,7 @@
  * Duration 6 right · indicator 3. 3 rows (2 content + a `rule` row), or 1 without thumbnails.
  */
 import type { CellImage } from "../image.ts"
-import { BOLD, box, type Ctx, ellipsize, hit, hline, type OnHit, padTo, type State, width } from "./core.ts"
+import { BOLD, box, type Ctx, ellipsize, hit, hline, hov, type OnHit, padTo, type State, width } from "./core.ts"
 import { cover } from "./cover.ts"
 
 export interface TrackRowProps {
@@ -78,7 +78,7 @@ export const rowHeight = (tall: boolean) => (tall ? 3 : 1)
  */
 export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowProps): void {
   const { cv, tk } = ctx
-  const state = p.state ?? "normal"
+  const state = p.on ? hov(ctx, { x, y, w, h: p.tall ? 2 : 1 }, p.state) : (p.state ?? "normal")
   // The last column stays free for the playing row's frame.
   const c = columns(w - 1, p.tall)
   const disabled = state === "disabled"
@@ -166,7 +166,7 @@ export interface ItemProps {
 
 export function listItem(ctx: Ctx, x: number, y: number, w: number, p: ItemProps): void {
   const { cv, tk } = ctx
-  const s = p.state ?? "normal"
+  const s = p.on ? hov(ctx, { x, y, w, h: 1 }, p.state) : (p.state ?? "normal")
   const fill = s === "hover" || s === "active" || p.selected === "focused" ? tk.raise : tk.panel
   cv.fill(x, y, w, 1, 0x20, tk.text, fill)
   if (p.selected) cv.put(x, y, "▌", p.selected === "focused" ? tk.accent : tk.accentDim, fill)

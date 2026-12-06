@@ -1,5 +1,5 @@
 /** §6.1 icon button, primary button; §6.2 bare icon, toggle, heart; §6.3 text button / pill. */
-import { BOLD, box, type Ctx, ellipsize, hit, type OnHit, type State, width } from "./core.ts"
+import { BOLD, box, type Ctx, ellipsize, hit, hov, type OnHit, type State, width } from "./core.ts"
 
 export interface ButtonProps {
   icon: string
@@ -24,7 +24,7 @@ export function iconButtonStyle(ctx: Ctx, state: State, primary = false): { line
 }
 
 function boxed(ctx: Ctx, x: number, y: number, w: number, p: ButtonProps, primary: boolean): void {
-  const state = p.state ?? "normal"
+  const state = hov(ctx, { x, y, w, h: 3 }, p.state)
   const s = iconButtonStyle(ctx, state, primary)
   const bg = p.bg ?? ctx.tk.panel
   box(ctx, { x, y, w, h: 3 }, s.line, bg)
@@ -60,7 +60,7 @@ export interface BareProps {
 /** §6.2 bare icon (⏮ ⏭): the glyph, Normal `text`, Hover `accent`; 1 cell of padding each side. */
 export function bareIcon(ctx: Ctx, x: number, y: number, p: BareProps): number {
   const tk = ctx.tk
-  const state = p.state ?? "normal"
+  const state = hov(ctx, { x, y, w: width(p.icon) + 2, h: 1 }, p.state)
   const fg = state === "disabled" ? tk.disabled : state === "normal" ? tk.text : tk.accent
   const bg = p.bg ?? tk.panel
   const w = width(p.icon)
@@ -74,7 +74,7 @@ export function bareIcon(ctx: Ctx, x: number, y: number, p: BareProps): number {
 /** §6.2 toggle (shuffle, repeat): on (`active`) = accent, off = text-2, hover = accent. */
 export function toggleIcon(ctx: Ctx, x: number, y: number, p: BareProps): number {
   const tk = ctx.tk
-  const state = p.state ?? "normal"
+  const state = hov(ctx, { x, y, w: width(p.icon) + 2, h: 1 }, p.state)
   const fg = state === "disabled" ? tk.disabled : state === "normal" ? tk.text2 : tk.accent
   const bg = p.bg ?? tk.panel
   const w = width(p.icon)
@@ -118,7 +118,7 @@ export interface PillProps {
 /** §6.3 pill: `▐ label ▌`. Normal ghost (no fill; text `text`, icon `accent`), Hover `raise`, Active `accent` + on-accent bold. */
 export function pill(ctx: Ctx, x: number, y: number, p: PillProps): number {
   const tk = ctx.tk
-  const state = p.state ?? "normal"
+  const state = p.on ? hov(ctx, { x, y, w: pillWidth(p.label, p.icon), h: 1 }, p.state) : (p.state ?? "normal")
   const bg = p.bg ?? tk.panel
   const fill = state === "hover" ? tk.raise : state === "active" ? tk.accent : bg
   const fg = state === "disabled" ? tk.disabled : state === "active" ? tk.onAccent : tk.text

@@ -1,5 +1,5 @@
 /** §6.5 nav item (sidebar), rail item (Laptop), bottom nav (Tablet with labels, Mobile icons only). */
-import { BOLD, box, type Ctx, ellipsize, hit, hline, type OnHit, type State, width } from "./core.ts"
+import { BOLD, box, type Ctx, ellipsize, hit, hline, hov, type OnHit, type State, width } from "./core.ts"
 
 export interface NavProps {
   icon: string
@@ -15,7 +15,7 @@ export interface NavProps {
 export function navItem(ctx: Ctx, x: number, y: number, w: number, p: NavProps): number {
   const { cv, tk } = ctx
   const bg = tk.panel
-  const s = p.state ?? "normal"
+  const s = hov(ctx, { x, y, w, h: 1 }, p.state)
   if (s === "active") {
     box(ctx, { x, y, w, h: 3 }, tk.accent, bg)
     cv.put(x + 2, y + 1, p.icon, tk.accent, bg, BOLD)
@@ -35,7 +35,7 @@ export function navItem(ctx: Ctx, x: number, y: number, w: number, p: NavProps):
 export function railItem(ctx: Ctx, x: number, y: number, p: Omit<NavProps, "label">): void {
   const { cv, tk } = ctx
   const bg = tk.panel
-  const s = p.state ?? "normal"
+  const s = hov(ctx, { x, y, w: 5, h: 3 }, p.state)
   if (s === "active") box(ctx, { x, y, w: 5, h: 3 }, tk.accent, bg)
   else if (s === "hover") box(ctx, { x, y, w: 5, h: 3 }, tk.accentDim, bg)
   const fg = s === "disabled" ? tk.disabled : s === "active" || s === "hover" ? tk.accent : tk.text

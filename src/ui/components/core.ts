@@ -44,6 +44,14 @@ export function stateOf(ctx: Ctx, r: Rect, f: { active?: boolean; focused?: bool
   return "normal"
 }
 
+/** `state`, or Hover when it's Normal and the pointer is over `r` (§6: Hover looks like Focus). */
+export function hov(ctx: Ctx, r: Rect, state: State | undefined): State {
+  const s = state ?? "normal"
+  if (s !== "normal") return s
+  const p = ctx.pointer
+  return p && p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h ? "hover" : "normal"
+}
+
 const segmenter = new Intl.Segmenter()
 
 /** Graphemes with their cell widths. */

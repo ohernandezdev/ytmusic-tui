@@ -83,7 +83,9 @@ export function menu(ctx: Ctx, r: Rect, items: MenuItem[], p: { selected: number
       hline(ctx, r.x + 1, y, r.w - 2, 0x2500, tk.rule, tk.panel)
       return
     }
-    const sel = i === p.selected && !it.disabled
+    const pt = ctx.pointer
+    const pointed = !!pt && pt.y === y && pt.x > r.x && pt.x < r.x + r.w - 1
+    const sel = (pointed || (i === p.selected && !(pt && pt.y >= r.y && pt.y < r.y + r.h && pt.x >= r.x && pt.x < r.x + r.w))) && !it.disabled
     const fill = sel ? tk.accent : tk.panel
     const fg = it.disabled ? tk.disabled : sel ? tk.onAccent : tk.text
     cv.fill(r.x + 1, y, r.w - 2, 1, 0x20, fg, fill)

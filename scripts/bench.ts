@@ -72,7 +72,8 @@ async function sample(roots: () => number[], seconds: number): Promise<{ rssMb: 
   const rss: number[] = []
   const started = performance.now()
   for (let i = 0; i <= seconds; i++) {
-    const pids = roots().flatMap(tree)
+    // The daemon is the TUI's child: each pid once.
+    const pids = [...new Set(roots().flatMap(tree))]
     let kb = 0
     for (const p of pids) {
       kb += rssKb(p)
@@ -92,9 +93,11 @@ async function sample(roots: () => number[], seconds: number): Promise<{ rssMb: 
 async function ytmRun(): Promise<Sample> {
   const dirs = ["runtime", "state", "config", "cache"].map((n) => mkdtempSync(join(tmpdir(), `ytm-bench-${n}-`)))
   const [runtime, state, config, cache] = dirs as [string, string, string, string]
-  const env = { ...process.env, YTM_RUNTIME_DIR: runtime, XDG_STATE_HOME: state, XDG_CONFIG_HOME: config, XDG_CACHE_HOME: cache, YTM_VOLUME: "0", YTM_TEST_CLOCK: "1", YTM_DEMO: "1", YTM_LANG: "es" }
+  const env = { ...process.env, COLORTERM: "truecolor", YTM_RUNTIME_DIR: runtime, XDG_STATE_HOME: state, XDG_CONFIG_HOME: config, XDG_CACHE_HOME: cache, YTM_VOLUME: "0", YTM_TEST_CLOCK: "1", YTM_DEMO: "1", YTM_LANG: "es" }
   // The TUI in a 160×48 pseudo-terminal; it starts its daemon.
-  const tui = spawn("script", ["-qfec", `stty cols 160 rows 48; exec node ${join(ROOT, "src", "main.ts")}`, "/dev/null"], { env, stdio: ["pipe", "ignore", "ignore"] })
+  // What `npm i -g` installs: the compiled JavaScript (a checkout runs the TypeScript sources,
+  // whose type stripping costs Node ~30 MB a process).
+  const tui = spawn("script", ["-qfec", `stty cols 160 rows 48; exec node ${join(ROOT, "dist", "main.js")}`, "/dev/null"], { env, stdio: ["pipe", "ignore", "ignore"] })
   try {
     process.env.YTM_RUNTIME_DIR = runtime
     const { Client } = await import("../src/client.ts")
@@ -167,9 +170,24 @@ async function chromeRun(): Promise<Sample> {
       await sleep(50)
     }
     const audioMs = performance.now() - t0
+    // Seconds in which something played (signed out, YouTube Music may play an ad first: that's
+    // what a person gets, so it counts).
+    let playingSeconds = 0
+    let last = -1
+    let polling = true
+    const poll = (async () => {
+      while (polling) {
+        const now = await page.evaluate(() => [...document.querySelectorAll("video")].map((v) => `${(v as HTMLVideoElement).src}|${(v as HTMLVideoElement).currentTime.toFixed(2)}|${(v as HTMLVideoElement).paused}`).join(",")).catch(() => "")
+        const playingNow = /\|false/.test(now)
+        if (playingNow && now !== String(last)) playingSeconds++
+        last = now as unknown as number
+        await sleep(1000)
+      }
+    })()
     const s = await sample(() => [chrome.pid!], SECONDS)
-    const still = await page.evaluate(() => !(document.querySelector("video") as HTMLVideoElement).paused).catch(() => false)
-    if (!still) throw new Error("Chrome stopped playing during the sample")
+    polling = false
+    await poll
+    if (playingSeconds < SECONDS * 0.8) throw new Error(`Chrome played ${playingSeconds} of ${SECONDS} s`)
     await browser.close().catch(() => undefined)
     return { ...s, audioMs }
   } finally {
@@ -182,11 +200,21 @@ async function chromeRun(): Promise<Sample> {
 
 const median = (xs: number[]) => xs.slice().sort((a, b) => a - b)[Math.floor(xs.length / 2)]!
 
+execFileSync("npm", ["run", "-s", "build"], { cwd: ROOT, stdio: "inherit" })
+/** A run, again once if it failed (a network hiccup, a consent page that moved). */
+async function retry<T>(name: string, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn()
+  } catch (error) {
+    console.log(`${name} failed (${(error as Error).message}); once more`)
+    return fn()
+  }
+}
 const results: Record<string, Sample[]> = { ytm: [], chrome: [] }
 for (let i = 0; i < RUNS; i++) {
-  results.ytm!.push(await ytmRun())
+  results.ytm!.push(await retry("ytm", ytmRun))
   console.log("ytm", i + 1, JSON.stringify(results.ytm!.at(-1)))
-  results.chrome!.push(await chromeRun())
+  results.chrome!.push(await retry("chrome", chromeRun))
   console.log("chrome", i + 1, JSON.stringify(results.chrome!.at(-1)))
 }
 const m = (who: string, k: keyof Sample) => median(results[who]!.map((s) => s[k]))
@@ -208,12 +236,21 @@ CPU: 100 % is one core. Lower is better everywhere.
 ## Method
 
 - **The track**: \`${VIDEO}\` (Daft Punk, *Get Lucky*), played by both from a cold start, signed out (ytm in demo mode, Chrome with a fresh profile), muted: ytm at volume 0, Chrome with \`--mute-audio\`.
-- **ytm**: the real TUI (\`node src/main.ts\`) in a 160×48 pseudo-terminal (\`script\`), on the Desktop layout with the Terrain visualizer, its own daemon (fresh temp XDG dirs, \`YTM_DEMO=1\`, \`YTM_VOLUME=0\`). Measured: the TUI's process tree plus the daemon's (mpv, the ffmpeg PCM decoder, yt-dlp while it runs).
+- **ytm**: the real TUI, as \`npm i -g\` installs it (the compiled \`dist/\`; a git checkout runs the TypeScript sources, which costs Node ~30 MB more a process), in a 160×48 pseudo-terminal (\`script\`), on the Desktop layout with the Terrain visualizer, its own daemon (fresh temp XDG dirs, \`YTM_DEMO=1\`, \`YTM_VOLUME=0\`). Measured: the TUI's process tree plus the daemon's (mpv, the ffmpeg PCM decoder, yt-dlp while it runs).
 - **Chrome**: ${chromeVersion}, headed (not headless-shell) on a virtual X display (Xvfb, 1600×1000), a fresh temp \`--user-data-dir\`, one tab on \`music.youtube.com/watch?v=${VIDEO}\`; the EU consent page is accepted as a person would. Measured: Chrome's whole process tree (browser, GPU, renderer, utility processes). Xvfb isn't counted. Chrome is closed and its profile deleted after each run.
 - **RSS**: the sum of \`VmRSS\` over the tree, sampled at 1 Hz for ${SECONDS} s after audio starts; mean and peak. Shared pages count once per process (as \`ps\` shows them), for both.
 - **CPU**: user + system CPU time of every process in the tree during the ${SECONDS} s, over wall time.
 - **Time to audio**: ytm from the \`play\` RPC to mpv's \`time-pos\` > 0; Chrome from \`page.goto\` to the \`<video>\` element's \`currentTime\` > 0.
-- Machine: ${cpuModel}, Linux. Runs alternate (ytm, Chrome, ytm…) to share any background load.
+- Machine: ${cpuModel}, Linux. Each process is counted once (the daemon is the TUI's child). Runs alternate (ytm, Chrome, ytm…) to share any background load.
+
+## Reading it
+
+- ytm takes about a quarter of the memory and half the CPU of one Chrome tab, visualizer included.
+- Time to audio is the one place Chrome wins here: signed out, ytm resolves YouTube's HLS audio
+  through yt-dlp (about 2–3 s of the 4 s) before mpv starts; Chrome's own player has the stream at
+  once. Signed in, ytm takes YouTube's direct stream URL and starts in about 1.5 s cold
+  (\`test/tui.test.ts\`, "Enter→audio"), and under 0.3 s for a song it prefetched (the next one,
+  or the row under the cursor).
 
 ## Every run
 

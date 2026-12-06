@@ -1,5 +1,5 @@
 /** §6.4 tabs: tall (3 rows), compact (1 row pill), underline (visualizer tabs). */
-import { BOLD, type Ctx, ellipsize, hit, hline, type OnHit, type State, width } from "./core.ts"
+import { BOLD, type Ctx, ellipsize, hit, hline, hov, type OnHit, type State, width } from "./core.ts"
 
 export interface Tab {
   label: string
@@ -20,10 +20,10 @@ export function tallTabs(ctx: Ctx, x: number, y: number, w: number, tabs: Tab[])
   const bg = tk.panel
   let cx = x
   for (const tab of tabs) {
-    const s = tab.state ?? "normal"
     const iconText = tab.icon ? `${tab.icon} ` : ""
     const label = iconText + tab.label
     const tw = width(label) + 4
+    const s = hov(ctx, { x: cx, y, w: tw, h: 3 }, tab.state)
     if (cx + tw > x + w) break
     if (s === "active") {
       cv.cell(cx, y, 0x2597, tk.accent, bg)
@@ -52,12 +52,12 @@ export function compactTabs(ctx: Ctx, x: number, y: number, w: number, tabs: Tab
   const bg = tk.panel
   let cx = x
   for (const tab of tabs) {
-    const s = tab.state ?? "normal"
     const label = (tab.icon ? `${tab.icon} ` : "") + tab.label
     const room = x + w - cx
     if (room < 5) break
     const text = ellipsize(label, room - 4)
     const tw = width(text) + 4
+    const s = hov(ctx, { x: cx, y, w: tw, h: 1 }, tab.state)
     if (s === "active") {
       cv.put(cx, y, "▐", tk.accent, bg)
       cv.fill(cx + 1, y, tw - 2, 1, 0x20, tk.onAccent, tk.accent)
@@ -76,11 +76,11 @@ export function underlineTabs(ctx: Ctx, x: number, y: number, w: number, tabs: T
   const bg = tk.panel
   let cx = x
   for (const tab of tabs) {
-    const s = tab.state ?? "normal"
     const room = x + w - cx
     if (room < 2) break
     const text = ellipsize((tab.icon ? `${tab.icon} ` : "") + tab.label, room)
     const tw = width(text)
+    const s = hov(ctx, { x: cx, y, w: tw, h: 2 }, tab.state)
     if (s === "active") {
       cv.put(cx, y, text, tk.text, bg, BOLD)
       hline(ctx, cx, y + 1, tw, 0x2594, tk.accent, bg)

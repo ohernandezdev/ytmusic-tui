@@ -13,7 +13,6 @@ import type { ActionCtx, UiHost } from "../actions/types.ts"
 import { Art } from "../art.ts"
 import { Client } from "../client.ts"
 import { hasCookies } from "../config.ts"
-import { DEMO } from "../demo.ts"
 import { PRESETS } from "../eq.ts"
 import { getLang, hasString, isLang, longDate, setLang, shortTime, type StringId, t } from "../i18n/index.ts"
 import { RpcError } from "../rpc.ts"
@@ -29,6 +28,8 @@ import { SIDEBAR_MOODS } from "./screens/parts.ts"
 import type { Fault, Handlers, VisData, VM } from "./screens/vm.ts"
 import { EMPTY_REMOTE, type FaultId, type Focus, type HomeTab, list, type MenuEntry, type Page, type Remote, type Row, type State, type View } from "./state.ts"
 
+// Read here, not from demo.ts: that module loads youtubei.js, which the UI doesn't need (memory).
+const DEMO = /^(1|true|yes)$/i.test(process.env.YTM_DEMO ?? "")
 const DOUBLE_MS = 400
 const UNDO_MS = 5000
 const QUIT_MS = 1500
@@ -1625,6 +1626,11 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       if (!longBlur && listShown && s.view !== "search") wakeIn(300 - (now % 300))
     }
     if (W && s.quitArmed && now - s.quitArmed < QUIT_MS) wakeIn(QUIT_MS - (now - s.quitArmed))
+    // §8.1: the status bar's time, once a minute.
+    if (layout !== "micro" && layout !== "nano" && layout !== "none") {
+      const d = new Date()
+      wakeIn((60 - d.getSeconds()) * 1000 - d.getMilliseconds() + 20)
+    }
     frameCount++
     frameTimes.push(performance.now() - started)
     frameStamps.push(started)
