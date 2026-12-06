@@ -1,4 +1,5 @@
 /** §6.9 keycaps and the hint bar (§11.3: drop from the left; `/` and `?` always last). */
+import { shapeBox } from "./shape.ts"
 import { BOLD, box, type Ctx, hit, type OnHit, type State, width } from "./core.ts"
 
 export interface KeycapProps {
@@ -82,11 +83,14 @@ export function hintBar(ctx: Ctx, x: number, y: number, w: number, hints: Hint[]
   }
 }
 
+/** An outlined keycap's width: the key + 2 (its sides), + 2 more for a 1-character key. */
+export const outlinedKeycapWidth = (key: string) => width(key) + (width(key) <= 1 ? 4 : 2)
+
 /**
- * E17 outlined keycap: `▕Espacio▏` on the text row, its top (▁) on the row above and its bottom
- * (▔) on the row below, so the outline hugs the key like the reference's rounded caps; all three
- * rows inside the panel's frame. Outline accent-dim (accent on hover/active), key in accent.
- * Its width: the key + 4.
+ * E17 outlined keycap: a light rounded box over three rows (`╭───╮` / `│key│` / `╰───╯`), like the
+ * reference's rounded caps; the side lines sit mid-cell, so a word keeps half a cell of room and a
+ * single character gets a space on each side. Outline accent-dim (accent on hover/active), key in
+ * accent. Its width: outlinedKeycapWidth.
  */
 export function outlinedKeycap(ctx: Ctx, x: number, y: number, p: KeycapProps): number {
   const { cv, tk } = ctx
@@ -94,16 +98,12 @@ export function outlinedKeycap(ctx: Ctx, x: number, y: number, p: KeycapProps): 
   const bg = p.bg ?? tk.panel
   const line = s === "disabled" ? tk.disabled : s === "hover" || s === "active" ? tk.accent : tk.accentDim
   const fg = s === "disabled" ? tk.disabled : tk.accent
-  let cx = cv.put(x, y, "▕", line, bg)
-  // At least a cell of room on each side of the key (single characters read as caps too).
-  cx = cv.put(cx, y, ` ${p.key} `, fg, bg, s === "hover" || s === "active" ? BOLD : 0)
-  cx = cv.put(cx, y, "▏", line, bg)
-  for (let i = x + 1; i < cx - 1; i++) {
-    cv.cell(i, y - 1, 0x2581, line, bg)
-    cv.cell(i, y + 1, 0x2594, line, bg)
-  }
-  hit(ctx, { x, y: y - 1, w: cx - x, h: 3 }, s === "disabled" ? undefined : p.on)
-  return cx - x
+  const w = outlinedKeycapWidth(p.key)
+  // Rounded corners and a thin line (image slices where shown), the light arcs elsewhere.
+  if (!shapeBox(ctx, { x, y: y - 1, w, h: 3 }, { line, fill: bg, outer: bg, insetY: 0.6, round: 0.32 })) box({ ...ctx, frames: "light" }, { x, y: y - 1, w, h: 3 }, line, bg)
+  cv.put(x + (w - width(p.key)) / 2, y, p.key, fg, bg, s === "hover" || s === "active" ? BOLD : 0)
+  hit(ctx, { x, y: y - 1, w, h: 3 }, s === "disabled" ? undefined : p.on)
+  return w
 }
 
 /**
@@ -123,7 +123,7 @@ export function hintPanel(ctx: Ctx, r: { x: number; y: number; w: number; h: num
   const y = r.y + Math.floor(r.h / 2)
   // Two cells of room inside the frame on both sides: no key or text ever touches it.
   const inner = { x: r.x + 3, w: r.w - 6 }
-  const size = (h: Hint) => width(h.key) + 4 + 1 + width(h.desc)
+  const size = (h: Hint) => outlinedKeycapWidth(h.key) + 1 + width(h.desc)
   const shown = hints.slice()
   const total = () => shown.reduce((s, h) => s + size(h), 0) + Math.max(0, shown.length - 1) * 2
   while (shown.length && total() > inner.w) {
@@ -141,7 +141,8 @@ export function hintPanel(ctx: Ctx, r: { x: number; y: number; w: number; h: num
   for (const h of shown) {
     if (cx + size(h) > inner.x + inner.w) break
     cx += outlinedKeycap(ctx, cx, y, { key: h.key, on: h.on, bg: tk.panel })
-    cx = cv.put(cx + 1, y, h.desc, h.fault ? tk.warn : tk.text2, tk.panel)
+    // E17: the descriptions in text (the reference's white).
+    cx = cv.put(cx + 1, y, h.desc, h.fault ? tk.warn : tk.text, tk.panel)
     cx += gap
   }
 }

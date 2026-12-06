@@ -37,7 +37,7 @@ import {
 } from "../../ui/components/index.ts"
 import { coverImageRect } from "../../ui/components/cover.ts"
 import { PRESETS } from "../../eq.ts"
-import { cardRows, contentPanel, mobileCard, tabletCard, eqPanel, faultHelp, fitCard, hintFrame, hints, localReason, NAV, nowPlaying, progressBlock, rail, rowList, sidebar, status, transport, vizArea, vizPanel } from "./parts.ts"
+import { cardRows, contentPanel, panelHeader, mobileCard, tabletCard, eqPanel, faultHelp, fitCard, hintFrame, hints, localReason, NAV, nowPlaying, progressBlock, rail, rowList, sidebar, status, transport, vizArea, vizPanel } from "./parts.ts"
 import type { VM } from "./vm.ts"
 import { hintBar } from "../../ui/components/keycap.ts"
 
@@ -148,15 +148,17 @@ function coversFor(coverSize: [number, number], w: number): [number, number][] {
 }
 
 function npFrame(v: VM, r: { x: number; y: number; w: number; h: number }, coverSize: [number, number]): void {
-  mark(v.ctx, "E4", { x: r.x, y: r.y, w: r.w, h: 2 })
-  const inner = frame(v.ctx, r, { title: t("np.title"), icon: icon(v.ctx, "nowPlaying"), iconName: "nowPlaying", state: v.focused("player") ? "hover" : "normal" })
+  mark(v.ctx, "E4", { x: r.x, y: r.y, w: r.w, h: 3 })
+  const inner = frame(v.ctx, r, { state: v.focused("player") ? "hover" : "normal" })
+  // E4 (the reference's): the header inside the panel, its icon and name in accent, a rule under it.
+  panelHeader(v, r.x + 2, inner.y, r.w - 4, t("np.title"), "nowPlaying")
   // Covers from the layout's own down to 12×6 that leave the title column ≥ 20 wide; the card
   // degrades (§15.2) to the rows there are, then sits in the middle of the spare ones (M8).
   const covers = coversFor(coverSize, inner.w)
-  const avail = inner.h - 1
+  const avail = inner.h - 2
   const size = fitCard(avail, covers, true)
   const rows = cardRows(size)
-  const top = inner.y + 1 + Math.max(0, Math.floor((avail - rows) / 2))
+  const top = inner.y + 2 + Math.max(0, Math.floor((avail - rows) / 2))
   nowPlaying(v, { x: inner.x, y: top, w: inner.w, h: rows }, size)
 }
 
@@ -192,7 +194,7 @@ function tablet(v: VM): void {
     { label: t("tab.now"), icon: icon(v.ctx, "play"), big: "play", state: s.tabletTab === "now" && s.view === "home" ? "active" : "normal", on: v.on.tabletTab("now") },
     { label: t("tab.queue", { n: queued }), icon: icon(v.ctx, "queue"), big: "queue", state: s.tabletTab === "queue" && s.view === "home" ? "active" : "normal", on: v.on.tabletTab("queue") },
     { label: t("tab.explore"), icon: icon(v.ctx, "explore"), big: "explore", state: s.tabletTab === "explore" && s.view === "home" ? "active" : "normal", on: v.on.tabletTab("explore") },
-  ])
+  ], true)
   const hintsOn = v.panel("hints")
   const navH = 5
   const navY = area.y + area.h - navH

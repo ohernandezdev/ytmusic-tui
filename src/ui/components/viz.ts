@@ -249,10 +249,13 @@ export class TerrainMotion {
 }
 
 /**
- * Visualizador (Terrain), E18: one continuous wireframe landscape in braille: a perspective mesh
- * whose depth lines run toward you with the tempo and whose cross lines converge on the vanishing
- * point, flat in front and rising into mountains at the back (heights from the music), drawn front
- * to back with hidden lines removed; the crests brightest. It fills its rect top to bottom.
+ * Visualizador (Terrain), E18, the reference's synthwave wireframe in braille: a true perspective
+ * view of one heightfield mesh. In front a flat floor whose cross lines run toward you with the
+ * tempo and whose depth lines radiate from the vanishing point; behind it a range of mountains
+ * (two tall peaks near the sides, a lower one in the middle, heights breathing with the music) on
+ * the same mesh, hidden lines removed front to back. Lines are thinned by their spacing on screen
+ * (at least 3 dots apart), so far rows and columns never blur into a moiré; the crest line along
+ * the tops is the brightest. It fills its rect edge to edge, peaks never clipped.
  */
 export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
   blank(ctx, r)
@@ -260,33 +263,38 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
   const dots = new Dots(r.w, r.h)
   const W = r.w * 2
   const H = r.h * 4
-  const horizon = H * 0.34
-  // Mesh density by size: about a depth line per row (fewer when short), a cross line per 3 cols.
-  // 1-dot strokes: about a depth line per 1.5 rows, a cross line per 3 columns.
-  const nz = Math.max(6, Math.min(26, Math.round(r.h * 0.7)))
-  const nx = Math.max(10, Math.min(48, Math.round(r.w / 3)))
+  // The camera: height 1 over the floor, looking level; the vanishing point at 30 % of the height.
+  // Braille dots are about square (5 × 5.25 px), so one focal length serves both axes.
+  const vy = H * 0.3
+  const f = H - 1 - vy
+  const Z0 = 1
+  const ZM = 2.3
+  const ZF = 7.5
+  // World x across: the far end spans the full width.
+  const xs = (W / 2 / f) * ZF * 1.04
+  const proj = (x: number, y: number, z: number): [number, number] => [W / 2 + (f * x) / z, vy + (f * (1 - y)) / z]
   const profiles = p.motion.profiles
-  const music = (u: number, j: number) => {
-    const prof = profiles[Math.max(0, profiles.length - 1 - Math.floor((j / nz) * profiles.length))]
-    if (!prof) return 0.3
-    const f = u * (prof.length - 1)
-    const a = Math.floor(f)
-    return (prof[a] ?? 0) * (1 - (f - a)) + (prof[Math.min(prof.length - 1, a + 1)] ?? 0) * (f - a)
+  const music = (u: number, z: number) => {
+    const t = Math.max(0, Math.min(1, (z - Z0) / (ZF - Z0)))
+    const prof = profiles[Math.max(0, Math.min(profiles.length - 1, Math.round((1 - t) * (profiles.length - 1))))]
+    if (!prof) return 0.4
+    const fu = Math.max(0, Math.min(1, u)) * (prof.length - 1)
+    const a = Math.floor(fu)
+    return (prof[a] ?? 0) * (1 - (fu - a)) + (prof[Math.min(prof.length - 1, a + 1)] ?? 0) * (fu - a)
   }
-  // Screen position of mesh point (i across, z depth 0 near … 1 far).
-  const project = (i: number, z: number, j: number): [number, number] => {
-    const u = i / nx
-    const depth = 0.18 + z * 2.2
-    const x = W / 2 + ((u - 0.5) * W * 1.6) / depth
-    // Mountains rise with depth (flat in front), shaped by the skyline envelope and the music.
-    const rise = Math.max(0, (z - 0.32) / 0.68) ** 1.3
-    const height = rise * mountainEnvelope(u) * (0.7 + 0.6 * Math.min(1, music(u, j))) * (horizon + H * 0.22)
-    const y = horizon + (H - horizon) * (0.18 / depth) * 1.05 - height / (0.6 + z * 0.8)
-    return [x, Math.max(0, y)]
+  // The peak height that puts the tallest crest a dot under the top when the music is loud; the
+  // music only breathes the heights (±10 %), so the range always reads as the reference's.
+  const peakZ = ZM + (ZF - ZM) * 0.55
+  const hmax = (1 + ((vy - 1) * peakZ) / f) / 0.95
+  const height = (x: number, z: number): number => {
+    if (z <= ZM) return 0
+    // The skyline is a backdrop: a peak sits at the same screen column on every row.
+    const u = 0.5 + (f * x) / (z * W)
+    const rise = Math.min(1, (z - ZM) / ((ZF - ZM) * 0.55)) ** 1.2
+    const fall = z > peakZ ? 1 - 0.25 * ((z - peakZ) / (ZF - peakZ)) : 1
+    return hmax * rise * fall * mountainEnvelope(u) * (0.8 + 0.15 * Math.min(1, music(u, z) * 1.6))
   }
-  const sky = new Float32Array(W).fill(H + 1)
-  // Bresenham on the braille grid: one dot a step, 8-connected, so a mesh edge is a continuous
-  // 1-dot stroke (sampling points left gaps: the old dot cloud).
+  const sky = new Float32Array(W).fill(H)
   const plot = (fx0: number, fy0: number, fx1: number, fy1: number, level: number) => {
     let x0 = Math.round(fx0)
     let y0 = Math.round(fy0)
@@ -311,32 +319,8 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
       }
     }
   }
-  const off = p.motion.offset
-  let prevRow: [number, number][] | null = null
-  // Front to back: each depth line hides what's behind it.
-  for (let j = 0; j <= nz; j++) {
-    const z = Math.max(0, (j - off) / nz)
-    const row: [number, number][] = []
-    for (let i = 0; i <= nx; i++) row.push(project(i, z, j))
-    // Back rows bunch up toward the horizon: one closer than ~3 dots on screen (at the same screen
-    // column, where both are visible) to the last drawn row is skipped, so the far mountains read
-    // as lines, not a moiré.
-    if (prevRow && j > 1) {
-      let closest = Infinity
-      for (let i = 0; i <= nx; i++) closest = Math.min(closest, Math.abs(row[i]![1] - prevRow[i]![1]))
-      if (closest < 3.5) continue
-    }
-    const level = 1 - z
-    for (let i = 1; i <= nx; i++) plot(row[i - 1]![0], row[i - 1]![1], row[i]![0], row[i]![1], level)
-    // Depth lines; the ones that come in from off-screen at a shallow slope (the far sides) would
-    // lie almost flat over the rows as a moiré, so a segment flatter than 1:3 is left out.
-    if (prevRow) for (let i = 0; i <= nx; i++) {
-      const [ax, ay] = prevRow[i]!
-      const [bx, by] = row[i]!
-      if (Math.abs(by - ay) * 3 >= Math.abs(bx - ax)) plot(ax, ay, bx, by, level)
-    }
-    // The skyline: everything under this line is hidden from the lines behind it.
-    for (let i = 1; i <= nx; i++) {
+  const skyline = (row: [number, number][]) => {
+    for (let i = 1; i < row.length; i++) {
       const [ax, ay] = row[i - 1]!
       const [bx, by] = row[i]!
       for (let x = Math.max(0, Math.ceil(Math.min(ax, bx))); x <= Math.min(W - 1, Math.floor(Math.max(ax, bx))); x++) {
@@ -344,28 +328,112 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
         sky[x] = Math.min(sky[x]!, ay + (by - ay) * t)
       }
     }
-    prevRow = row
   }
-  // The crest: the final skyline, one bright line along the tops.
-  // A crest cell shows only its crest dots, so the line reads clean, not a bright smudge.
+  // Mesh columns: world x every dx, about 14 floor depth lines across the front edge; a column
+  // stays where it is at least colMin dots from its neighbour on screen (every 2nd, 4th… beyond).
+  const colMin = Math.max(5, W / 18)
+  const rowMin = Math.max(4, H / 9)
+  const dx = Math.max(colMin, W / 14) / f
+  const ncol = Math.ceil(xs / dx)
+  // Mesh rows: world z every dz, scrolling toward the viewer by `offset` rows.
+  const dz = (2 * rowMin) / f
+  const off = p.motion.offset
+  // The floor's rows, one under the bottom edge first (the depth lines run down to it); a far row
+  // closer than 3/4 rowMin on screen to the last kept one is left out (they bunch up toward the
+  // horizon). The mountains get nm rows across their depth.
+  const rowsZ: number[] = []
+  let lastY = Infinity
+  for (let k = Math.floor(off) - 1; ; k++) {
+    const z = Z0 + (k - off) * dz
+    if (z > ZM) break
+    if (z <= 0.3) continue
+    const sy = vy + f / z
+    if (lastY - sy < rowMin * 0.75 && sy < H) continue
+    rowsZ.push(z)
+    lastY = sy
+  }
+  const nm = Math.max(2, Math.min(14, Math.round(H / 8)))
+  const mdz = (ZF - ZM) / nm
+  for (let k = 0; k <= nm; k++) {
+    const z = ZM + (k + 1 - (off % 1)) * mdz
+    if (z <= ZF) rowsZ.push(z)
+  }
+  let prev: { z: number; pts: [number, number][]; xs: number[] } | null = null
+  for (const z of rowsZ) {
+    const colGap = (f * dx) / z
+    let cstride = 1
+    while (colGap * cstride < colMin && cstride < 64) cstride *= 2
+    const xsRow: number[] = []
+    for (let i = -ncol; i <= ncol; i++) xsRow.push(i * dx)
+    const pts = xsRow.map((x) => proj(x, height(x, z), z))
+    // A row that runs on average too close to the last drawn one only blurs it (it's left out, and
+    // hides nothing: its skyline would cut the depth lines that pass it).
+    if (prev) {
+      let sum = 0
+      let n = 0
+      for (let i = 0; i < pts.length; i++) if (pts[i]![0] >= 0 && pts[i]![0] < W) {
+        sum += Math.abs(pts[i]![1] - prev.pts[i]![1])
+        n++
+      }
+      if (n && sum / n < (z > ZM ? Math.max(3, rowMin * 0.5) : rowMin * 0.8)) continue
+    }
+    const level = (z - Z0) / (ZF - Z0)
+    // The cross line, fine-sampled between columns where the mountains curve.
+    const fine: [number, number][] = []
+    for (let i = 0; i < xsRow.length - 1; i++) {
+      const x0 = xsRow[i]!
+      const n = z > ZM ? 3 : 1
+      for (let s = 0; s < n; s++) {
+        const x = x0 + (dx * s) / n
+        fine.push(proj(x, height(x, z), z))
+      }
+    }
+    fine.push(pts[pts.length - 1]!)
+    // Behind the floor, a row's flat stretches (no mountain under them) are left out: they'd only
+    // repeat the floor's rows as stripes; the slopes carry the mesh.
+    // The first row behind the floor stays whole: it's where the mountains stand.
+    const flatY = proj(0, 0, z)[1] - 1.5
+    const base = !prev || prev.z <= ZM
+    for (let i = 1; i < fine.length; i++) {
+      if (z > ZM && !base && fine[i - 1]![1] > flatY && fine[i]![1] > flatY) continue
+      plot(fine[i - 1]![0], fine[i - 1]![1], fine[i]![0], fine[i]![1], level)
+    }
+    // Depth lines back to the previous drawn row.
+    if (prev) {
+      for (let i = 0; i < xsRow.length; i++) {
+        const ci = i - ncol
+        if (ci % cstride !== 0) continue
+        const a = prev.pts[i]!
+        const b = pts[i]!
+        if (b[0] < -2 && a[0] < -2) continue
+        if (b[0] > W + 2 && a[0] > W + 2) continue
+        // A depth segment flatter than 1:2.5 lies along the rows as dashes (noise in braille).
+        if (Math.abs(b[1] - a[1]) * 2.5 < Math.abs(b[0] - a[0])) continue
+        plot(a[0], a[1], b[0], b[1], level)
+      }
+    }
+    skyline(fine)
+    prev = { z, pts, xs: xsRow }
+  }
+  // The crest: the final skyline, one bright line along the tops (a crest cell shows only it).
   const crest = new Uint8Array(r.w * r.h)
-  for (let x = 1; x < W; x++) if (sky[x]! < H && sky[x - 1]! < H) {
+  for (let x = 1; x < W; x++) if (sky[x]! < H - 1 && sky[x - 1]! < H - 1) {
     const a = Math.round(sky[x - 1]!)
     const b = Math.round(sky[x]!)
     for (let y = Math.max(0, Math.min(a, b)); y <= Math.min(H - 1, Math.max(a, b)); y++) crest[(y >> 2) * r.w + (x >> 1)]! |= BRAILLE[x & 1]![y & 3]!
   }
   for (let k = 0; k < crest.length; k++) if (crest[k]) {
-    dots.mask[k] = crest[k]!
+    dots.mask[k]! |= crest[k]!
     dots.level[k] = -1
   }
-  // Thin braille lines (the reference's glowing wireframe): the crest brightest, the grid dim.
-  dots.draw(ctx, r, (l) => (l < 0 ? ramp(ctx.tk, 1) : l < 0.35 ? ctx.tk.accent : mix(ctx.tk.accent, ctx.tk.accentDim, Math.min(1, (l - 0.35) / 0.65))))
+  // The crest brightest, the floor in accent, the far mesh toward accent-dim.
+  dots.draw(ctx, r, (l) => (l < 0 ? ramp(ctx.tk, 1) : l < 0.3 ? ctx.tk.accent : mix(ctx.tk.accent, ctx.tk.accentDim, Math.min(0.7, (l - 0.3) / 0.7))))
 }
 
 /** E18's skyline: peaks near both sides, a lower range in the middle (0 … 1 across). */
 function mountainEnvelope(u: number): number {
   const g = (c: number, w: number) => Math.exp(-(((u - c) / w) ** 2))
-  return Math.min(1, 0.22 + 0.85 * g(0.22, 0.13) + 0.85 * g(0.78, 0.14) + 0.55 * g(0.5, 0.1) + 0.3 * g(0.05, 0.08) + 0.35 * g(0.95, 0.07))
+  return Math.min(1, 0.16 + 0.84 * g(0.22, 0.12) + 0.84 * g(0.8, 0.12) + 0.42 * g(0.52, 0.09) + 0.22 * g(0.04, 0.07) + 0.3 * g(0.97, 0.06))
 }
 
 /** The sidebar's mini spectrum: 1 row of eighth blocks in `accent`; silence is `▁` in `rule`. */

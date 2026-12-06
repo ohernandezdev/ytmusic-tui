@@ -3,6 +3,7 @@
  * a click jumps, a drag scrubs with a preview time over the knob. Also the vertical slider for the
  * EQ panel (§8.9) and the §6.8 waveform strip.
  */
+import { OCTANT_CHARS } from "./viz.ts"
 import { BOLD, type Ctx, hit, type OnHit, type State, width } from "./core.ts"
 
 export interface SliderProps {
@@ -91,42 +92,58 @@ export interface WaveformProps {
   /** One level per cell, 0–1 (live audio bands). */
   levels: ArrayLike<number>
   state?: State
+  /** E3: the right part of the strip (this fraction) only the dotted quiet baseline. */
+  tail?: number
 }
 
-/** §6.8 waveform strip: eighth blocks in `accent`, 1 or 2 rows; silence is `▁` in `rule`. */
+/**
+ * §6.8 / E8 waveform strip: one thin accent bar a cell (its left half), octants where the terminal
+ * draws them (4 steps a row), sextants elsewhere (3), eighth blocks without either. The bands are
+ * spread across the strip and smoothed across neighbours, so the bars swell and fall in hills like
+ * the reference's, with a small fixed texture so neighbours differ; scaled between the quietest and
+ * the loudest bar and curved. Where it's quiet (and in the `tail`) a continuous dotted baseline.
+ */
 export function waveform(ctx: Ctx, x: number, y: number, w: number, h: number, p: WaveformProps): void {
   const { cv, tk } = ctx
   const s = p.state ?? "normal"
   const rows = Math.max(1, Math.min(4, h))
-  // E8: one bar a cell in its left half (sextants: 3 levels a row), the right half the gap; the
-  // levels scaled to the loudest so the bars fill their rows; silence is a dotted baseline.
-  // The reference's dynamics: the bands interpolated across the strip, each bar shaped by a fixed
-  // per-column factor (neighbours differ, as in a real waveform), scaled to the loudest bar and
-  // curved so a few peaks stand tall over many short bars.
   const n = p.levels.length
-  const value = (i: number) => {
+  const bars = Math.max(0, Math.round(w * (1 - (p.tail ?? 0))))
+  const raw = (i: number) => {
     if (!n) return 0
-    const f = (i * (n - 1)) / Math.max(1, w - 1)
+    const f = (i * (n - 1)) / Math.max(1, bars - 1)
     const a = Math.floor(f)
     const t = f - a
-    const v = (p.levels[a] ?? 0) * (1 - t) + (p.levels[Math.min(n - 1, a + 1)] ?? 0) * t
-    return v * COLUMN_SHAPE[i % COLUMN_SHAPE.length]!
+    return (p.levels[a] ?? 0) * (1 - t) + (p.levels[Math.min(n - 1, a + 1)] ?? 0) * t
   }
-  // E8: the levels stretched between the quietest and the loudest bar (about 10:1 and more), then
-  // curved: hills and peaks over a dotted baseline where it's quiet.
+  // A Gaussian over ±4 columns: the envelope; the texture keeps it a waveform, not a curve.
+  const env = new Float32Array(Math.max(0, bars))
+  for (let i = 0; i < bars; i++) {
+    let sum = 0
+    let wt = 0
+    for (let k = -4; k <= 4; k++) {
+      const j = i + k
+      if (j < 0 || j >= bars) continue
+      const g = Math.exp(-(k * k) / 6)
+      sum += raw(j) * g
+      wt += g
+    }
+    env[i] = (sum / wt) * TEXTURE[i % TEXTURE.length]!
+  }
   let lo = Infinity
   let peak = 0
-  for (let i = 0; i < w; i++) {
-    peak = Math.max(peak, value(i))
-    lo = Math.min(lo, value(i))
+  for (let i = 0; i < bars; i++) {
+    peak = Math.max(peak, env[i]!)
+    lo = Math.min(lo, env[i]!)
   }
   const span = Math.max(0.05, peak - lo)
-  const level01 = (i: number) => Math.max(0, Math.min(1, (value(i) - lo) / span)) ** 1.4
+  const level01 = (i: number) => (i >= bars ? 0 : Math.max(0, Math.min(1, (env[i]! - lo) / span)) ** 1.5)
+  const quiet = s === "disabled" ? tk.disabled : tk.accentDim
   if (ctx.sextants === false) {
     // Fonts without sextants (Terminal.app): eighth-block bars on every other cell, `·` when quiet.
     for (let i = 0; i < w; i++) {
-      const raw = level01(i)
-      const level = i % 2 || raw < 0.08 ? 0 : Math.max(1, Math.round(raw * rows * 8))
+      const v = level01(i)
+      const level = i % 2 || v < 0.08 ? 0 : Math.max(1, Math.round(v * rows * 8))
       for (let r = 0; r < rows; r++) {
         const cy = y + rows - 1 - r
         const inRow = Math.max(0, Math.min(8, level - r * 8))
@@ -136,27 +153,38 @@ export function waveform(ctx: Ctx, x: number, y: number, w: number, h: number, p
     }
     return
   }
-  const steps = rows * 3
+  const oct = !!ctx.octants
+  const per = oct ? 4 : 3
+  const steps = rows * per
   for (let i = 0; i < w; i++) {
-    const raw = level01(i)
-    const level = raw < 0.08 ? 0 : Math.max(1, Math.round(raw * steps))
+    const v = level01(i)
+    const level = v < 0.06 ? 0 : Math.max(1, Math.round(v * steps))
     for (let r = 0; r < rows; r++) {
       const cy = y + rows - 1 - r
-      const inRow = Math.max(0, Math.min(3, level - r * 3))
-      // Sextant mask, left column only: bit 0 top-left, 2 middle-left, 4 bottom-left.
-      let mask = 0
-      if (inRow >= 1) mask |= 16
-      if (inRow >= 2) mask |= 4
-      if (inRow >= 3) mask |= 1
-      if (s === "disabled") cv.cell(x + i, cy, r === 0 ? sextantCell(16) : 0x20, tk.disabled, tk.panel)
-      else if (!mask) cv.cell(x + i, cy, r === 0 && i % 2 === 0 ? sextantCell(16) : 0x20, tk.accentDim, tk.panel)
-      else cv.cell(x + i, cy, sextantCell(mask), tk.accent, tk.panel)
+      const inRow = Math.max(0, Math.min(per, level - r * per))
+      if (s === "disabled" || !inRow) {
+        // The quiet baseline: a small dot at the bottom of every column.
+        cv.cell(x + i, cy, r === 0 ? (oct ? OCTANT_CHARS[64]! : sextantCell(16)) : 0x20, quiet, tk.panel)
+        continue
+      }
+      if (oct) {
+        // Octant mask, left column only: bit 2·row (rows top-down), filled from the bottom.
+        let mask = 0
+        for (let j = 0; j < inRow; j++) mask |= 1 << (2 * (3 - j))
+        cv.cell(x + i, cy, OCTANT_CHARS[mask]!, tk.accent, tk.panel)
+      } else {
+        // Sextant mask, left column only: bit 0 top-left, 2 middle-left, 4 bottom-left.
+        let mask = 16
+        if (inRow >= 2) mask |= 4
+        if (inRow >= 3) mask |= 1
+        cv.cell(x + i, cy, sextantCell(mask), tk.accent, tk.panel)
+      }
     }
   }
 }
 
-/** Fixed per-column factors (a deterministic hash): neighbouring bars of one band differ. */
-const COLUMN_SHAPE = Array.from({ length: 61 }, (_, i) => 0.45 + 0.55 * ((((Math.sin(i * 12.9898) * 43758.5453) % 1) + 1) % 1))
+/** Fixed per-column texture (a deterministic hash, 0.72–1): neighbouring bars differ a little. */
+const TEXTURE = Array.from({ length: 61 }, (_, i) => 0.72 + 0.28 * ((((Math.sin(i * 12.9898) * 43758.5453) % 1) + 1) % 1))
 
 /** The sextant glyph for a 6-bit mask (bit 2·row + col). */
 function sextantCell(mask: number): number {

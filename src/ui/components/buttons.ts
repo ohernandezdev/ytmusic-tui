@@ -18,20 +18,23 @@ export interface ButtonProps {
 }
 
 /**
- * §6.1 colors (owner's button spec, measured on the reference): Normal a dim control outline over
- * a barely lifted raise fill with the icon in accent; Hover the outline in accent over the
- * active-fill tint; Active (pressed) a step brighter; Disabled only when truly unavailable. The
- * primary keeps an accent outline over the active tint.
+ * §6.1 colors, as the reference draws them: Normal a dim control outline around the panel (no
+ * fill: the reference's interiors are transparent) with the icon in accent; Hover the outline in
+ * accent over the active-fill tint; Active (pressed) a step brighter; Disabled only when truly
+ * unavailable. The primary (play/pause): a glowing accent outline around a near-black tint with
+ * a light icon (E11); hover the active-fill tint; Active (pressed) the solid accent with on-accent
+ * icon (the reference's design-system strip).
  */
 export function iconButtonStyle(ctx: Ctx, state: State, primary = false): { line: number; fill: number; fg: number; bold: boolean } {
   const tk = ctx.tk
+  const light = mix(tk.text, tk.accent, 0.3)
   switch (state) {
     case "normal":
-      return primary ? { line: tk.accent, fill: tk.activeFill, fg: tk.accent, bold: true } : { line: tk.control, fill: tk.raise, fg: tk.accent, bold: false }
+      return primary ? { line: tk.accent, fill: mix(tk.panel, tk.accent, 0.06), fg: light, bold: true } : { line: tk.control, fill: tk.panel, fg: tk.accent, bold: false }
     case "hover":
-      return { line: tk.accent, fill: tk.activeFill, fg: tk.accent, bold: true }
+      return { line: tk.accent, fill: primary ? mix(tk.panel, tk.accent, 0.24) : tk.activeFill, fg: primary ? light : tk.accent, bold: true }
     case "active":
-      return { line: tk.accent, fill: mix(tk.activeFill, tk.accent, 0.16), fg: tk.accent, bold: true }
+      return primary ? { line: tk.accent, fill: tk.accent, fg: tk.onAccent, bold: true } : { line: tk.accent, fill: mix(tk.activeFill, tk.accent, 0.16), fg: tk.accent, bold: true }
     case "disabled":
       return { line: tk.disabled, fill: tk.panel, fg: tk.disabled, bold: false }
   }
@@ -79,7 +82,8 @@ function boxedPixel(ctx: Ctx, x: number, y: number, w: number, h: number, p: But
       const stroke = Math.round(((4 * 24) / isz) * 100) / 100
       const mask = p.blank ? null : ctx.iconMask!(big, isz, isz, stroke, 1)
       if (!p.blank && !mask) return null
-      return buttonPixels(pw, ph, { line: s.line, fill: s.fill, fg: s.fg, outer: bg, mask, iconSize: isz })
+      // E11: the primary's outline glows (a soft accent-dim halo around it).
+      return buttonPixels(pw, ph, { line: s.line, fill: s.fill, fg: s.fg, outer: bg, mask, iconSize: isz, glow: primary && state !== "disabled" ? ctx.tk.accentDim : undefined })
     })
     if (image) {
       ctx.cv.fill(x, y, w, h, 0x20, s.fg, bg)
@@ -216,7 +220,8 @@ export function heart(ctx: Ctx, x: number, y: number, p: HeartProps): number {
   const liked = p.liked || state === "active"
   const fg = state === "disabled" ? tk.disabled : liked || state === "hover" ? tk.accent : tk.accentDim
   if (p.big) {
-    pixelIcon(ctx, x, y, { name: liked ? "heartFull" : "heart", size: "sm", fg, bg: p.bg ?? tk.panel })
+    // Hover shows on a tinted tile (E22: clearly not Normal).
+    pixelIcon(ctx, x, y, { name: liked ? "heartFull" : "heart", size: "sm", fg, bg: state === "hover" ? tk.activeFill : (p.bg ?? tk.panel) })
     hit(ctx, { x, y, w: 2, h: 1 }, state === "disabled" ? undefined : p.on)
     return 2
   }
@@ -240,7 +245,7 @@ export function pill(ctx: Ctx, x: number, y: number, p: PillProps): number {
   const tk = ctx.tk
   const state = p.on ? hov(ctx, { x, y, w: pillWidth(p.label, p.icon), h: 1 }, p.state) : (p.state ?? "normal")
   const bg = p.bg ?? tk.panel
-  const fill = state === "hover" ? tk.raise : state === "active" ? tk.accent : bg
+  const fill = state === "hover" ? tk.activeFill : state === "active" ? tk.accent : bg
   const fg = state === "disabled" ? tk.disabled : state === "active" ? tk.onAccent : tk.text
   const iconFg = state === "disabled" ? tk.disabled : state === "active" ? tk.onAccent : tk.accent
   const bold = state === "active" ? BOLD : 0
@@ -264,15 +269,18 @@ export const pillWidth = (label: string, icon?: string) => width(label) + 4 + (i
  * An icon button's pixels: a rounded rectangle (radius 20 % of the height) with a continuous
  * 2 px outline, the fill up to it, and the icon mask centered in `fg`. Anti-aliased.
  */
-export function buttonPixels(w: number, h: number, o: { line: number; fill: number; fg: number; outer: number; mask: Uint8Array | null; iconSize: number }): Uint8Array {
+export function buttonPixels(w: number, h: number, o: { line: number; fill: number; fg: number; outer: number; mask: Uint8Array | null; iconSize: number; glow?: number }): Uint8Array {
   const out = new Uint8Array(w * h * 4)
   const rgb = (c: number) => [(c >> 16) & 255, (c >> 8) & 255, c & 255]
   const L = rgb(o.line)
   const F = rgb(o.fill)
   const G = rgb(o.fg)
   const O = rgb(o.outer)
+  const GL = o.glow === undefined ? null : rgb(o.glow)
   // The spec: radius 20 % of the height; a 2-screen-px outline (the image is at 2× the pixels).
-  const r = h * 0.2
+  // A glow needs room around the shape: it's inset by 3 screen px.
+  const inset = GL ? 6 : 0
+  const r = (h - 2 * inset) * 0.2
   const lw = 4
   const ix = Math.round((w - o.iconSize) / 2)
   const iy = Math.round((h - o.iconSize) / 2)
@@ -282,13 +290,16 @@ export function buttonPixels(w: number, h: number, o: { line: number; fill: numb
       const x = px + 0.5
       const y = py + 0.5
       // Signed distance to the rounded rectangle inset by half the line.
-      const half = lw / 2 + 0.5
+      const half = lw / 2 + 0.5 + inset
       const qx = Math.abs(x - w / 2) - (w / 2 - r - half)
       const qy = Math.abs(y - h / 2) - (h / 2 - r - half)
       const d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r
       const inside = Math.max(0, Math.min(1, 0.5 - d))
       const onLine = Math.max(0, Math.min(1, lw / 2 + 0.5 - Math.abs(d)))
-      let c = mix(O, F, inside)
+      let c = GL && d > lw / 2 ? mix(O, GL, Math.max(0, 1 - (d - lw / 2) / (inset + 2)) ** 1.6 * 0.75) : O
+      // A faint inner glow too, as the reference's lit outline.
+      if (GL && d < -lw / 2) c = mix(F, GL, Math.max(0, 1 + (d + lw / 2) / 5) ** 2 * 0.35)
+      else c = mix(c, F, inside)
       c = mix(c, L, onLine)
       const mx = px - ix
       const my = py - iy

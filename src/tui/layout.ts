@@ -17,8 +17,9 @@ interface Row {
 
 export const LAYOUTS: Row[] = [
   { name: "desktop", fits: (w, h) => w >= 150 && h >= 40, defaults: ["sidebar", "queue", "visualizer", "hints"], allowed: PANELS },
-  // E19: the visualizer under Now Playing fills the column (no empty bands around the card).
-  { name: "laptop", fits: (w, h) => w >= 110 && h >= 30, defaults: ["sidebar", "queue", "visualizer"], allowed: PANELS },
+  // E19: the reference's Laptop has no visualizer: Now Playing takes the column (V / Settings
+  // still show it).
+  { name: "laptop", fits: (w, h) => w >= 110 && h >= 30, defaults: ["sidebar", "queue"], allowed: PANELS },
   { name: "tablet", fits: (w, h) => w >= 80 && h >= 20, defaults: [], allowed: ["visualizer", "hints"] },
   { name: "mobile", fits: (w, h) => w >= 30 && h >= 14, defaults: [], allowed: [] },
   // §15.3: Mini needs 7 rows; rows 5–6 use Micro.

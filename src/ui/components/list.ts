@@ -8,6 +8,7 @@ import type { CellImage } from "../image.ts"
 import { BOLD, box, type Ctx, edges, ellipsize, hit, hline, hov, type IconName, type OnHit, padTo, type State, width } from "./core.ts"
 import { cover } from "./cover.ts"
 import { pixelIcon } from "./pixel.ts"
+import { shapeBox, shapeCrop, type ShapeStyle } from "./shape.ts"
 
 export interface TrackRowProps {
   index: number
@@ -60,8 +61,8 @@ export interface Columns {
 /** Column widths for a row `w` cells wide. */
 export function columns(w: number, tall: boolean): Columns {
   const num = 4
-  // E14: a square 2×1 thumbnail (an image where shown), a cell each side.
-  const thumb = tall ? 4 : 1
+  // E14: a square thumbnail about 1.8 rows tall (a 4×3 image where shown), a cell each side.
+  const thumb = tall ? 6 : 1
   // §18: tall rows carry a 2×1 icon heart, a cell before it (the artist never touches it).
   const heart = tall ? 4 : 2
   const dur = 6
@@ -71,28 +72,34 @@ export function columns(w: number, tall: boolean): Columns {
   return { num, thumb, title, artist, heart, dur, ind }
 }
 
-/** The §6.6 indicator: `▂▅▃ → ▅▃▂ → ▃▂▅` every 300 ms, frozen `▃▃▃` when paused. */
+/** The §6.6 / E15 indicator: rising bars `▃▅▇ → ▂▆█ → ▄▅▆` every 300 ms, still `▃▅▇` when paused. */
 export function indicatorFrame(now: number, paused: boolean): string {
-  if (paused) return "▃▃▃"
-  return ["▂▅▃", "▅▃▂", "▃▂▅"][Math.floor(now / 300) % 3]!
+  if (paused) return "▃▅▇"
+  return ["▃▅▇", "▂▆█", "▄▅▆"][Math.floor(now / 300) % 3]!
 }
-
-/** §18 the indicator's three bar heights (0…1): the same 300 ms steps, frozen when paused. */
-export function indicatorLevels(now: number, paused: boolean): [number, number, number] {
-  if (paused) return [0.5, 0.5, 0.5]
-  return ([[0.3, 0.85, 0.5], [0.85, 0.5, 0.3], [0.5, 0.3, 0.85]] as [number, number, number][])[Math.floor(now / 300) % 3]!
-}
-
-/** Rows a track row takes. */
-export const rowHeight = (tall: boolean) => (tall ? 2 : 1)
 
 /**
- * Draws a track row at (x, y), `w` wide. For the playing row the `accent` frame goes over the rule
- * rows above (y − 1) and below (y + 2) when tall; callers keep one rule row above the first row.
+ * §18 / E15 the indicator's three bar heights (0…1): rising left to right like the reference's,
+ * breathing a little every 300 ms; still when paused.
+ */
+export function indicatorLevels(now: number, paused: boolean): [number, number, number] {
+  if (paused) return [0.4, 0.65, 0.9]
+  return ([[0.4, 0.65, 0.9], [0.32, 0.7, 1], [0.45, 0.6, 0.85]] as [number, number, number][])[Math.floor(now / 300) % 3]!
+}
+
+/** Rows a track row takes: tall = 3 (a blank row, the content row, a blank row with the rule at its bottom). */
+export const rowHeight = (tall: boolean) => (tall ? 3 : 1)
+
+/**
+ * Draws a track row whose content row is y, `w` wide. Tall (E14, the reference's): 3 rows, y − 1 to
+ * y + 1, the thumbnail a square about 1.8 rows tall centered on the content row, the rule at the
+ * bottom of y + 1; the playing row (E15) a rounded accent outline around them with the fill
+ * reaching it.
  */
 export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowProps): void {
   const { cv, tk } = ctx
-  const state = p.on ? hov(ctx, { x, y, w, h: p.tall ? 2 : 1 }, p.state) : (p.state ?? "normal")
+  const area = p.tall ? { x, y: y - 1, w, h: 3 } : { x, y, w, h: 1 }
+  const state = p.on ? hov(ctx, area, p.state) : (p.state ?? "normal")
   // The last column stays free for the playing row's frame.
   const c = columns(w - 1, p.tall)
   const disabled = state === "disabled"
@@ -103,21 +110,59 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
   if (p.playing && p.tall && state !== "disabled") fill = tk.activeFill
   const rows = 1
   cv.fill(x, y, w, rows, 0x20, tk.text, fill)
-  if (p.tall) hline(ctx, x, y + 1, w, 0x2500, tk.rule, tk.panel)
+  if (p.tall) {
+    // The rows around the content row in the row's fill; the rule at the bottom of the last one.
+    cv.fill(x, y - 1, w, 1, 0x20, tk.text, fill)
+    hline(ctx, x, y + 1, w, 0x2581, tk.rule, fill)
+  }
 
+  let cx = x + c.num
+  const playingTall = !!p.playing && p.tall && state !== "disabled"
+  const shape: ShapeStyle = { line: tk.accent, fill, outer: tk.panel, insetY: 0.45, round: 0.3 }
+  const outline = { x, y: y - 1, w, h: 3 }
+  const thumbRect = { x: cx + 1, y: y - 1, w: 4, h: 3 }
+  let thumbDone = false
+  if (p.tall && p.sharp && !disabled && ctx.pixImage && cv.inClip(thumbRect)) {
+    // E14: the art as a square ~1.8 rows tall, rounded a little, centered on the content row, on
+    // the row's own background (the rule, or the playing row's outline and fill) in one image.
+    const art = p.sharp
+    const key = `thumb|${art.id}|${playingTall ? `${shape.line},${fill}` : `${fill},${tk.rule}`}`
+    const image = ctx.pixImage(key, 4, 3, (pw, ph) => {
+      if (!art.width || !art.height) return null
+      const cw = Math.round(pw / 4)
+      const ch = Math.round(ph / 3)
+      const out = playingTall ? shapeCrop(outline, shape, thumbRect, cw, ch) : solid(pw, ph, fill, tk.rule, Math.max(2, Math.round(ch / 8)))
+      composeArt(out, pw, ph, art, Math.round(ch * 1.78))
+      return out
+    })
+    if (image) {
+      cv.fill(thumbRect.x, thumbRect.y, 4, 3, 0x20, tk.text, fill)
+      cv.images.push({ ...thumbRect, image })
+      thumbDone = true
+    }
+  }
+  if (p.playing && p.tall) {
+    // E15: the rounded accent outline around the 3 rows, the fill reaching it (image slices where
+    // shown; the thumbnail's image carries its part); the box-drawing outline elsewhere.
+    if (!(playingTall && shapeBox(ctx, outline, shape, thumbDone ? { x: thumbRect.x, w: 4 } : undefined))) {
+      box(ctx, outline, tk.accent, tk.panel)
+      const e = edges(ctx)
+      cv.cell(x, y, e.left, tk.accent, fill)
+      cv.cell(x + w - 1, y, e.right, tk.accent, fill)
+    }
+  }
   // # column: ▶ + number when playing; Qn when queued; ▌ when selected.
   const numFg = disabled ? tk.disabled : p.playing ? tk.accent : tk.text2
   let numText = p.kindIcon ?? String(p.index)
-  if (p.playing) numText = p.index === 0 ? p.glyphs.play : `${p.glyphs.play} ${p.index}`
+  if (p.playing) numText = p.index > 0 ? `${p.glyphs.play} ${p.index}` : p.glyphs.play
   else if (p.queuedAt) numText = `Q${p.queuedAt}`
   const qFg = p.queuedAt === 1 ? tk.accent : tk.text2
   cv.put(x + 1, y, padTo(numText, c.num - 1, "right"), p.queuedAt && !p.playing ? qFg : numFg, fill, p.playing ? BOLD : 0)
   // The cursor mark only while the list has the focus (E14: no stray tick otherwise).
   if (p.selected === "focused" && !p.playing) cv.put(x, y, "▌", tk.accent, fill)
 
-  let cx = x + c.num
   if (p.tall) {
-    cover(ctx, { x: cx + 1, y, w: 2, h: 1 }, { image: p.thumb ?? null, sharp: p.sharp ?? null, state: disabled ? "disabled" : "normal" })
+    if (!thumbDone) cover(ctx, { x: cx + 2, y, w: 2, h: 1 }, { image: p.thumb ?? null, sharp: p.sharp ?? null, state: disabled ? "disabled" : "normal" })
     cx += c.thumb
   } else cx += c.thumb
   const titleBold = p.playing || p.selected === "focused" || state === "active"
@@ -135,7 +180,8 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
   if (!p.noHeart && p.tall) pixelIcon(ctx, cx + 1, y, { name: liked ? "heartFull" : "heart", size: "sm", fg: heartFg, bg: fill })
   else if (!p.noHeart) cv.put(cx, y, liked ? p.glyphs.heart[1] : p.glyphs.heart[0], heartFg, fill)
   cx += c.heart
-  cv.put(cx, y, padTo(p.duration, c.dur - 1, "right"), disabled ? tk.disabled : tk.text2, fill)
+  // E15: the playing row's duration in text (the reference's white).
+  cv.put(cx, y, padTo(p.duration, c.dur - 1, "right"), disabled ? tk.disabled : p.playing ? tk.text : tk.text2, fill)
   cx += c.dur
   if (p.playing) {
     // E15: three distinct rising bars (an image where shown), the glyph stairs elsewhere.
@@ -149,14 +195,60 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
   }
   else if (p.agent) cv.put(cx + 1, y, p.glyphs.agent, tk.warn, fill)
 
-  if (p.playing && p.tall) {
-    // E15: the rounded accent outline over the rule rows above and below, active-fill inside.
-    box(ctx, { x, y: y - 1, w, h: 3 }, tk.accent, tk.panel)
-    const e = edges(ctx)
-    cv.cell(x, y, e.left, tk.accent, fill)
-    cv.cell(x + w - 1, y, e.right, tk.accent, fill)
+  hit(ctx, area, disabled ? undefined : p.on, false, p.onMenu)
+}
+
+/** A w×h image in `bg` with a `rule` line ruleH px thick along its bottom (as `▁` draws it). */
+function solid(w: number, h: number, bg: number, rule: number, ruleH: number): Uint8Array {
+  const out = new Uint8Array(w * h * 4)
+  for (let py = 0; py < h; py++) {
+    const c = py >= h - ruleH ? rule : bg
+    for (let px = 0; px < w; px++) {
+      const i = (py * w + px) * 4
+      out[i] = (c >> 16) & 255
+      out[i + 1] = (c >> 8) & 255
+      out[i + 2] = c & 255
+      out[i + 3] = 255
+    }
   }
-  hit(ctx, { x, y, w, h: rows }, disabled ? undefined : p.on, false, p.onMenu)
+  return out
+}
+
+/** Draws `art` (square) as a `side` px square with slightly rounded corners, centered in out (w×h). */
+function composeArt(out: Uint8Array, w: number, h: number, art: Image, side: number): void {
+  const x0 = Math.round((w - side) / 2)
+  const y0 = Math.round((h - side) / 2)
+  const rad = side * 0.08
+  const src = art.pixels
+  for (let j = 0; j < side; j++) {
+    for (let i = 0; i < side; i++) {
+      // Area average of the source pixels this one covers.
+      const sx0 = Math.floor((i * art.width) / side)
+      const sx1 = Math.max(sx0 + 1, Math.floor(((i + 1) * art.width) / side))
+      const sy0 = Math.floor((j * art.height) / side)
+      const sy1 = Math.max(sy0 + 1, Math.floor(((j + 1) * art.height) / side))
+      let r = 0
+      let g = 0
+      let b = 0
+      let n = 0
+      for (let sy = sy0; sy < sy1; sy++) for (let sx = sx0; sx < sx1; sx++) {
+        const k = (sy * art.width + sx) * 4
+        r += src[k]!
+        g += src[k + 1]!
+        b += src[k + 2]!
+        n++
+      }
+      // Corner rounding: coverage by the distance to the corner circle.
+      const qx = Math.max(0, Math.abs(i + 0.5 - side / 2) - (side / 2 - rad))
+      const qy = Math.max(0, Math.abs(j + 0.5 - side / 2) - (side / 2 - rad))
+      const a = Math.max(0, Math.min(1, rad + 0.5 - Math.hypot(qx, qy)))
+      const o = ((y0 + j) * w + x0 + i) * 4
+      if (o < 0 || o + 3 >= out.length) continue
+      out[o] = out[o]! + (r / n - out[o]!) * a
+      out[o + 1] = out[o + 1]! + (g / n - out[o + 1]!) * a
+      out[o + 2] = out[o + 2]! + (b / n - out[o + 2]!) * a
+    }
+  }
 }
 
 function mixFlash(a: number, b: number, t: number): number {
@@ -238,15 +330,16 @@ export function scrollbar(ctx: Ctx, x: number, y: number, h: number, p: ScrollPr
 }
 
 /** E15's indicator: three bars with gaps, bottom-aligned, heights `lv` of the cell's height. */
-export function eqBarsPixels(w: number, h: number, lv: [number, number, number], color: number, bg: number): Uint8Array {
+export function eqBarsPixels(w: number, h: number, lv: number[], color: number, bg: number): Uint8Array {
   const out = new Uint8Array(w * h * 4)
-  const bw = Math.max(2, Math.round(w * 0.16))
-  const gap = Math.round((w - bw * 3) / 4)
+  const n = lv.length
+  const bw = Math.max(2, Math.round((w * 0.48) / n))
+  const gap = Math.round((w - bw * n) / (n + 1))
   const top = (k: number) => Math.round(h * 0.88 - h * 0.76 * lv[k]!)
   for (let py = 0; py < h; py++) {
     for (let px = 0; px < w; px++) {
       let on = false
-      for (let k = 0; k < 3; k++) {
+      for (let k = 0; k < n; k++) {
         const x0 = gap + k * (bw + gap)
         if (px >= x0 && px < x0 + bw && py >= top(k) && py < Math.round(h * 0.88)) on = true
       }

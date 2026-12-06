@@ -28,7 +28,7 @@ export const LUCIDE: Record<string, string> = {
   "chevronLeft": "<path d=\"m15 18-6-6 6-6\" />",
   "chevronRight": "<path d=\"m9 18 6-6-6-6\" />",
   "plusBig": "<path d=\"M2 12h20\" /> <path d=\"M12 2v20\" />",
-  "dots3": "<rect x=\"1.75\" y=\"9.75\" width=\"4.5\" height=\"4.5\" stroke-width=\"0\" /> <rect x=\"9.75\" y=\"9.75\" width=\"4.5\" height=\"4.5\" stroke-width=\"0\" /> <rect x=\"17.75\" y=\"9.75\" width=\"4.5\" height=\"4.5\" stroke-width=\"0\" />",
+  "dots3": "<circle cx=\"4\" cy=\"12\" r=\"2.3\" stroke-width=\"0\" /> <circle cx=\"12\" cy=\"12\" r=\"2.3\" stroke-width=\"0\" /> <circle cx=\"20\" cy=\"12\" r=\"2.3\" stroke-width=\"0\" />",
   "add": "<path d=\"M5 12h14\" /> <path d=\"M12 5v14\" />",
   "more": "<circle cx=\"12\" cy=\"12\" r=\"1\" /> <circle cx=\"19\" cy=\"12\" r=\"1\" /> <circle cx=\"5\" cy=\"12\" r=\"1\" />",
   "play": "<path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\" />",

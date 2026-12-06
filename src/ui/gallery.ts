@@ -37,6 +37,7 @@ export function drawGallery(cv: Canvas, tk: Tokens, icons: IconSet, cols: number
     const across = colW * 4 <= inner.w
 
     STATES.forEach((s, i) => {
+      if (e.stateless && s !== "normal") return
       const x = across ? inner.x + i * colW : inner.x
       const sy = across ? y : y + i * (e.h + 1)
       label(ctx, x, sy, { level: "meta", text: t(STATE_LABEL[s]), w: colW - 2 })
@@ -138,8 +139,10 @@ export async function runGallery(args: string[], theme: { bg: number; accent: nu
         wedges: true,
         iconMask: (name, w, h, stroke, fill) => images.mask(name, w, h, stroke, fill),
         pixImage: (key, c, r, draw) => {
+          // At 2× Ghostty's default cell (10×21 px): an image of another shape is fitted with
+          // a gap (rounded outlines would show seams between their slices).
           const w = c * 20
-          const h = r * 40
+          const h = r * 42
           const k = `${key}|${w}x${h}`
           const found = pixCache.get(k)
           if (found) return found

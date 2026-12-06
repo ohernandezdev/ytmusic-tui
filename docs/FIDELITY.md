@@ -63,15 +63,15 @@ are for the judges; nothing here is self-judged.
 
 ![E3 ref | ytm](fidelity/elements/E3.png)
 
-- [ ] 2-row mini waveform
-- [ ] `● YT Music` left, the tier badge right on one row
-- [ ] `Conectado` under it
+- [ ] 2-row mini waveform with a dotted quiet tail
+- [ ] `● YT Music` left, the rounded Premium pill right on one row
+- [ ] `Conectado` under it in text, not bold
 
 ### E4 Now Playing header
 
 ![E4 ref | ytm](fidelity/elements/E4.png)
 
-- [ ] icon + `Reproduciendo ahora` in accent on the top border
+- [ ] icon + `Reproduciendo ahora` in accent inside the panel, a rule under it
 
 ### E5 Cover
 
@@ -93,15 +93,17 @@ are for the judges; nothing here is self-judged.
 
 - [ ] three outlined buttons ≈ 7×3, 2-col gaps
 - [ ] left-aligned with the title, bottom-aligned with the cover
+- [ ] transparent inside (the panel), outline only
 - [ ] liked: the icon fills, never the button
+- [ ] `⋯` three round dots
 
 ### E8 Waveform
 
 ![E8 ref | ytm](fidelity/elements/E8.png)
 
 - [ ] the inner width, ≈ 4 rows
-- [ ] accent bars with gaps, real dynamics
-- [ ] dotted baseline where quiet
+- [ ] thin accent bars, a smooth envelope (peaks swell and fall)
+- [ ] a continuous dotted baseline where quiet
 
 ### E9 Time
 
@@ -121,14 +123,14 @@ are for the judges; nothing here is self-judged.
 ![E11 ref | ytm](fidelity/elements/E11.png)
 
 - [ ] five controls evenly spaced
-- [ ] pause 9×5: accent outline, active-fill, icon ≈ 50 % of the inside
+- [ ] pause: a glowing accent outline around a near-black inside, light bars
 - [ ] prev/next white, shuffle/repeat accent
 
 ### E12 Queue tabs
 
 ![E12 ref | ytm](fidelity/elements/E12.png)
 
-- [ ] active tab: solid accent pill, on-accent text
+- [ ] active tab: solid accent pill ≈ 1.5 rows, rounded, on-accent text
 - [ ] inactive: icon + text, no outline
 - [ ] a rule under the row
 
@@ -143,14 +145,14 @@ are for the judges; nothing here is self-judged.
 ![E14 ref | ytm](fidelity/elements/E14.png)
 
 - [ ] one line per row, a rule between rows
-- [ ] # text-2, thumbnail, title, artist, heart, duration right-aligned
+- [ ] # text-2, a ≈ 2-row thumbnail, title, artist, heart, duration right-aligned
 
 ### E15 Playing row
 
 ![E15 ref | ytm](fidelity/elements/E15.png)
 
-- [ ] accent outline, rounded, active-fill
-- [ ] `▶` accent, title bold, eq icon after the duration
+- [ ] accent outline, rounded, the fill reaching it
+- [ ] `▶ 1` accent, title bold, duration in text, rising eq bars after it
 
 ### E16 Hearts
 
@@ -162,15 +164,16 @@ are for the judges; nothing here is self-judged.
 
 ![E17 ref | ytm](fidelity/elements/E17.png)
 
-- [ ] keys as outlined caps (accent-dim outline, accent text)
-- [ ] groups spread across the full width
+- [ ] keys as rounded outlined caps (accent-dim outline, accent text), `← →` and `↑ ↓` as two glyphs
+- [ ] descriptions in text
+- [ ] all 8 groups, spread across the full width
 
 ### E18 Visualizer tabs and terrain
 
 ![E18 ref | ytm](fidelity/elements/E18.png)
 
-- [ ] tabs as E12
-- [ ] wireframe mountains, bright crests, a perspective floor, edge to edge
+- [ ] tabs as the ref: the active one tinted with an accent underline; all four whole
+- [ ] wireframe mountains, bright crests, a radiating perspective floor, edge to edge
 
 ### E19–E21 Laptop, Tablet, Mobile
 

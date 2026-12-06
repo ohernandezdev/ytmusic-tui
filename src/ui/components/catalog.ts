@@ -27,6 +27,8 @@ export interface Entry {
   section: string
   w: number
   h: number
+  /** No states of its own (the gallery shows it once). */
+  stateless?: boolean
   /** Draws it with its top-left at (x, y) in `state`. */
   draw: (ctx: Ctx, x: number, y: number, state: State) => void
   /** A glyph fallback: the gallery hides it where the terminal shows images. */
@@ -75,8 +77,8 @@ const glyphs = (ctx: Ctx) => ({ play: icon(ctx, "play"), heart: [icon(ctx, "hear
 export const CATALOG: Entry[] = [
   { id: "label.h1", section: "§4", w: 24, h: 1, draw: (ctx, x, y, s) => void label(ctx, x, y, { level: "h1", text: "Midnight Drive", w: 24, state: s }) },
   { id: "label.meta", section: "§4", w: 24, h: 1, draw: (ctx, x, y, s) => void label(ctx, x, y, { level: "meta", text: "The Midnight", w: 24, state: s }) },
-  { id: "frame", section: "§5", w: 30, h: 4, draw: (ctx, x, y, s) => void frame(ctx, { x, y, w: 30, h: 4 }, { title: t("np.title"), icon: icon(ctx, "nowPlaying"), state: s }) },
-  { id: "separator", section: "§5", w: 20, h: 1, draw: (ctx, x, y) => separator(ctx, x, y, 20) },
+  { id: "frame", section: "§5", w: 30, h: 4, draw: (ctx, x, y, s) => void frame(ctx, { x, y, w: 30, h: 4 }, { title: t("np.title"), icon: icon(ctx, "nowPlaying"), iconName: "nowPlaying", state: s }) },
+  { id: "separator", section: "§5", w: 20, h: 1, stateless: true, draw: (ctx, x, y) => separator(ctx, x, y, 20) },
   // Owner rule: liked changes the icon (outline → filled heart) and the outline, never the fill.
   { id: "likeButton", section: "§6.1", w: 8, h: 3, draw: (ctx, x, y, s) => iconButton(ctx, x, y, { icon: icon(ctx, s === "active" ? "heartFull" : "heart"), big: s === "active" ? "heartFull" : "heart", toggled: s === "active", state: s === "active" ? "normal" : s }) },
   { id: "iconButton.big", section: "§6.1", w: 7, h: 3, draw: (ctx, x, y, s) => iconButton(ctx, x, y, { icon: icon(ctx, "add"), big: "add", state: s }) },

@@ -1,6 +1,7 @@
 /** §6.4 tabs: tall (3 rows), compact (1 row pill), underline (visualizer tabs). */
 import { BOLD, type Ctx, ellipsize, hit, hline, hov, type IconName, type OnHit, type State, width } from "./core.ts"
 import { pixelIcon } from "./pixel.ts"
+import { shapeBox } from "./shape.ts"
 
 export interface Tab {
   label: string
@@ -18,33 +19,41 @@ const fgOf = (ctx: Ctx, s: State) => (s === "disabled" ? ctx.tk.disabled : s ===
  * (`▗▄…▄▖` / `▐ icon label ▌` / `▝▀…▀▘`); inactive ones are `text-2` (hover `text`) on the middle
  * row; a `rule` line runs on the bottom row from the last tab to `x + w`. Returns the rows used (3).
  */
-export function tallTabs(ctx: Ctx, x: number, y: number, w: number, tabs: Tab[]): number {
+export function tallTabs(ctx: Ctx, x: number, y: number, w: number, tabs: Tab[], spread = false): number {
   const { cv, tk } = ctx
   const bg = tk.panel
   let cx = x
+  // E20 `spread`: the row cut into equal segments, each tab centered in its own (the active pill
+  // 4 cols wider than its label), as the reference's Tablet tabs.
+  const seg = w / Math.max(1, tabs.length)
   // E12: the rule under the whole tab row (the active pill draws over it).
   hline(ctx, x, y + 2, w, 0x2500, tk.frame, bg)
   for (const tab of tabs) {
     const iconText = tab.big ? "   " : tab.icon ? `${tab.icon} ` : ""
     const label = iconText + tab.label
-    const tw = width(label) + 4
+    const pad = spread && tab.state === "active" ? 4 : 2
+    const tw = width(label) + 2 * pad
+    if (spread) cx = Math.round(x + seg * tabs.indexOf(tab) + (seg - tw) / 2)
     const s = hov(ctx, { x: cx, y, w: tw, h: 3 }, tab.state)
     if (cx + tw > x + w) break
     // E12: inactive icons and labels in text (the reference's white).
-    const big = () => tab.big && pixelIcon(ctx, cx + 2, y + 1, { name: tab.big, size: "sm", fg: s === "active" ? tk.onAccent : s === "disabled" ? tk.disabled : s === "hover" ? tk.accent : tk.text, bg: s === "active" ? tk.accent : bg })
-    if (s === "active") {
+    const big = () => tab.big && pixelIcon(ctx, cx + pad, y + 1, { name: tab.big, size: "sm", fg: s === "active" ? tk.onAccent : s === "disabled" ? tk.disabled : s === "hover" ? tk.accent : tk.text, bg: s === "active" ? tk.accent : bg })
+    if (s === "active" && ctx.pixImage && shapeBox(ctx, { x: cx, y, w: tw, h: 3 }, { line: tk.accent, fill: tk.accent, outer: bg, insetY: 0.72, round: 0.3, under: tk.frame })) {
+      // E12: a rounded pill about 1.5 rows tall (image slices), the label on its middle row.
+      cv.put(cx + pad, y + 1, label, tk.onAccent, tk.accent, BOLD)
+    } else if (s === "active") {
       cv.cell(cx, y, 0x2597, tk.accent, bg)
       hline(ctx, cx + 1, y, tw - 2, 0x2584, tk.accent, bg)
       cv.cell(cx + tw - 1, y, 0x2596, tk.accent, bg)
       cv.put(cx, y + 1, "▐", tk.accent, bg)
       cv.fill(cx + 1, y + 1, tw - 2, 1, 0x20, tk.onAccent, tk.accent)
-      cv.put(cx + 2, y + 1, label, tk.onAccent, tk.accent, BOLD)
+      cv.put(cx + pad, y + 1, label, tk.onAccent, tk.accent, BOLD)
       cv.put(cx + tw - 1, y + 1, "▌", tk.accent, bg)
       cv.cell(cx, y + 2, 0x259d, tk.accent, bg)
       hline(ctx, cx + 1, y + 2, tw - 2, 0x2580, tk.accent, bg)
       cv.cell(cx + tw - 1, y + 2, 0x2598, tk.accent, bg)
     } else {
-      cv.put(cx + 2, y + 1, label, s === "normal" ? tk.text : s === "hover" ? tk.accent : fgOf(ctx, s), bg)
+      cv.put(cx + pad, y + 1, label, s === "normal" ? tk.text : s === "hover" ? tk.accent : fgOf(ctx, s), bg)
     }
     big()
     hit(ctx, { x: cx, y, w: tw, h: 3 }, s === "disabled" ? undefined : tab.on)
@@ -78,23 +87,39 @@ export function compactTabs(ctx: Ctx, x: number, y: number, w: number, tabs: Tab
   return 1
 }
 
-/** §6.4 underline tabs (visualizers): active bold `text` with `▔` in `accent` under it on the next row. */
+/** The narrowest an underline tab row can be: the labels, the active one's padding (2), 2-col gaps. */
+export function underlineTabsWidth(labels: string[]): number {
+  return labels.reduce((a, l) => a + width(l), 0) + 2 + 2 * Math.max(0, labels.length - 1)
+}
+
+/**
+ * §6.4 underline tabs (the visualizers, E18 as the reference draws them): the active tab a tinted
+ * cell (active-fill) with its label in accent bold and an accent `▔` under it; the others in text
+ * (hover accent); a `▔` rule in `frame` under the whole row. The spare width goes between the tabs
+ * (at most 6 cols a gap), so the row spreads like the reference's.
+ */
 export function underlineTabs(ctx: Ctx, x: number, y: number, w: number, tabs: Tab[]): number {
   const { cv, tk } = ctx
   const bg = tk.panel
+  hline(ctx, x, y + 1, w, 0x2594, tk.frame, bg)
+  const labels = tabs.map((tab) => (tab.icon ? `${tab.icon} ` : "") + tab.label)
+  const spare = w - underlineTabsWidth(labels)
+  const gap = 2 + (tabs.length > 1 && spare > 0 ? Math.min(4, Math.floor(spare / (tabs.length - 1))) : 0)
   let cx = x
-  for (const tab of tabs) {
+  tabs.forEach((tab, i) => {
+    const pad = tab.state === "active" ? 1 : 0
     const room = x + w - cx
-    if (room < 2) break
-    const text = ellipsize((tab.icon ? `${tab.icon} ` : "") + tab.label, room)
-    const tw = width(text)
+    if (room < 1 + 2 * pad) return
+    const text = ellipsize(labels[i]!, room - 2 * pad)
+    const tw = width(text) + 2 * pad
     const s = hov(ctx, { x: cx, y, w: tw, h: 2 }, tab.state)
     if (s === "active") {
-      cv.put(cx, y, text, tk.text, bg, BOLD)
+      cv.fill(cx, y, tw, 1, 0x20, tk.accent, tk.activeFill)
+      cv.put(cx + pad, y, text, tk.accent, tk.activeFill, BOLD)
       hline(ctx, cx, y + 1, tw, 0x2594, tk.accent, bg)
-    } else cv.put(cx, y, text, fgOf(ctx, s), bg)
+    } else cv.put(cx + pad, y, text, s === "disabled" ? tk.disabled : s === "hover" ? tk.accent : tk.text, bg)
     hit(ctx, { x: cx, y, w: tw, h: 2 }, s === "disabled" ? undefined : tab.on)
-    cx += tw + 3
-  }
+    cx += tw + gap
+  })
   return 2
 }

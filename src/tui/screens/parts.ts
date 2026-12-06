@@ -56,6 +56,7 @@ import {
   toggleIcon,
   trackRow,
   underlineTabs,
+  underlineTabsWidth,
   vslider,
   waveform,
   wavesRibbons,
@@ -106,6 +107,8 @@ export function status(v: VM, y = 0, x = 0, w = v.W): void {
     // §17: the 3×2 logo where a rule row is under the bar (not Mobile); §18: 2×1 status icons,
     // and Mobile's ⚙ for Settings.
     bigLogo: v.layout === "desktop" || v.layout === "laptop" || v.layout === "tablet",
+    // E1: the reference's 2-row logo where the shell's line and the status rule frame the bar.
+    tallLogo: (v.layout === "desktop" || v.layout === "laptop") && y === 1 ? { frameLine: v.ctx.tk.frame, rule: v.ctx.tk.rule } : undefined,
     bigIcons: true,
     settings: v.layout === "mobile" ? v.on.act("settings") : undefined,
   })
@@ -151,7 +154,7 @@ export function sidebar(v: VM, r: Rect): void {
   mark(v.ctx, "E3", { x: r.x, y: by - 2, w: r.w, h: r.y + r.h - by + 2 })
   // E3: a 2-row mini waveform, then "● YT Music" with the tier as an outlined pill at the right,
   // and the connection's state under it in accent.
-  waveform(v.ctx, inner.x, by - 1, inner.w, 2, { levels: v.vis.mini })
+  waveform(v.ctx, inner.x, by - 1, inner.w, 2, { levels: v.vis.mini, tail: 0.3 })
   const conn = v.s.daemonDown ? "down" : v.s.offline ? "offline" : "connected"
   // The footer uses the frame's whole inside (1 col of padding): the pill fits beside the name.
   const fx = r.x + 2
@@ -160,7 +163,8 @@ export function sidebar(v: VM, r: Rect): void {
   const tierLabel = t(`tier.${tierOf(v)}` as StringId)
   const bw = width(tierLabel) + 2
   if (bw <= fw - width(t("status.connected")) - 3) outlinedBadge(v.ctx, fx + fw - bw, by + 2, { tier: tierOf(v), label: tierLabel, on: tierOf(v) === "none" ? v.on.act("login") : undefined })
-  label(v.ctx, fx + 2, by + 3, { level: "caption", state: conn === "connected" ? "active" : "normal", text: t(conn === "connected" ? "status.online" : conn === "offline" ? "fault.offline.short" : "fault.daemon.short"), w: inner.w - 2 })
+  // E3: the state in plain text (not bold).
+  label(v.ctx, fx + 2, by + 3, { level: conn === "connected" ? "body" : "caption", text: t(conn === "connected" ? "status.online" : conn === "offline" ? "fault.offline.short" : "fault.daemon.short"), w: inner.w - 2 })
 }
 
 /** A sidebar mood's label: its name, and a spinner while its queue is being refined (§18 instant moods). */
@@ -218,12 +222,17 @@ function titleBlock(v: VM, x: number, y: number, w: number, opts: { album: boole
   if (draw) lines.forEach((l, i) => label(v.ctx, x, y + i, { level: "h1", text: l, w, align }))
   const ty = y + lines.length - 1
   // E6: the title bold in text, the artist in text, the album a step down in text-2.
-  if (draw) label(v.ctx, x, ty + step, { level: "body", text: tr.artists, w, align, on: v.on.artist(tr) })
+  // E6: the title bold in text, the artist a clear step down in text-2.
+  if (draw) label(v.ctx, x, ty + step, { level: "meta", text: tr.artists, w, align, on: v.on.artist(tr) })
   let rows = lines.length + step
   const sameAsTitle = tr.album && tr.album.replace(/\s*\(feat\..*?\)/i, "").toLowerCase() === tr.title.replace(/\s*\(feat\..*?\)/i, "").toLowerCase()
   if (opts.album && tr.album && !sameAsTitle) {
     if (opts.spaced) rows++
-    if (draw) label(v.ctx, x, y + rows, { level: "meta", text: t("np.album", { album: tr.album }), w, align, on: v.on.album(tr) })
+    // E6: the album after a disc icon at icon size (a 2×1 slot), both in text-2.
+    if (draw && !opts.center && w > 8) {
+      pixelIcon(v.ctx, x, y + rows, { name: "album", size: "sm", fg: v.ctx.tk.text2, bg: v.ctx.tk.panel })
+      label(v.ctx, x + 3, y + rows, { level: "meta", text: tr.album, w: w - 3, on: v.on.album(tr) })
+    } else if (draw) label(v.ctx, x, y + rows, { level: "meta", text: t("np.album", { album: tr.album }), w, align, on: v.on.album(tr) })
     rows++
   }
   if (tr.by === "agent" && v.s.remote.dj) {
@@ -302,6 +311,17 @@ export function fitCard(avail: number, covers: [number, number][] = [[20, 10], [
   return steps.find((s) => cardRows(s) <= avail) ?? steps[steps.length - 1]!
 }
 
+/**
+ * E4: a panel's header inside its frame, as the reference draws it: the 2×1 icon and the name in
+ * accent on the first row, a rule across the panel under it.
+ */
+export function panelHeader(v: VM, x: number, y: number, w: number, title: string, iconName: IconName): void {
+  const tk = v.ctx.tk
+  pixelIcon(v.ctx, x, y, { name: iconName, size: "sm", fg: tk.accent, bg: tk.panel })
+  label(v.ctx, x + 3, y, { level: "h2", text: title, w: w - 3 })
+  separator(v.ctx, x, y + 1, w)
+}
+
 /** §8.1 / §8.2 / §8.3 Now Playing card inside a content rect. */
 export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
   const r = v.s.remote
@@ -369,8 +389,8 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
 export function progressBlock(v: VM, x: number, y: number, w: number): void {
   const r = v.s.remote
   const dur = v.dur
-  // E9: the time in accent.
-  label(v.ctx, x, y, { level: "meta", state: r.track ? "hover" : "normal", text: r.track ? `${clock(v.pos)} / ${clock(dur)}` : "", w })
+  // E9: the time in text (the reference's).
+  label(v.ctx, x, y, { level: "body", text: r.track ? `${clock(v.pos)} / ${clock(dur)}` : "", w })
   mark(v.ctx, "E9", { x, y, w: Math.min(w, 16), h: 1 })
   mark(v.ctx, "E10", { x, y: y + 1, w, h: 1 })
   const value = dur > 0 ? v.pos / dur : 0
@@ -390,7 +410,7 @@ export function transport(v: VM, x: number, y: number, w: number, mode: "lg" | "
   // F9: under a fault nothing claims to play: ▶, disabled.
   const playing = !!r.track && !r.paused && !v.fault
   const usable = !v.fault && (!!r.track || v.s.queue.length > 0)
-  const primary = { icon: playing ? icon(v.ctx, "pause") : icon(v.ctx, "play"), state: (usable ? (playing ? "active" : "normal") : "disabled") as CState, loading: !v.fault && !!r.track && r.loading, on: v.on.act("toggle") }
+  const primary = { icon: playing ? icon(v.ctx, "pause") : icon(v.ctx, "play"), state: (usable ? "normal" : "disabled") as CState, loading: !v.fault && !!r.track && r.loading, on: v.on.act("toggle") }
   let cx: number
   if (big) {
     // E11: the five controls evenly spaced (a compact centered group on wide panels, E20), the row
@@ -436,30 +456,37 @@ export function transport(v: VM, x: number, y: number, w: number, mode: "lg" | "
 export function vizPanel(v: VM, r: Rect, fullscreenHint = false): void {
   mark(v.ctx, "E18", r)
   const inner = frame(v.ctx, r, { state: v.focused("viz") ? "hover" : "normal" })
-  compactTabs(
+  // The tab row uses the frame's inside to a cell from the border (the reference's four fit).
+  const tabWin = vizTabWindow(inner.w + 4, v.s.viz)
+  underlineTabs(
     v.ctx,
-    inner.x,
+    inner.x - 2,
     inner.y,
-    inner.w,
+    inner.w + 4,
     // More tabs than fit: a window that keeps the active one in view (‹ › mark what's hidden).
-    vizTabWindow(inner.w, v.s.viz).map((i) => ({ label: i < 0 ? (i === -1 ? "‹" : "›") : t(VIZ_LABELS[i]!), state: (v.s.viz === i ? "active" : "normal") as CState, on: v.on.act("viz", i < 0 ? {} : { mode: VIZ_NAMES[i] }) })),
+    tabWin.map((i) => ({ label: i < 0 ? (i === -1 ? "‹" : "›") : t(VIZ_LABELS[i]!), state: (v.s.viz === i ? "active" : "normal") as CState, on: v.on.act("viz", i < 0 ? {} : { mode: VIZ_NAMES[i] }) })),
   )
-  const area = { x: inner.x, y: inner.y + 2, w: inner.w, h: Math.max(0, inner.h - 2 - (fullscreenHint ? 1 : 0)) }
+  // E18: the terrain fills the frame edge to edge (a cell from each side); the others keep the padding.
+  const edge = v.s.viz === 0 ? 2 : 0
+  const area = { x: inner.x - edge, y: inner.y + 2, w: inner.w + 2 * edge, h: Math.max(0, inner.h - 2 - (fullscreenHint ? 1 : 0)) }
   vizArea(v, area)
 }
 
-/** The visualizer tabs that fit `w` (labels + 3-col gaps), the active one in view; -1/-2: ‹ ›. */
-function vizTabWindow(w: number, active: number): number[] {
-  const widths = VIZ_LABELS.map((l) => width(t(l)) + 3)
-  const total = widths.reduce((a, b) => a + b, 0)
-  if (total <= w + 3) return VIZ_LABELS.map((_, i) => i)
-  let start = Math.max(0, Math.min(active, VIZ_LABELS.length - 1))
+/** The visualizer tabs that fit `w` (as underlineTabs draws them), the active one in view; -1/-2: ‹ ›. */
+export function vizTabWindow(w: number, active: number): number[] {
+  const n = VIZ_LABELS.length
+  const label = (i: number) => (i === -1 ? "‹" : i === -2 ? "›" : t(VIZ_LABELS[i]!))
+  const fits = (ids: number[]) => underlineTabsWidth(ids.map(label)) <= w
+  const all = Array.from({ length: n }, (_, i) => i)
+  if (fits(all)) return all
+  const ids = (s: number, e: number) => [...(s > 0 ? [-1] : []), ...Array.from({ length: e - s }, (_, k) => s + k), ...(e < n ? [-2] : [])]
+  let start = Math.max(0, Math.min(active, n - 1))
   let end = start + 1
-  let used = widths[start]! + 8
-  // Grow to the right, then to the left, while it fits.
-  while (end < VIZ_LABELS.length && used + widths[end]! <= w) used += widths[end++]!
-  while (start > 0 && used + widths[start - 1]! <= w) used += widths[--start]!
-  return [...(start > 0 ? [-1] : []), ...Array.from({ length: end - start }, (_, k) => start + k), ...(end < VIZ_LABELS.length ? [-2] : [])]
+  // From the first tab when the active one is in the first window (the reference's four), else
+  // grow to the right, then to the left, while it fits with the arrows it then needs.
+  while (end < n && fits(ids(start, end + 1))) end++
+  while (start > 0 && fits(ids(start - 1, end))) start--
+  return ids(start, end)
 }
 
 export function vizArea(v: VM, area: Rect): void {
@@ -531,20 +558,23 @@ export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: b
     separator(v.ctx, r.x, y, w)
     y += 1
   }
-  const rowH = opts.tall ? 2 : 1
+  // E14: tall rows are 3 (a blank row, the content row, a blank row with the rule at its bottom).
+  const rowH = opts.tall ? 3 : 1
+  const cy = (y0: number) => (opts.tall ? y0 + 1 : y0)
   const fit = Math.max(1, Math.floor((r.y + r.h - y) / rowH))
   ls.fit = fit
   ls.cursor = Math.max(0, Math.min(rows.length - 1, ls.cursor))
   if (ls.cursor < ls.top) ls.top = ls.cursor
   if (ls.cursor >= ls.top + fit) ls.top = ls.cursor - fit + 1
   ls.top = Math.max(0, Math.min(ls.top, Math.max(0, rows.length - fit)))
-  // The queue counts from the playing song: ▶, then 1 = next (as `ytm queue` and MCP number it).
-  let n = id === "queue" && opts.playing === 0 ? 0 : 1
+  // E15 (the reference's): the playing song is `▶ 1`, the next 2 (DESIGN-ISSUES #26; `ytm queue`
+  // and MCP keep ▶, then 1 = next).
+  let n = 1
   for (let i = 0; i < ls.top; i++) if (rows[i]!.kind === "song") n++
   mark(v.ctx, "E14", { x: r.x, y: y + (opts.playing === ls.top ? rowH : 0), w, h: Math.min(r.y + r.h - y, rowH * 6) })
   for (let i = ls.top; i < rows.length && y + rowH <= r.y + r.h; i++) {
     const row = rows[i]!
-    if (i === opts.playing) mark(v.ctx, "E15", { x: r.x, y: y - 1, w, h: rowH + 1 })
+    if (i === opts.playing) mark(v.ctx, "E15", { x: r.x, y, w, h: rowH })
     const sel = i === ls.cursor ? (focused ? "focused" : "unfocused") : null
     if (row.kind === "heading") {
       // A heading: its name, then (tall) the rule the next row's frame can sit on.
@@ -557,7 +587,7 @@ export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: b
     const index = row.kind === "song" ? n++ : 0
     if (row.kind === "song") {
       const tr = row.track
-      trackRow(v.ctx, r.x, y, w, {
+      trackRow(v.ctx, r.x, cy(y), w, {
         index,
         title: tr.title,
         artist: tr.artists,
@@ -573,7 +603,7 @@ export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: b
         reason: tr.reason ? localReason(tr.reason) : undefined,
         flash: v.flash(tr.id),
         thumb: opts.tall && tr.thumb ? v.cover(tr.thumb, 2, 1) : null,
-        sharp: opts.tall && tr.thumb ? v.sharp(tr.thumb, 2, 1) : null,
+        sharp: opts.tall && tr.thumb ? v.sharp(tr.thumb, 4, 3) : null,
         tall: opts.tall,
         glyphs: glyphs(v),
         on: v.on.row(id, i),
@@ -583,9 +613,9 @@ export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: b
     } else if (row.kind === "mood") {
       // The mood's own icon (as in the sidebar), else the generic one.
       const moodIcon = `mood.${row.id}` as IconName
-      listItem(v.ctx, r.x, y, w, { text: row.title, meta: row.meta, iconName: (ICON_NAMES as string[]).includes(moodIcon) ? moodIcon : "explore", selected: sel, on: v.on.row(id, i), state: v.s.remote.mood === row.id ? "active" : "normal" })
+      listItem(v.ctx, r.x, cy(y), w, { text: row.title, meta: row.meta, iconName: (ICON_NAMES as string[]).includes(moodIcon) ? moodIcon : "explore", selected: sel, on: v.on.row(id, i), state: v.s.remote.mood === row.id ? "active" : "normal" })
     } else {
-      trackRow(v.ctx, r.x, y, w, {
+      trackRow(v.ctx, r.x, cy(y), w, {
         index,
         title: row.title,
         artist: row.meta,
@@ -594,7 +624,7 @@ export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: b
         kindIcon: icon(v.ctx, row.kind === "album" ? "album" : row.kind === "playlist" ? "playlists" : "explore"),
         selected: sel,
         thumb: opts.tall && row.thumb ? v.cover(row.thumb, 2, 1) : null,
-        sharp: opts.tall && row.thumb ? v.sharp(row.thumb, 2, 1) : null,
+        sharp: opts.tall && row.thumb ? v.sharp(row.thumb, 4, 3) : null,
         tall: opts.tall,
         glyphs: glyphs(v),
         on: v.on.row(id, i),
@@ -729,7 +759,7 @@ export function hints(v: VM): Hint[] {
   const cur = v.focusedList()
   // §11.3 by what's selected: the row's kind, not only the list it's in.
   const row = cur ? v.rows(cur)[list(s, cur).cursor] : undefined
-  if (f === "search") out.push({ key: t("key.enter"), desc: t("key.search") }, { key: "↑↓", desc: t("key.suggestions") }, { key: t("key.esc"), desc: t("key.leave") })
+  if (f === "search") out.push({ key: t("key.enter"), desc: t("key.search") }, { key: "↑ ↓", desc: t("key.suggestions") }, { key: t("key.esc"), desc: t("key.leave") })
   else if (f === "viz") out.push({ key: keyOf("viz"), desc: t("key.mode") }, { key: keyOf("fullscreen"), desc: t("key.fullscreen") })
   else if (f === "list" && cur === "queue")
     out.push({ key: t("key.enter"), desc: t("key.jumpHere") }, { key: keyOf("queue.remove"), desc: t("key.remove") }, { key: joinCaps([capOf("S-up"), capOf("S-down")]), desc: t("key.move") }, { key: keyOf("queue.undo"), desc: t("key.undo") })
@@ -740,8 +770,8 @@ export function hints(v: VM): Hint[] {
     out.push(
       // E17: the reference's eight groups (Shift+← → seek stays in `?`).
       { key: t("key.space"), desc: t("key.playPause"), rank: 9 },
-      { key: "←→", desc: t("key.prevNext"), rank: 8 },
-      { key: "↑↓", desc: t("key.navigate"), rank: 3 },
+      { key: "← →", desc: t("key.prevNext"), rank: 8 },
+      { key: "↑ ↓", desc: t("key.navigate"), rank: 3 },
       { key: t("key.enter"), desc: t("key.select"), rank: 6 },
       { key: capOf("L"), desc: t("key.like"), rank: 7 },
       { key: "P", desc: t("key.playlist"), rank: 2 },

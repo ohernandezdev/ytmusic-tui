@@ -1,6 +1,7 @@
 /** §6.5 nav item (sidebar), rail item (Laptop), bottom nav (Tablet with labels, Mobile icons only). */
 import { BOLD, box, type Ctx, ellipsize, hit, hline, hov, type IconName, type OnHit, type State, width } from "./core.ts"
 import { pixelIcon } from "./pixel.ts"
+import { shapeBox } from "./shape.ts"
 
 export interface NavProps {
   icon: string
@@ -23,8 +24,8 @@ export function navItem(ctx: Ctx, x: number, y: number, w: number, p: NavProps):
   const glyph = (gx: number, gy: number, fg: number, bold: boolean, on = bg) => (p.big ? pixelIcon(ctx, gx, gy, { name: p.big, size: "sm", fg, bg: on }) : cv.put(gx, gy, p.icon, fg, on, bold ? BOLD : 0))
   if (s === "active") {
     // FIDELITY-SPEC gap 2 / E2: an accent outline over active-fill.
-    box(ctx, { x, y, w, h: 3 }, tk.accent, bg)
-    cv.fill(x + 1, y + 1, w - 2, 1, 0x20, tk.accent, tk.activeFill)
+    // The fill reaches the rounded outline on every side (image slices where shown).
+    shapeBox(ctx, { x, y, w, h: 3 }, { line: tk.accent, fill: tk.activeFill, outer: bg, round: 0.28 })
     glyph(x + 2, y + 1, tk.accent, true, tk.activeFill)
     cv.put(x + 6, y + 1, ellipsize(p.label, w - 8), tk.accent, tk.activeFill, BOLD)
     hit(ctx, { x, y, w, h: 3 }, p.on)

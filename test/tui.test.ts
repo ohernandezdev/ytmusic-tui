@@ -264,7 +264,7 @@ test("input model: typing lofi, queen, radio, love on every view only types into
   app.press("escape")
 })
 
-test("queue positions: the playing row is ▶ in the TUI, `ytm queue` and MCP, across track changes", async () => {
+test("queue positions: the playing row is ▶ 1 in the TUI (the reference's), ▶ in `ytm queue` and MCP, across track changes", async () => {
   const { ACTIONS } = await import("../src/actions/registry.ts")
   const list = ACTIONS.find((a) => a.id === "queue.list")!
   for (let step = 0; step < 2; step++) {
@@ -274,14 +274,14 @@ test("queue positions: the playing row is ▶ in the TUI, `ytm queue` and MCP, a
     ytm.run("view", { name: "queue" })
     ytm.state.focus = "player"
     await tick(100)
-    // The TUI: the queue's first row is the playing song, marked ▶ with no number, the next is 1.
+    // The TUI (E15, DESIGN-ISSUES #26): the queue's first row is the playing song, `▶ 1`; the next is 2.
     const lines = app.screen()
-    const row = lines.findIndex((l) => l.includes(playing.title.slice(0, 20)) && l.includes("▶"))
+    const row = lines.findIndex((l) => l.includes(playing.title.slice(0, 20)) && /▶ 1\s/.test(l))
     assert.ok(row >= 0, `the playing row (${playing.title}) carries ▶\n${lines.join("\n")}`)
     const nextTitle = q.tracks[q.current + 1].title.slice(0, 20)
     const nextRow = lines.findIndex((l, i) => i > row && l.includes(nextTitle))
-    assert.match(lines[nextRow]!, /\b1\s/, "the next song is 1")
-    // The CLI / MCP text numbers it the same way.
+    assert.match(lines[nextRow]!, /\b2\s/, "the next song is 2")
+    // The CLI / MCP text keeps its numbering: ▶, then 1 is next.
     const text = list.format!(q, {})
     assert.match(text.split("\n")[0]!, new RegExp(`▶\\. .*${playing.title.slice(0, 12).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`))
     assert.match(text.split("\n")[1]!, /^\s+1\. /)

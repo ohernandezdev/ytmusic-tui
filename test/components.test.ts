@@ -130,13 +130,15 @@ const CHECKS: Record<string, Check> = {
     assert.equal(p.at(2, 2).ch, "▁")
     assert.ok(p.row(1).includes("＋"), p.row(1))
     color(p.at(0, 1).fg, { normal: tk.control, hover: tk.accent, active: tk.accent, disabled: tk.disabled }[s], "outline")
-    if (s !== "disabled") color(p.at(2, 0).bg, s === "normal" ? tk.raise : s === "hover" ? tk.activeFill : mix(tk.activeFill, tk.accent, 0.16), "the fill reaches the top line")
+    // E7: Normal transparent (the panel, as the reference's), Hover the tint, pressed a step brighter.
+    if (s !== "disabled") color(p.at(2, 0).bg, s === "normal" ? tk.panel : s === "hover" ? tk.activeFill : mix(tk.activeFill, tk.accent, 0.16), "the fill reaches the top line")
   },
   "primaryButton.big": (p, s) => {
     // Two solid █ bars on a uniform tint, no ▐▌ seams.
     assert.ok(p.row(1).includes("█  █") && p.row(2).includes("█  █"), p.row(1))
     assert.ok(!/[▐▌]/.test(p.row(1) + p.row(2)), "no half blocks")
-    if (s !== "disabled") color(p.at(1, 1).bg, s === "active" ? mix(tk.activeFill, tk.accent, 0.16) : tk.activeFill, "uniform fill")
+    // E11: a near-black tint (Normal), a lit one (Hover), the solid accent when pressed.
+    if (s !== "disabled") color(p.at(1, 1).bg, { normal: mix(tk.panel, tk.accent, 0.06), hover: mix(tk.panel, tk.accent, 0.24), active: tk.accent, disabled: 0 }[s], "uniform fill")
   },
   "bareIcon.big": (p) => assert.ok(p.row(0).trim() || p.row(1).trim(), "drawn"),
   "toggle.big": (p) => assert.ok(p.row(0).trim() || p.row(1).trim(), "drawn"),
@@ -148,7 +150,7 @@ const CHECKS: Record<string, Check> = {
     // FIDELITY-SPEC gap 2: active = an accent outline over active-fill, the icon in accent.
     // The owner's button spec: a dim control outline on raise; Hover accent on the tint; pressed a step brighter.
     const want = {
-      normal: [tk.control, tk.raise, tk.accent],
+      normal: [tk.control, tk.panel, tk.accent],
       hover: [tk.accent, tk.activeFill, tk.accent],
       active: [tk.accent, mix(tk.activeFill, tk.accent, 0.16), tk.accent],
       disabled: [tk.disabled, tk.panel, tk.disabled],
@@ -163,7 +165,7 @@ const CHECKS: Record<string, Check> = {
     assert.match(p.row(1), /^┃ ?❚❚ *┃$/)
     // Normal outline is accent (always emphasized).
     color(p.at(0, 0).fg, { normal: tk.accent, hover: tk.accent, active: tk.accent, disabled: tk.disabled }[s], "outline")
-    color(p.at(3, 1).bg, { normal: tk.activeFill, hover: tk.activeFill, active: mix(tk.activeFill, tk.accent, 0.16), disabled: tk.panel }[s], "fill")
+    color(p.at(3, 1).bg, { normal: mix(tk.panel, tk.accent, 0.06), hover: mix(tk.panel, tk.accent, 0.24), active: tk.accent, disabled: tk.panel }[s], "fill")
   },
   bareIcon: (p, s) => {
     assert.equal(p.at(1, 0).ch, "⏭")
@@ -181,7 +183,7 @@ const CHECKS: Record<string, Check> = {
     const r = p.row(0)
     assert.ok(r.includes("+ Nueva playlist"), r)
     const n = p.find("N")!
-    color(p.at(n.x, 0).bg, { normal: tk.panel, hover: tk.raise, active: tk.accent, disabled: tk.panel }[s], "fill")
+    color(p.at(n.x, 0).bg, { normal: tk.panel, hover: tk.activeFill, active: tk.accent, disabled: tk.panel }[s], "fill")
     color(p.at(n.x, 0).fg, { normal: tk.text, hover: tk.text, active: tk.onAccent, disabled: tk.disabled }[s], "text")
     if (s === "normal") color(p.at(p.find("+")!.x, 0).fg, tk.accent, "ghost icon is accent")
     if (s === "hover" || s === "active") assert.equal(p.at(0, 0).ch, "▐", "caps in the pill color")
@@ -210,14 +212,18 @@ const CHECKS: Record<string, Check> = {
   },
   "tabs.underline": (p, s) => {
     const e = p.find("E")!
+    // E18 (the reference's): the active tab tinted, its label accent bold over an accent ▔; a
+    // `frame` ▔ rule under the row; inactive labels in text.
     if (s === "active") {
-      color(p.at(e.x, 0).fg, tk.text, "active text")
+      color(p.at(e.x, 0).fg, tk.accent, "active text")
+      color(p.at(e.x, 0).bg, tk.activeFill, "active fill")
       assert.equal(p.at(e.x, 0).bold, true)
       assert.equal(p.at(e.x, 1).ch, "▔")
       color(p.at(e.x, 1).fg, tk.accent, "underline accent")
     } else {
-      assert.notEqual(p.at(e.x, 1).ch, "▔")
-      color(p.at(e.x, 0).fg, { normal: tk.text2, hover: tk.text, active: 0, disabled: tk.disabled }[s], "inactive")
+      assert.equal(p.at(e.x, 1).ch, "▔")
+      color(p.at(e.x, 1).fg, tk.frame, "rule")
+      color(p.at(e.x, 0).fg, { normal: tk.text, hover: tk.accent, active: 0, disabled: tk.disabled }[s], "inactive")
     }
   },
   navItem: (p, s) => {
@@ -248,7 +254,8 @@ const CHECKS: Record<string, Check> = {
     assert.equal(p.at(i.x, 2).ch === "▔", s === "active", "underline under the active item")
   },
   trackRow: (p, s) => {
-    // E14: one content row (# · thumbnail · title · artist · heart · duration) and a rule under it.
+    // E14: 3 rows: a blank row, the content row (# · thumbnail · title · artist · heart · duration),
+    // a blank row with the rule at its bottom (▁).
     const t = p.find("M")!
     assert.equal(t.y, 1)
     if (s === "active") {
@@ -260,9 +267,11 @@ const CHECKS: Record<string, Check> = {
       color(p.at(play.x, 1).fg, tk.accent, "▶ accent")
       color(p.at(t.x, 1).bg, tk.activeFill, "active-fill")
       assert.equal(p.at(t.x, 1).bold, true, "title bold")
-      assert.ok(p.row(1).includes("▂▅▃"), "indicator first frame")
+      assert.ok(p.row(1).includes("▃▅▇"), "indicator first frame (rising, E15)")
+      assert.ok(p.row(1).includes("▶ 3"), "▶ and the index (E15)")
+      color(p.at(p.row(1).indexOf("5:07"), 1).fg, tk.text, "duration in text (E15)")
     } else {
-      assert.ok(p.row(2).startsWith("────"), "the rule right under the row")
+      assert.ok(p.row(2).startsWith("▁▁▁▁"), "the rule at the bottom of the row")
       color(p.at(5, 2).fg, tk.rule, "rule")
       color(p.at(t.x, 1).bg, { normal: tk.panel, hover: tk.raise, active: 0, disabled: tk.panel }[s], "fill")
       color(p.at(t.x, 1).fg, s === "disabled" ? tk.disabled : tk.text, "title")
@@ -566,10 +575,11 @@ describe("component details", () => {
     assert.equal(ellipsize("abc", 3), "abc")
   })
   test("§6.6 indicator cycles every 300 ms and freezes paused", () => {
-    assert.equal(indicatorFrame(0, false), "▂▅▃")
-    assert.equal(indicatorFrame(300, false), "▅▃▂")
-    assert.equal(indicatorFrame(600, false), "▃▂▅")
-    assert.equal(indicatorFrame(600, true), "▃▃▃")
+    // E15: the bars always rise left to right, breathing; still when paused.
+    assert.equal(indicatorFrame(0, false), "▃▅▇")
+    assert.equal(indicatorFrame(300, false), "▂▆█")
+    assert.equal(indicatorFrame(600, false), "▄▅▆")
+    assert.equal(indicatorFrame(600, true), "▃▅▇")
   })
   test("§6.6 selected: focused ▌ accent + raise; unfocused ▌ accent-dim, no fill", () => {
     const p = probe()
@@ -582,7 +592,7 @@ describe("component details", () => {
     assert.notEqual(p.at(0, 1).ch, "▌", "no marker while the list isn't focused (E14)")
     color(p.at(10, 1).bg, tk.panel, "unfocused no fill")
   })
-  test("§6.6 queued Q1 accent, Q2 text-2; agent ◆ warn with reason; paused ▃▃▃ text-2; flash", () => {
+  test("§6.6 queued Q1 accent, Q2 text-2; agent ◆ warn with reason; paused ▃▅▇ text-2; flash", () => {
     const p = probe()
     const base = { index: 1, title: "A", artist: "B", duration: "1:00", glyphs: { play: "▶", heart: ["♡", "♥"] as [string, string], agent: "◆" } }
     trackRow(p.ctx, 0, 0, 60, { ...base, tall: false, queuedAt: 1 })
@@ -600,7 +610,7 @@ describe("component details", () => {
     // E14: one line per row, the agent's reason after the title.
     assert.ok(p.row(3).includes("taste: Tycho"))
     color(p.at(cellsOf(3).indexOf("t"), 3).fg, tk.text3, "reason text-3")
-    assert.ok(p.row(6).includes("▃▃▃"))
+    assert.ok(p.row(6).includes("▃▅▇"))
     color(p.at(cellsOf(6).indexOf("▃"), 6).fg, tk.text2, "frozen indicator text-2")
     assert.notEqual(p.at(10, 10).bg, tk.panel, "flash tints the row")
   })
@@ -622,7 +632,8 @@ describe("component details", () => {
   test("§6.8 silence is the dotted accent-dim baseline (E8)", () => {
     const p = probe()
     waveform(p.ctx, 0, 0, 10, 1, { levels: [0, 0, 0] })
-    assert.equal(p.row(0), "🬏 ".repeat(5).trimEnd())
+    // A continuous dotted baseline: a small dot at the bottom of every column.
+    assert.equal(p.row(0), "🬏".repeat(10))
     color(p.at(0, 0).fg, tk.accentDim, "baseline")
   })
   test("§6.9 hint bar keeps fault fixes and / ? when narrow", () => {
