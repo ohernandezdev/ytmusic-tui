@@ -149,7 +149,7 @@ export const es: Record<StringId, string> = {
   "fault.daemon.help": "Pulsa R para arrancarlo",
   "fault.mpv.short": "Falta mpv",
   "fault.mpv.title": "Falta el reproductor (mpv)",
-  "fault.mpv.help": "Instálalo con `sudo apt install mpv` y pulsa R",
+  "fault.mpv.help": "Instálalo con `{cmd}` y pulsa R",
   "fault.audio.short": "Sin audio",
   "fault.audio.title": "No hay salida de audio",
   "fault.audio.help": "Comprueba que PipeWire o PulseAudio estén en marcha y pulsa R",

@@ -56,10 +56,15 @@ test("A4 + C1: mpv missing is a fault in the status, the Now Playing frame and t
   // A daemon of its own whose PATH has no mpv.
   const runtime = mkdtempSync(join(process.env.XDG_RUNTIME_DIR || tmpdir(), "ytm-nompv-"))
   const bin = mkdtempSync(join(tmpdir(), "ytm-bin-"))
-  for (const tool of ["ffmpeg", "node"]) symlinkSync(tool === "node" ? process.execPath : "/usr/bin/ffmpeg", join(bin, tool))
-  const saved = { runtime: process.env.YTM_RUNTIME_DIR, path: process.env.PATH, home: process.env.HOME }
+  const { findExecutable, installHint } = await import("../src/doctor.ts")
+  const ffmpeg = findExecutable("ffmpeg")
+  assert.ok(ffmpeg, "ffmpeg is installed")
+  for (const tool of ["ffmpeg", "node"]) symlinkSync(tool === "node" ? process.execPath : ffmpeg, join(bin, tool))
+  const saved = { runtime: process.env.YTM_RUNTIME_DIR, path: process.env.PATH, home: process.env.HOME, only: process.env.YTM_PATH_ONLY }
   process.env.YTM_RUNTIME_DIR = runtime
   process.env.PATH = bin
+  // Not in ~/.local/bin or Homebrew's prefix either.
+  process.env.YTM_PATH_ONLY = "1"
   const ytm = createYtm()
   const app = createTestApp({ ...ytm.options, columns: 160, rows: 48 })
   try {
@@ -78,12 +83,15 @@ test("A4 + C1: mpv missing is a fault in the status, the Now Playing frame and t
       .slice(top, top + 8)
       .map((l) => l.slice(x0, x0 + 40).join("").split("┃")[0]!.trim())
       .join(" ")
-    assert.match(column, /Install it with `sudo apt install mpv`, then press R/, column)
+    // This system's install command (apt here, brew on macOS…).
+    assert.ok(column.includes(`Install it with \`${installHint("mpv")}\`, then press R`), column)
     assert.match(text, /▐R▌ Retry/)
   } finally {
     ytm.dispose()
     process.env.YTM_RUNTIME_DIR = saved.runtime
     process.env.PATH = saved.path
+    if (saved.only === undefined) delete process.env.YTM_PATH_ONLY
+    else process.env.YTM_PATH_ONLY = saved.only
     killDaemon(runtime)
     rmSync(runtime, { recursive: true, force: true })
     rmSync(bin, { recursive: true, force: true })

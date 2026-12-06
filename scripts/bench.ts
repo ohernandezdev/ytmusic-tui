@@ -10,6 +10,12 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
+// /proc for RSS and CPU, Xvfb and /usr/bin/google-chrome for the browser side (docs/PLATFORMS.md).
+if (process.platform !== "linux") {
+  process.stderr.write("npm run bench measures through /proc, Xvfb and Google Chrome for Linux: it runs on Linux only.\n")
+  process.exit(2)
+}
+
 const ROOT = resolve(import.meta.dirname, "..")
 const VIDEO = process.env.BENCH_VIDEO ?? "4D7u5KF7SP8" // Daft Punk – Get Lucky, a public song
 const SECONDS = Number(process.env.BENCH_SECONDS ?? 60)

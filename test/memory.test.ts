@@ -10,12 +10,12 @@
  */
 import assert from "node:assert/strict"
 import { type ChildProcess, spawn, spawnSync } from "node:child_process"
-import { createReadStream, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
+import { createReadStream, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
 import { createServer, type Server } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { after, test } from "node:test"
-import { killDaemon, ROOT, sleep, waitFor } from "./helpers.ts"
+import { killDaemon, processTable, ptyCommand, ROOT, rssMb, sleep, waitFor } from "./helpers.ts"
 
 const BUDGET = { daemon: 150, tui: 120, mpv: 90, playing: 330, dj: 380 }
 const SECONDS = Number(process.env.YTM_MEMORY_SECONDS ?? 60)
@@ -33,44 +33,27 @@ after(async () => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true })
 })
 
-/** Children by parent pid, from /proc. */
+/** Children by parent pid (helpers' processTable: /proc on Linux, ps on macOS). */
+let table = processTable()
 function children(): Map<number, number[]> {
+  table = processTable()
   const out = new Map<number, number[]>()
-  for (const d of readdirSync("/proc")) {
-    if (!/^\d+$/.test(d)) continue
-    try {
-      const stat = readFileSync(`/proc/${d}/stat`, "utf8")
-      const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1])
-      if (!out.has(ppid)) out.set(ppid, [])
-      out.get(ppid)!.push(Number(d))
-    } catch {
-      // Gone.
-    }
+  for (const [pid, { ppid }] of table) {
+    if (!out.has(ppid)) out.set(ppid, [])
+    out.get(ppid)!.push(pid)
   }
   return out
 }
-const rssMb = (pid: number) => {
-  try {
-    return Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))?.[1] ?? 0) / 1024
-  } catch {
-    return 0
-  }
-}
-/** Proportional set size: shared library pages split among the processes that map them. */
+/** Proportional set size: shared library pages split among the processes that map them (Linux only). */
 const pssMb = (pid: number) => {
+  if (process.platform !== "linux") return 0
   try {
     return Number(/Pss:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/smaps_rollup`, "utf8"))?.[1] ?? 0) / 1024
   } catch {
     return 0
   }
 }
-const comm = (pid: number) => {
-  try {
-    return readFileSync(`/proc/${pid}/comm`, "utf8").trim()
-  } catch {
-    return ""
-  }
-}
+const comm = (pid: number) => table.get(pid)?.comm ?? ""
 
 type Roles = { tui: number; daemon: number; mpv: number; ffmpeg: number; other: number; total: number }
 
@@ -133,7 +116,8 @@ test(`memory budgets: TUI + daemon + mpv + decoder playing ${SECONDS} s, then a 
     YTM_LANG: "en",
     YTM_TEST_STREAM_URL: `http://127.0.0.1:${port}/song.webm`,
   }
-  tui = spawn("script", ["-qfec", `stty cols 160 rows 48; exec node ${join(ROOT, "dist", "main.js")}`, "/dev/null"], { env, stdio: ["pipe", "ignore", "ignore"] })
+  const [pty, ptyArgs] = ptyCommand(`stty cols 160 rows 48; exec node ${join(ROOT, "dist", "main.js")}`)
+  tui = spawn(pty, ptyArgs, { env, stdio: ["pipe", "ignore", "ignore"] })
   const saved = process.env.YTM_RUNTIME_DIR
   process.env.YTM_RUNTIME_DIR = runtime
   const { Client } = await import("../src/client.ts")

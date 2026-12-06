@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { basename, join, resolve } from "node:path"
 
 export const ROOT = resolve(import.meta.dirname, "..")
 export const YTM = join(ROOT, "bin", "ytm")
@@ -68,6 +68,50 @@ export function killDaemon(runtime: string): void {
     }
   }
   spawnSync("pkill", ["-KILL", "-f", "--", `input-ipc-server=[^ ]*/ytm-${pid}(-[0-9]+)?\\.sock`])
+}
+
+/**
+ * `script` running a shell command in a pseudo-terminal, as [file, args]. util-linux (Linux) takes
+ * the command with -c and flushes with -f; BSD script (macOS) takes it after the log file.
+ */
+export function ptyCommand(command: string, platform = process.platform): [string, string[]] {
+  if (platform === "linux") return ["script", ["-qfec", command, "/dev/null"]]
+  return ["script", ["-q", "/dev/null", "sh", "-c", command]]
+}
+
+/** Every process as pid → { ppid, comm }: /proc on Linux, `ps` elsewhere (macOS has no /proc). */
+export function processTable(platform = process.platform): Map<number, { ppid: number; comm: string }> {
+  const out = new Map<number, { ppid: number; comm: string }>()
+  if (platform === "linux") {
+    for (const d of readdirSync("/proc")) {
+      if (!/^\d+$/.test(d)) continue
+      try {
+        const stat = readFileSync(`/proc/${d}/stat`, "utf8")
+        const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1])
+        out.set(Number(d), { ppid, comm: readFileSync(`/proc/${d}/comm`, "utf8").trim() })
+      } catch {
+        // Gone.
+      }
+    }
+    return out
+  }
+  const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid=,comm="], { encoding: "utf8" })
+  for (const line of ps.stdout.split("\n")) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)
+    // BSD ps prints the executable's path as comm: its last component, like /proc/<pid>/comm.
+    if (m) out.set(Number(m[1]), { ppid: Number(m[2]), comm: basename(m[3]!.trim()) })
+  }
+  return out
+}
+
+/** A process's resident set in MB: VmRSS on Linux, `ps -o rss=` (KiB) elsewhere; 0 when gone. */
+export function rssMb(pid: number, platform = process.platform): number {
+  try {
+    if (platform === "linux") return Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))?.[1] ?? 0) / 1024
+    return Number(spawnSync("ps", ["-o", "rss=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim() || 0) / 1024
+  } catch {
+    return 0
+  }
 }
 
 export function sleep(ms: number): Promise<void> {

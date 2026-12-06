@@ -70,14 +70,16 @@ the next step, not a failure).
 
 ```sh
 ytm login                       # the Chrome profile Chrome last used
-ytm login --browser firefox     # or chrome:"Profile 2", chromium, brave, edge
+ytm login --browser firefox     # or chrome:"Profile 2", chromium, brave, edge, safari (macOS)
 ```
 
 Tell the user what it does before running it: it reads their YouTube cookies from their browser
 (through yt-dlp), keeps only the youtube.com and google.com ones in `~/.config/ytm/cookies.txt`
 (mode 0600), and sends them only to YouTube. Nothing leaves the machine otherwise; `ytm logout`
 deletes the file. They must be signed in to music.youtube.com in that browser first. On Linux
-the keyring may ask to unlock.
+the keyring may ask to unlock. On macOS, Chrome-family browsers trigger a Keychain prompt
+("Chrome Safe Storage": the user chooses Allow), and Safari needs Full Disk Access for the
+terminal app.
 
 It prints `Signed in as <name> (Premium|Free).` Signing in is optional: signed out, search and
 playback work, but there's no library, likes or taste for the DJ. `YTM_DEMO=1 ytm` shows a

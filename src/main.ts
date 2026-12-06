@@ -7,12 +7,12 @@ import type { Tier, TierInfo } from "./tier.ts"
 const DEMO = /^(1|true|yes)$/i.test(process.env.YTM_DEMO ?? "")
 
 async function login(args: string[]): Promise<number> {
-  const { cookieHeader, exportCookies } = await import("./auth.ts")
+  const { cookieHeader, exportCookies, loginNotice, notSignedInHelp } = await import("./auth.ts")
   const { detectTier } = await import("./tier.ts")
   const { YTMusic } = await import("./ytmusic.ts")
   const at = args.indexOf("--browser")
   const browser = at >= 0 ? (args[at + 1] ?? "chrome") : "chrome"
-  process.stdout.write(`Reading your YouTube cookies from ${browser} (stays on this machine: ${cookiesPath()}, mode 0600)…\n`)
+  process.stdout.write(`Reading your YouTube cookies from ${browser} (stays on this machine: ${cookiesPath()}, mode 0600)…\n${loginNotice(browser)}`)
   try {
     await exportCookies(browser)
   } catch (error) {
@@ -31,7 +31,7 @@ async function login(args: string[]): Promise<number> {
       // Not signed in after all.
     }
   }
-  process.stdout.write("Not signed in: open music.youtube.com in Chrome, sign in, and run ytm login again.\n")
+  process.stdout.write(`${notSignedInHelp(browser)}\n`)
   return 1
 }
 
@@ -76,7 +76,7 @@ async function doctor(args: string[]): Promise<number> {
 
 const USAGE = `Usage:
   ytm                         open the player
-  ytm login [--browser chrome|chrome:"Profile 2"|firefox|brave|edge] | logout | doctor [--json]
+  ytm login [--browser chrome|chrome:"Profile 2"|firefox|safari|brave|edge] | logout | doctor [--json]
   ytm now | search "<q>" | play "<q>" [--next|--queue] | queue [add "<q>"|rm <n>|clear]
   ytm pause | resume | toggle | next | prev | seek <s|+s|-s> | vol [<n>|+n|-n] | stop
   ytm mood <mood> [--reason "..."] [--now] [--agent] | moods | taste [--refresh] | history | dj on|off
@@ -89,6 +89,10 @@ const USAGE = `Usage:
 
 async function main(): Promise<number> {
   const [command, ...rest] = process.argv.slice(2)
+  // macOS: Homebrew's bin for mpv, ffmpeg and yt-dlp, and for the daemon this process may start.
+  const { childPath } = await import("./doctor.ts")
+  const path = childPath()
+  if (path !== undefined) process.env.PATH = path
   switch (command) {
     case undefined: {
       const { start } = await import("./tui/app.ts")

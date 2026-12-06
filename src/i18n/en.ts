@@ -147,7 +147,7 @@ export const en = {
   "fault.daemon.help": "Press R to start it again",
   "fault.mpv.short": "mpv missing",
   "fault.mpv.title": "The player (mpv) is missing",
-  "fault.mpv.help": "Install it with `sudo apt install mpv`, then press R",
+  "fault.mpv.help": "Install it with `{cmd}`, then press R",
   "fault.audio.short": "No sound",
   "fault.audio.title": "No sound device found",
   "fault.audio.help": "Check that PipeWire or PulseAudio is running, then press R",

@@ -1,9 +1,9 @@
 import { type ChildProcess, spawn } from "node:child_process"
 import { existsSync, rmSync } from "node:fs"
 import { connect, type Socket } from "node:net"
-import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { findExecutable } from "./doctor.ts"
+import { findExecutable, installHint } from "./doctor.ts"
+import { ipcDir } from "./paths.ts"
 import { SIGNED_OUT_FORMAT } from "./stream.ts"
 
 export interface PlayerEvents {
@@ -59,9 +59,9 @@ export class Player {
     this.events = events
     this.volume = volume
     this.available = findExecutable("mpv") !== null
-    const dir = process.env.XDG_RUNTIME_DIR || tmpdir()
     instances++
-    this.socketPath = join(dir, instances === 1 ? `ytm-${process.pid}.sock` : `ytm-${process.pid}-${instances}.sock`)
+    const name = instances === 1 ? `ytm-${process.pid}.sock` : `ytm-${process.pid}-${instances}.sock`
+    this.socketPath = join(ipcDir(name), name)
   }
 
   /** Starts mpv when it's first needed (or ahead of time, to save its start-up later). */
@@ -69,7 +69,7 @@ export class Player {
     if (this.ready) return this.ready
     this.ready = new Promise<void>((resolve, reject) => {
       const mpv = findExecutable("mpv")
-      if (!mpv) return reject(new Error("mpv not found: sudo apt install mpv"))
+      if (!mpv) return reject(new Error(`mpv not found: ${installHint("mpv")}`))
       rmSync(this.socketPath, { force: true })
       const ytdlp = findExecutable("yt-dlp")
       const raw = ["js-runtimes=node"]

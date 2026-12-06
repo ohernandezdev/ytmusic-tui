@@ -45,7 +45,8 @@ export async function agentCommand(args: string[]): Promise<number> {
   if (action === "install") {
     mkdirSync(join(homedir(), ".claude", "skills"), { recursive: true })
     if (!exists(skillTarget)) {
-      symlinkSync(skillSource, skillTarget)
+      // A junction on Windows (no admin rights needed); the type is ignored elsewhere.
+      symlinkSync(skillSource, skillTarget, "junction")
       process.stdout.write(`Skill: ${skillTarget} → ${skillSource}\n`)
     } else if (isOurSkill(skillTarget)) process.stdout.write(`Skill: already installed at ${skillTarget}\n`)
     else {

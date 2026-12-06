@@ -769,7 +769,7 @@ export const ACTIONS: ActionDef[] = [
     cls: "account",
     label: "action.login",
     group: "view",
-    args: [{ name: "browser", type: "string", optional: true, flags: { "--browser": "" }, description: "chrome (default), chrome:\"Profile 2\", firefox…" }],
+    args: [{ name: "browser", type: "string", optional: true, flags: { "--browser": "" }, description: "chrome (default), chrome:\"Profile 2\", firefox, safari…" }],
     keys: [{ key: "C-l" }],
     mouse: "click the Sin cuenta badge",
     cli: ["login"],

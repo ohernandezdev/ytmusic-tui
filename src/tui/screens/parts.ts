@@ -5,6 +5,7 @@
 import { capOf, joinCaps, keyOf } from "../../actions/keys.ts"
 import { clock, hasString, type StringId, t } from "../../i18n/index.ts"
 import { translateReason } from "../../i18n/reasons.ts"
+import { installHint } from "../../doctor.ts"
 import {
   agentTag,
   badge,
@@ -240,7 +241,8 @@ function emptyBlock(v: VM, x: number, y: number, w: number): void {
 export function faultHelp(v: VM): string {
   const f = v.fault!
   if (f.id === "blocked") return t(v.s.remote.demo ? "fault.blocked.helpDemo" : v.s.signedIn ? "fault.blocked.helpSigned" : "fault.blocked.help")
-  return t(`fault.${f.id}.help` as StringId)
+  // The install command for this system (apt, dnf, pacman, brew), not one distribution's.
+  return t(`fault.${f.id}.help` as StringId, f.id === "mpv" ? { cmd: installHint("mpv") } : undefined)
 }
 
 /**

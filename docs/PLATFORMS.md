@@ -1,0 +1,219 @@
+# Platforms: Linux, macOS, Windows
+
+Status, 2026-12-06: Linux is tested. macOS is audited and fixed from Linux, and waits for the
+owner's test on a real Mac (§5). Windows isn't supported yet (WSL works): §4 lists what a native
+port needs, and nothing added here makes it harder.
+
+`npm run check:macos` (scripts/check-platform.ts, run by `npm test` in test/platform.test.ts)
+fails when runtime code (src/, bin/ytm) adds a Linux-only call without a platform branch: /proc
+and /sys, fixed Linux paths (/usr/bin, /run/user, /etc), freedesktop tools (xdg-open, fc-cache,
+notify-send, playerctl, gdbus), D-Bus, process tools whose flags differ between GNU and BSD
+(pgrep, ps, script, stty, which), GNU-only flags (sed -i, grep -P, readlink -f), POSIX ids
+without `?.` (process.getuid), and signals Windows lacks. A hit passes when the line, or one of
+the 8 above it, tests `process.platform`, or when the line says `platform-ok: <why>`; a file that
+runs on one OS only says `platform-only: <os>` in its first 20 lines.
+
+## 1. Summary
+
+| Area | Found | Fixed here | Needs a real Mac | Handed off / by design |
+|---|---|---|---|---|
+| Paths and sockets (P) | 5 | 3 | 1 | 1 by design |
+| Tools on PATH (T) | 5 | 4 | 1 | — |
+| `ytm doctor` (D) | 5 | 4 | 1 | — |
+| `ytm login` cookies (L) | 4 | 3 | 2 | — |
+| Processes and signals (S) | 4 | 0 | 1 | 3 fine as is |
+| Fonts (F) | 5 | 0 | 1 | 4 → feat/fidelity |
+| Terminals and keys (X) | 9 | 1 | 6 | 7 → feat/fidelity |
+| Tests and scripts (Q) | 9 | 4 | 2 | 3 Linux-only dev tooling |
+| Node APIs (N) | 5 | 2 | — | 3 fine as is |
+| **Total** | **51** | **21** | | |
+
+"Needs a real Mac" overlaps the other columns: a fix made here can still need the Mac to confirm.
+
+## 2. Audit
+
+Line numbers are on this branch (feat/macos); "was" points at main before it.
+
+### P: paths and sockets
+
+| # | Where | Linux | macOS | Fix |
+|---|---|---|---|---|
+| P1 | src/paths.ts:28 (was :10) | `$XDG_RUNTIME_DIR/ytm` (/run/user/1000) | No XDG_RUNTIME_DIR: the socket went to `$TMPDIR/ytm-<uid>/ytm`, and macOS's dirhelper deletes files in `$TMPDIR` nobody opened for 3 days, so a daemon playing for days would lose its socket and every client would start a second daemon. | **Fixed.** macOS: `${XDG_STATE_HOME:-~/.local/state}/ytm/run`. Linux unchanged (test: platform.test.ts "paths"). |
+| P2 | src/paths.ts:9, :39 | `sun_path` is 108 bytes | 104 bytes; a long `$TMPDIR` or home made `listen()` fail with an unclear error. | **Fixed.** `pickRuntimeDir` takes the first candidate whose `ytm.sock` fits (XDG_RUNTIME_DIR, the state dir on macOS, `$TMPDIR`, `/tmp`). |
+| P3 | src/player.ts:62 (was :62), src/paths.ts:64 | mpv's IPC socket in `$XDG_RUNTIME_DIR` | In `$TMPDIR` (~49 bytes + `ytm-<pid>.sock`: fits). dirhelper deleting it later is harmless: the daemon keeps its connection open. | **Fixed** (guard): falls back to `/tmp` if the name wouldn't fit. |
+| P4 | src/config.ts:6, src/paths.ts:71, src/art.ts:54, src/ui/icons/raster.ts:20, src/ytmusic.ts:164 | XDG dirs | ~/.config/ytm, ~/.local/state/ytm, ~/.cache/ytm, not ~/Library/…. | **By design**, kept: the README, the skill and the agents' instructions name these paths, and CLI tools on macOS (gh, git, nvim) use the same. |
+| P5 | src/paths.ts, src/daemon.ts:164 | Unix socket, chmod 0600 | Same (works). | Windows: §4 W1. |
+
+### T: tools on PATH
+
+| # | Where | Linux | macOS | Fix |
+|---|---|---|---|---|
+| T1 | src/doctor.ts:13 (was :8) | PATH + ~/.local/bin | Homebrew's bin (/opt/homebrew/bin on Apple Silicon, /usr/local/bin on Intel) is on PATH only in a login shell: Claude Desktop, an app from the Dock or launchd get `/usr/bin:/bin:/usr/sbin:/sbin`, so mpv, ffmpeg and yt-dlp were "missing". | **Fixed.** `extraBinDirs` adds `$HOMEBREW_PREFIX/bin`, /opt/homebrew/bin, /usr/local/bin, /opt/local/bin (MacPorts) on macOS. `YTM_PATH_ONLY=1` turns it off (tests). |
+| T2 | src/doctor.ts:54, src/main.ts:93 | children inherit the session PATH | mpv runs yt-dlp, yt-dlp runs `node` (`--js-runtimes node`), and none of them search Homebrew's dir. | **Fixed.** `childPath()`: on macOS PATH gets the missing extra dirs and this Node's directory appended, once, at startup (so the daemon, mpv and yt-dlp inherit it). Linux PATH unchanged. |
+| T3 | src/doctor.ts:24 | — | — | **Fixed** for Windows: `findExecutable` tries PATHEXT (`mpv.exe`). |
+| T4 | src/launch.ts:32 (was :35) | `/(^|\/)node$/` on execPath | Same. Windows: `node.exe` and `\` failed it, so the daemon would run on a PATH lookup. | **Fixed.** `isNode()` on the basename; `windowsHide: true` on the detached daemon (no console window on Windows, ignored elsewhere). |
+| T5 | src/launch.ts:16 | glibc `MALLOC_*` for the daemon | libmalloc ignores them. | Fine as is. Memory on macOS: the owner's run of `ytm now` / Activity Monitor (§5 step 9). |
+
+### D: `ytm doctor`
+
+| # | Where | Linux | macOS | Fix |
+|---|---|---|---|---|
+| D1 | src/doctor.ts:81 | apt/dnf/pacman hints | `brew install mpv` / `brew install ffmpeg` (already). Node: now `brew install node`. | **Fixed** (node hint). |
+| D2 | src/doctor.ts:170 | `secretstorage` line | No line: Chrome's key is in the Keychain, read with `security`, no Python package. | Already right; now tested. |
+| D3 | src/doctor.ts:108 | `uv tool install yt-dlp --with yt-dlp-ejs --with secretstorage` | `uv tool install yt-dlp --with yt-dlp-ejs`, prefixed `brew install uv && ` when uv is missing. | **Fixed.** |
+| D4 | src/i18n/en.ts:150, es.ts:152, src/player.ts:72 | The mpv-missing help said `sudo apt install mpv` on every system (wrong on Fedora and Arch too). | Said apt. | **Fixed.** `{cmd}` from `installHint("mpv")` (src/tui/screens/parts.ts:241). |
+| D5 | src/doctor.ts:124 | — | Option+letter types a character (⌥V is √) in Terminal.app, iTerm2, Ghostty and kitty by default, so every Alt shortcut (Alt+V, Alt+E, Alt+B, Alt+H, Alt+G) never arrives. | **Fixed (hint)**: on macOS `ytm doctor` prints `--  keys …` with the setting for the terminal it runs in (TERM_PROGRAM). WezTerm's left Option already sends Alt. The keys themselves: X7. |
+
+### L: `ytm login` (yt-dlp `--cookies-from-browser`)
+
+| # | Where | Linux | macOS | Fix |
+|---|---|---|---|---|
+| L1 | src/auth.ts:85, src/main.ts:15 | GNOME keyring / KWallet via secretstorage | Chrome, Brave, Edge, Chromium keep the cookie key in the Keychain ("Chrome Safe Storage"); macOS shows a password prompt for `security` the first time. Deny → cookies can't be decrypted → "not signed in". | **Fixed (messages)**: `ytm login` says the prompt is coming; a Keychain error and "not signed in" say to choose Allow. Needs the Mac: the prompt's real wording. |
+| L2 | src/auth.ts:93, src/main.ts:79, src/actions/registry.ts:772 | — | `--browser safari` reads `~/Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies`, which needs Full Disk Access for the terminal app (EPERM "Operation not permitted" otherwise). | **Fixed (messages)**: `safari` in the usage, the login action and the skill; the EPERM error says how to grant Full Disk Access. Needs the Mac. |
+| L3 | src/auth.ts:101 (was src/main.ts:34) | "open music.youtube.com in Chrome" for any browser | same | **Fixed**: names the browser used. |
+| L4 | src/auth.ts:50, :64 | `~/.config/google-chrome/Local State` | `~/Library/Application Support/Google/Chrome/Local State` (already right, also Brave/Edge/Chromium). Firefox's profiles: yt-dlp finds `~/Library/Application Support/Firefox/Profiles` itself. | Fine as is. |
+
+### S: processes and signals
+
+| # | Where | Note |
+|---|---|---|
+| S1 | src/daemon.ts:47, src/tui/app.ts:2463 | SIGTERM/SIGINT/SIGHUP: same on macOS. Windows can't deliver SIGTERM to Node (`kill` there terminates): §4 W3. |
+| S2 | src/player.ts:97, :307 | mpv is SIGKILLed when the daemon exits, SIGTERM then SIGKILL on quit: same on macOS. |
+| S3 | src/launch.ts:45 | `detached: true` makes the daemon a process group leader on macOS too (test/helpers.ts kills `-pid`). |
+| S4 | — | No `open` / `xdg-open` anywhere in runtime code (grep): nothing to branch. Needs the Mac: whether mpv (`--no-video --idle`) shows a Dock icon (§5 step 6). |
+
+### F: fonts (src/fonts.ts belongs to feat/fidelity: report only, §3)
+
+| # | Where | macOS |
+|---|---|---|
+| F1 | src/fonts.ts:15 | Installs to `$XDG_DATA_HOME/fonts/ytm-nerd-symbols` (~/.local/share/fonts): CoreText never looks there. macOS: `~/Library/Fonts`. |
+| F2 | src/fonts.ts:33 | `fc-cache`: not on macOS (its failure is already ignored). CoreText picks a new file in ~/Library/Fonts up by itself; skip it on darwin. check:macos lists this as its only KNOWN entry. |
+| F3 | src/fonts.ts:27 | `tar -xJf`: macOS's bsdtar reads xz (also Windows 10+ tar.exe). Fine. |
+| F4 | src/fonts.ts:32 | `renameSync` from `$TMPDIR` (EXDEV fix in progress on feat/fidelity): on macOS `$TMPDIR` is /var/folders on the Data volume, usually the same as home, but copy + unlink is the safe path. |
+| F5 | — | Ghostty, kitty and WezTerm on macOS ship the Nerd Font symbols built in; Terminal.app and iTerm2 need the install (CoreText's fallback finds them in ~/Library/Fonts). "Icons: auto" can be `nerd` on those three without asking. |
+
+### X: terminals and keys (terminal detection belongs to feat/fidelity: report only, §3)
+
+| # | Terminal (TERM_PROGRAM / TERM) | Colors | Images | Notes |
+|---|---|---|---|---|
+| X1 | Terminal.app (`Apple_Terminal` / xterm-256color) | No COLORTERM → the renderer (tui `colorDepthOf`) uses 256 colors. macOS 26 Terminal is reported to draw 24-bit color, but reports conflict by build (466 vs 470) and nothing confirms it sets COLORTERM. | No kitty, no sixel → sextants. | Owner checks `echo $COLORTERM $TERM_PROGRAM_VERSION` (§5). |
+| X2 | Terminal.app | | Menlo and SF Mono lack the sextant block (U+1FB00) and octants (U+1CD00): CoreText fallback may draw them from another font, with a different width or not at all. PLAUSIBLE. | Profile suggestion: `half` (▀, in Menlo) for Apple_Terminal until the screenshot says sextants look right. |
+| X3 | iTerm2 (`iTerm.app`, LC_TERMINAL=iTerm2 / xterm-256color) | COLORTERM=truecolor | DA1 advertises sixel (attribute 4), so `auto` picks sixel; recent reports say its sixel doesn't move the cursor like xterm's. Its own protocol is OSC 1337 inline images (the `iterm` setting, not drawn yet). | Needs the Mac: the cover in `auto`. |
+| X4 | Ghostty (`ghostty` / xterm-ghostty) | truecolor | kitty graphics (same as Linux). | Same code path as the owner's Linux Ghostty. |
+| X5 | kitty (xterm-kitty) | truecolor | kitty graphics. | Same as Linux. |
+| X6 | WezTerm (`WezTerm` / xterm-256color) | truecolor | tui sends kitty only for kitty/Ghostty → sextants (sixel when DA1 says so). | Could be `sixel` by profile. |
+| X7 | all but WezTerm | | | Alt shortcuts need Option-as-Alt (D5). Fix in the key handling, beyond doctor's hint: either a non-Alt chord for each panel toggle (the Windows menu `W` already reaches them all) or accept the characters a US layout types (⌥V √, ⌥B ∫, ⌥H ˙, ⌥G ©; ⌥E is a dead key and can't be mapped). Owner's layout is Spanish ISO: only a real Mac tells which characters arrive. |
+| X8 | Terminal.app | | | Focus reporting (?1004) and CSI 16t (cell size): unknown answers; the code has defaults for both. |
+| X9 | tmux on macOS | | | Same as Linux (`mux` → no kitty images). |
+
+### Q: tests and scripts
+
+| # | Where | Note | Fix |
+|---|---|---|---|
+| Q1 | test/memory.test.ts:37 (was :37–71) | Read /proc (pid tree, VmRSS, comm, PSS). | **Fixed**: test/helpers.ts `processTable` and `rssMb` use `ps -A -o pid=,ppid=,comm=` and `ps -o rss=` off Linux (cross-checked against /proc in platform.test.ts); PSS is Linux-only (printed as 0). The budgets are calibrated on Linux; macOS counts RSS differently, so a miss there is a number to look at, not a bug. |
+| Q2 | test/memory.test.ts:119 (was :136), scripts/bench.ts:125 | `script -qfec "<cmd>" /dev/null` is util-linux syntax; BSD script takes `script -q /dev/null sh -c "<cmd>"`. | **Fixed** in the test (`ptyCommand`); bench keeps util-linux syntax behind its Linux-only guard (Q5). |
+| Q3 | test/faults.test.ts:62 (was :59) | Symlinked `/usr/bin/ffmpeg` (Homebrew's is elsewhere); expected `sudo apt` in the help. | **Fixed**: `findExecutable("ffmpeg")`, `YTM_PATH_ONLY=1`, the help checked against `installHint` off apt. |
+| Q4 | test/helpers.ts:70 | `pkill -KILL -f -- <ERE>`: BSD pkill takes the same flags and extended regexes. | Fine; confirm on the Mac. |
+| Q5 | scripts/bench.ts:14 | /proc, `getconf CLK_TCK`, Xvfb, /usr/bin/google-chrome. | **Fixed**: says it's Linux-only and exits 2 off Linux. |
+| Q6 | scripts/ghostty.ts, shots-ghostty.ts, thumbs-ghostty.ts | Xvfb and /tmp/.X11-unix: Linux-only dev tooling (feat/fidelity's). | Untouched. |
+| Q7 | scripts/ansi-png.ts:21 | `~/.cache/ms-playwright` and `chrome-headless-shell-linux64`; macOS: `~/Library/Caches/ms-playwright`, `chrome-headless-shell-mac-arm64`. | Report only (shots tooling). |
+| Q8 | test/static.test.ts:8, test/public.test.ts, test/dj.test.ts, test/mcp.test.ts, test/queue.test.ts | Need the real account (cookies, taste): 9 tests fail signed out on main and on this branch alike. | Owner's run. |
+| Q9 | test/dj.test.ts:16 | Reads ~/.local/state/ytm/history.jsonl: same path on macOS (P4). | Fine. |
+
+### N: Node APIs
+
+| # | Note |
+|---|---|
+| N1 | `fs.watch`: not used. |
+| N2 | `process.getuid` only as `getuid?.()` (src/paths.ts; tui's agent/serve.js too): Windows-safe. check:macos enforces it. |
+| N3 | Path separators: `isNode` (T4) was the only `/` assumption; check-platform normalizes `\`. |
+| N4 | src/agent.ts:49: the skill symlink is a `junction` on Windows (no admin rights); the type is ignored elsewhere. **Fixed.** |
+| N5 | `chmod`/`mode` 0600/0700: no-ops on Windows, effective on macOS. Fine. |
+
+## 3. Handoff to feat/fidelity (fonts and terminal profiles)
+
+What macOS needs, for the branch that owns src/fonts.ts and terminal detection:
+
+1. **Fonts (F1, F2, F4, F5).** On darwin, `fontsDir()` = `~/Library/Fonts` (files directly in it,
+   named `SymbolsNerdFont-Regular.ttf` / `SymbolsNerdFontMono-Regular.ttf`); no `fc-cache`; copy +
+   unlink instead of rename. "Installed?" = those files exist there (no `fc-list` on macOS). Then
+   remove the `src/fonts.ts` KNOWN entry in scripts/check-platform.ts (the check fails on a stale
+   entry, so it will say so). Icons `auto` → `nerd` without an install when TERM_PROGRAM is
+   `ghostty` / `WezTerm` or TERM is `xterm-kitty` (built-in symbols).
+2. **Profiles.** Keyed on TERM_PROGRAM (Apple_Terminal, iTerm.app, WezTerm, ghostty) plus TERM
+   (xterm-kitty, xterm-ghostty) and LC_TERMINAL=iTerm2 (survives ssh):
+   - Apple_Terminal: 256 colors unless COLORTERM says truecolor; images `half` (X2); no kitty, no sixel.
+   - iTerm.app: truecolor; images: OSC 1337 once the renderer can send it, else sextants rather
+     than DA1's sixel until the Mac shows sixel placing right (X3).
+   - WezTerm: truecolor; sixel (DA1) or sextants.
+   - Ghostty / kitty: unchanged (kitty graphics).
+3. **Keys (X7).** The Alt panel toggles don't arrive on macOS by default; doctor now prints the
+   per-terminal setting (D5). The real fix is in the key layer: see X7.
+
+## 4. Windows (not now; nothing here blocks it)
+
+| # | What | Native Windows needs |
+|---|---|---|
+| W1 | Daemon socket (src/paths.ts) | A named pipe, `\\.\pipe\ytm-<user>` (net.Server listens on it the same way); no chmod; no pidfile cleanup by path. |
+| W2 | mpv IPC (src/player.ts) | mpv's `--input-ipc-server` takes a pipe name on Windows (`\\.\pipe\ytm-mpv-<pid>`). |
+| W3 | Shutdown (src/daemon.ts:47) | SIGTERM can't be delivered: stop through the `quit` RPC; SIGINT/SIGBREAK for the console. |
+| W4 | Cookies | yt-dlp reads Chrome's key through DPAPI; Chrome ≥ 127's app-bound encryption blocks it: Firefox or a cookies.txt. |
+| W5 | Tools | `winget install mpv ffmpeg` (or scoop), `uv tool install yt-dlp --with yt-dlp-ejs`; findExecutable already tries PATHEXT. |
+| W6 | Terminal | Windows Terminal: truecolor, sixel since 1.22; `TERM` is unset (detect WT_SESSION). |
+| W7 | Media keys | SMTC (SystemMediaTransportControls) through a small helper (§6). |
+
+Already Windows-neutral: `getuid?.()`, PATHEXT lookup, `isNode`, `windowsHide`, junction symlink,
+`os.tmpdir()`, `path.join` everywhere, and check:macos rejects new Unix-only calls.
+
+## 5. macOS test plan (owner, on the Mac)
+
+Use a terminal you don't mind changing settings in. Screenshots: ⌘⇧4, then Space, then click the
+window (keeps the window's own frame). Put them in `docs/screens/macos/` with the names below.
+
+1. **Install.**
+   ```sh
+   brew install node mpv ffmpeg uv
+   uv tool install yt-dlp --with yt-dlp-ejs
+   npm i -g @ohernandezdev/ytm      # or, from a checkout: npm link
+   ```
+   (Node must be ≥ 24: `node -v`.)
+2. **Doctor.** `ytm doctor` → every requirement `ok`, no `secretstorage` line, a `--  keys` line
+   naming your terminal's Option setting. Screenshot `doctor.png`. Then also from a minimal PATH,
+   the way an app from the Dock starts it: `env -i HOME="$HOME" PATH=/usr/bin:/bin "$(which node)" "$(which ytm)" doctor` → still `ok` for mpv, ffmpeg and yt-dlp.
+3. **Login with Chrome.** `ytm login` → it warns about the Keychain; macOS asks for "Chrome Safe
+   Storage": choose Always Allow → "Signed in as … (Premium)". Screenshot the prompt (`keychain.png`).
+   Then `ytm logout`, run `ytm login` again and choose **Deny** once: the message must say to
+   choose Allow. Finish signed in.
+4. **Login with Safari.** `ytm login --browser safari` without Full Disk Access → the error says how
+   to grant it (`safari-fda.png`). Grant it to the terminal (System Settings › Privacy & Security ›
+   Full Disk Access), quit and reopen the terminal, run it again → signed in.
+5. **Play from the CLI.** `ytm play "daft punk get lucky"`, `ytm now`, `ytm pause`, `ytm resume`,
+   `ytm next`, `ytm vol 30`. Audio plays through the Mac's output.
+6. **Daemon and mpv.** `ls ~/.local/state/ytm/run/` → `ytm.sock` and `ytm.pid` (not in $TMPDIR).
+   Check the Dock while music plays: an mpv icon there is a finding (`dock.png` if so). `ytm quit`
+   → `pgrep -l mpv` prints nothing.
+7. **The TUI, per terminal**, at 160×48 or larger (Desktop layout) and once at 100×30 (Laptop):
+   `ytm`, play something, open the visualizer (Alt+V), the queue (Alt+E), Settings › Images.
+   - **Terminal.app**: first `echo $COLORTERM $TERM_PROGRAM_VERSION` (write it down). Screenshot
+     `terminal-desktop.png`, `terminal-laptop.png`. Look at: the cover (sextants or tofu?), colors
+     banded (256) or smooth, icons. Do Alt+V with "Use Option as Meta key" **off** first (write
+     down what happens), then on.
+   - **iTerm2**: `iterm-desktop.png`, `iterm-laptop.png`. Look at the cover in Images `auto`
+     (sixel): placed right, or offset/scrolling? Then Images `sextant` for comparison.
+   - **Ghostty**: `ghostty-desktop.png`, `ghostty-laptop.png`: should match Linux Ghostty (kitty
+     covers). Alt keys with `macos-option-as-alt = left`.
+8. **Fonts.** `ytm fonts install` in Terminal.app, reopen, Settings › Icons `nerd`: icons drawn?
+   (Expected to fail until §3.1 lands; screenshot `fonts-terminal.png` either way.)
+9. **Agent.** `ytm agent install` → `~/.claude/skills/ytm-dj` links to the package's skill and
+   `claude mcp list` shows `ytm`. In Claude Code: "put some focus music on". For Claude Desktop
+   (a GUI app with a minimal PATH), register `"command": "/opt/homebrew/bin/node", "args":
+   ["/opt/homebrew/bin/ytm", "mcp"]` (Intel: /usr/local/bin) and ask for music there too.
+10. **Tests.** In a checkout: `npm ci && npm test` (the 9 account tests need your login) and
+    `npm run check:macos`. Send the summary lines (`ℹ pass`, `ℹ fail`) and any failure. Memory
+    budgets (test/memory.test.ts) are calibrated on Linux: send the numbers it prints even if green.
+11. **Media keys** (§6): play/pause, next, previous on the keyboard with the TUI closed.
+
+## 6. Media keys
+
+Planned in the media-keys task (feat/media-keys): Linux MPRIS2 on the session bus; this section
+gets the macOS and Windows plan there.

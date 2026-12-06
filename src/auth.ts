@@ -72,6 +72,41 @@ export function resolveBrowser(browser: string): string {
   return browser
 }
 
+const CHROMIUM = new Set(Object.keys(CHROMIUM_DIRS))
+const browserName = (browser: string) => browser.split(":")[0]!.toLowerCase()
+const LABELS: Record<string, string> = { chrome: "Chrome", chromium: "Chromium", brave: "Brave", edge: "Microsoft Edge", safari: "Safari", firefox: "Firefox" }
+const labelOf = (name: string) => LABELS[name] ?? name
+
+/**
+ * What `ytm login` says before reading the cookies. On macOS, Chromium browsers keep their cookie
+ * key in the Keychain ("Chrome Safe Storage"): yt-dlp asks `security` for it, and macOS shows a
+ * prompt for the login password the first time.
+ */
+export function loginNotice(browser: string, platform = process.platform): string {
+  const name = browserName(browser)
+  if (platform === "darwin" && CHROMIUM.has(name)) return "macOS may ask for your login password so yt-dlp can read the browser's cookie key from the Keychain: choose Always Allow (or Allow).\n"
+  if (platform === "darwin" && name === "safari") return "Safari's cookies need Full Disk Access for this terminal (System Settings › Privacy & Security › Full Disk Access).\n"
+  return ""
+}
+
+/** A yt-dlp cookie error, with what fixes it on this system. */
+export function explainLoginError(browser: string, message: string, platform = process.platform): string {
+  const name = browserName(browser)
+  if (platform === "darwin" && name === "safari" && /Operation not permitted|PermissionError|Errno 1\b/i.test(message))
+    return `${message}\nGive your terminal app Full Disk Access (System Settings › Privacy & Security › Full Disk Access), quit and reopen it, then run ytm login --browser safari again.`
+  if (platform === "darwin" && CHROMIUM.has(name) && /keychain|Safe Storage|encryption key/i.test(message))
+    return `${message}\nRun ytm login again and choose Allow when macOS asks for the Keychain item "${labelOf(name)} Safe Storage".`
+  return message
+}
+
+/** What to do when the cookies were read but YouTube says nobody is signed in. */
+export function notSignedInHelp(browser: string, platform = process.platform): string {
+  const name = browserName(browser)
+  const label = labelOf(name)
+  const keychain = platform === "darwin" && CHROMIUM.has(name) ? " If you chose Deny on the Keychain prompt, run it again and choose Allow." : ""
+  return `Not signed in: open music.youtube.com in ${label}, sign in, and run ytm login again.${keychain}`
+}
+
 /** Exports the browser's cookies with yt-dlp and saves the YouTube/Google ones. */
 export async function exportCookies(browser: string): Promise<void> {
   browser = resolveBrowser(browser)
@@ -105,7 +140,7 @@ export async function exportCookies(browser: string): Promise<void> {
             // Nothing written.
           }
           if (written && errors.length === 0) resolve()
-          else reject(new Error(errors[0]?.replace(/^ERROR:\s*/, "") || error?.message || "yt-dlp could not read the browser's cookies"))
+          else reject(new Error(explainLoginError(browser, errors[0]?.replace(/^ERROR:\s*/, "") || error?.message || "yt-dlp could not read the browser's cookies")))
         },
       )
     })

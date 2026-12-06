@@ -51,7 +51,8 @@ $ ytm
 (`pipx install yt-dlp && pipx inject yt-dlp yt-dlp-ejs secretstorage` works too.) yt-dlp needs
 `yt-dlp-ejs` to solve YouTube's JavaScript challenges (without it there are no audio formats) and,
 on Linux, `secretstorage` to decrypt Chrome's cookies. Distribution packages of yt-dlp are often
-too old. Linux is tested; macOS should work but is untested; on Windows, use WSL.
+too old. Linux is tested; macOS is audited but not yet tested on a Mac ([docs/PLATFORMS.md](docs/PLATFORMS.md));
+on Windows, use WSL.
 
 Try it without an account: `YTM_DEMO=1 ytm` shows a made-up library (invented playlists of
 well-known songs) and plays without signing in.

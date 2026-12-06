@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
 import { connect } from "node:net"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import { findExecutable } from "./doctor.ts"
 import { socketPath } from "./paths.ts"
 
@@ -28,16 +28,21 @@ export function daemonAlive(path = socketPath()): Promise<boolean> {
   })
 }
 
+/** Whether an executable is Node itself (`node`, `node.exe`, `node24`…), not a native build of ytm. */
+export function isNode(execPath: string): boolean {
+  return /^node(\d+)?(\.exe)?$/i.test(basename(execPath))
+}
+
 /** Starts the daemon in the background and waits until it answers. */
 export async function startDetached(): Promise<void> {
   if (await daemonAlive()) return
   // main.ts from a checkout, main.js from the npm package's dist/.
   const main = join(import.meta.dirname, import.meta.filename.endsWith(".ts") ? "main.ts" : "main.js")
   // From a native build, process.execPath is the build itself: the daemon runs on Node.
-  const node = /(^|\/)node$/.test(process.execPath) ? process.execPath : (findExecutable("node") ?? "node")
+  const node = isNode(process.execPath) ? process.execPath : (findExecutable("node") ?? "node")
   // A small young generation: the daemon allocates little per second, and V8's default (up to
   // 32 MB a semi-space on a big machine) only holds garbage in RSS (docs/BENCHMARK.md, memory).
-  const child = spawn(node, [`--max-semi-space-size=${DAEMON_SEMI_SPACE_MB}`, main, "daemon"], { detached: true, stdio: "ignore", env: { ...DAEMON_MALLOC, ...process.env } })
+  const child = spawn(node, [`--max-semi-space-size=${DAEMON_SEMI_SPACE_MB}`, main, "daemon"], { detached: true, stdio: "ignore", windowsHide: true, env: { ...DAEMON_MALLOC, ...process.env } })
   child.unref()
   const started = Date.now()
   while (Date.now() - started < 8000) {
