@@ -17,8 +17,11 @@ Deterministic where possible: `YTM_OFFLINE=1` (only with `YTM_TEST_CLOCK=1` and 
 gives the daemon an offline catalog built from the demo library (search, radio, artist, album,
 home), and `YTM_TEST_STREAM_URL` plays a local file. No test anchors on live YouTube content.
 
+Added mid-task by the coordinator: a fresh player's first q, signed-out moods.
+
 ## Tasks / evidence
-See the report table in `docs/qa-round/known-bugs.md` (filled as each group lands).
+Done. The table (bug, still reproduced?, fix, commit, test) and the Ghostty captures are in
+`docs/qa-round/known-bugs.md`. Every fix's test was run without the fix and failed.
 
 ## Next step
-Group 1 (daemon/agent), group 2 (CLI/MCP), group 3 (TUI), screenshots, report.
+None for this task: the final blind QA round.
