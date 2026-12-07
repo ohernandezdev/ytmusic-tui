@@ -119,6 +119,14 @@ SHOTS.push(
   { name: "r3-windows-menu-160x48", cols: 160, rows: 48, ui: ["windows"], keys: ["Down"] },
   { name: "r3-help-160x48", cols: 160, rows: 48, ui: ["help"] },
   { name: "r3-toast-terrain-160x48", cols: 160, rows: 48, before: [["panel", "queue", "off"]] },
+  // QA round 3 core fixes (docs/qa-round/r3-fix-core.md): one queue numbering (▶ 1, then 2), the
+  // remove-playing toast's key, Settings › DJ's agent undo (off with no agent change).
+  { name: "r3c-queue-160x48", cols: 160, rows: 48, before: [["queue", "add", "tycho awake"], ["view", "queue"]] },
+  { name: "r3c-search-q-160x48", cols: 160, rows: 48, before: [["queue", "add", "tycho awake"], ["view", "search"]], keys: ["t", "y", "c", "h", "o", "space", "a", "w", "a", "k", "e", "Return"] },
+  { name: "r3c-mini-40x10", cols: 40, rows: 10 },
+  { name: "r3c-remove-again-160x48", cols: 160, rows: 48, before: [["view", "queue"]], keys: ["Tab", "Up", "Delete"] },
+  { name: "r3c-settings-dj-160x48", cols: 160, rows: 48, before: [["settings"]], keys: ["Down", "Down", "Down", "Down", "Down", "Right"] },
+  { name: "r3c-settings-dj-agent-160x48", cols: 160, rows: 48, before: [["queue", "add", "kerala", "--agent", "--user-asked", "--reason", "calm"], ["settings"]], keys: ["Down", "Down", "Down", "Down", "Down", "Right"] },
 )
 
 /** ref | ytm, the ref scaled to the capture's height, into docs/fidelity. */
