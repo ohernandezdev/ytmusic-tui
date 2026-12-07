@@ -761,6 +761,40 @@ export const ACTIONS: ActionDef[] = [
     run: (ctx, a) => ui(ctx, "fullscreen", a),
   },
   {
+    id: "arcade",
+    cls: "settings",
+    label: "action.arcade",
+    group: "view",
+    args: [USER_ASKED],
+    keys: [{ key: "J" }],
+    mouse: "W menu → Arcade",
+    cli: ["arcade"],
+    description: "Open Arcade, the rhythm mode on the song that plays (the user plays; agents are refused).",
+    run: (ctx, a) => {
+      if (ctx.source === "agent") throw Object.assign(new Error("only the user plays Arcade; ytm_arcade_scores reads the bests"), { code: "user-only" })
+      return ui(ctx, "arcade", a)
+    },
+  },
+  {
+    id: "arcade.scores",
+    cls: "read",
+    label: "action.arcadeScores",
+    group: "view",
+    args: [],
+    keys: [],
+    mouse: "none",
+    cli: ["arcade", "scores"],
+    description: "Arcade's best result per song, highest score first: score, max combo, accuracy %, grade S/A/B/C, difficulty.",
+    run: async () => {
+      const { bestScores } = await import("../arcade/store.ts")
+      return { scores: bestScores() }
+    },
+    format: (r) =>
+      r.scores.length
+        ? r.scores.map((b: any) => `${String(b.score).padStart(7)}  ${b.grade}  ${b.accuracy.toFixed(1).padStart(5)} %  ×${String(b.maxCombo).padEnd(4)} ${b.difficulty.padEnd(6)}  ${b.title} · ${b.artists}`).join("\n")
+        : "No Arcade scores yet: press J in ytm while a song plays.",
+  },
+  {
     id: "viz",
     cls: "settings",
     label: "action.viz",

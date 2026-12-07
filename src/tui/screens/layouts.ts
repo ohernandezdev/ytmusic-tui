@@ -40,7 +40,7 @@ import { PRESETS } from "../../eq.ts"
 import { cardRows, contentPanel, panelHeader, mobileCard, tabletCard, eqPanel, faultHelp, fitCard, hintFrame, hints, localReason, NAV, nowPlaying, progressBlock, rail, rowList, sidebar, status, transport, vizArea, vizPanel } from "./parts.ts"
 import type { VM } from "./vm.ts"
 import { hintBar } from "../../ui/components/keycap.ts"
-import { arcadeArea } from "./arcade.ts"
+import { arcadeArea } from "../../ui/components/arcade.ts"
 
 const PRESET_NAMES = PRESETS.map((p) => p.name)
 

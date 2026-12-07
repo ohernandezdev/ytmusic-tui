@@ -6,8 +6,9 @@
  */
 import { type StringId, t } from "../../i18n/index.ts"
 import type { ArcadeGame, Difficulty, Grade } from "../../arcade/game.ts"
-import { BOLD, box, type Ctx, label, type Rect, width } from "../../ui/components/index.ts"
-import { mix, ramp } from "../../ui/tokens.ts"
+import { BOLD, box, type Ctx, type Rect, width } from "./core.ts"
+import { label } from "./text.ts"
+import { mix, ramp } from "../tokens.ts"
 
 export interface ArcadeView {
   game: ArcadeGame

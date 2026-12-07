@@ -30,7 +30,7 @@ import { KittyStore } from "../ui/kitty-store.ts"
 import type { Onset } from "../arcade/chart.ts"
 import { ArcadeGame, DIFFICULTIES, type Difficulty, type Grade } from "../arcade/game.ts"
 import { loadArcade, recordResult, saveArcadeSettings } from "../arcade/store.ts"
-import type { ArcadeView } from "./screens/arcade.ts"
+import type { ArcadeView } from "../ui/components/arcade.ts"
 import { Surfaces } from "../ui/surface.ts"
 import { ratios, ACCENT_PRESETS, BG_PRESETS } from "../ui/tokens.ts"
 import type { SettingsItem } from "../ui/components/overlay.ts"
@@ -72,7 +72,14 @@ export interface Ytm {
   dispose: () => void
   /** Runs an action as its key would (tests, the daemon's ui.do relay). */
   run: (id: string, args?: Record<string, unknown>) => Promise<unknown>
-  debug: { layout: () => LayoutName; hits: () => Hit[]; tokens: () => Tokens; canvas: Canvas }
+  debug: {
+    layout: () => LayoutName
+    hits: () => Hit[]
+    tokens: () => Tokens
+    canvas: Canvas
+    /** Arcade's round (tests): the game, the song's position now, the results once over. */
+    arcade: () => { game: ArcadeGame; now: number; results: ReturnType<ArcadeGame["results"]> | null; record: boolean } | null
+  }
   /** What to print after the UI closes (A15). */
   exitMessage: () => string
   /** The terminal window gained or lost the focus (focus reporting, ?1004h): C11's throttle. */
@@ -89,6 +96,8 @@ export interface Ytm {
 
 export interface YtmOptions {
   onQuit?: () => void
+  /** Open with Arcade on (`ytm arcade`). */
+  arcade?: boolean
 }
 
 export function createYtm(options: YtmOptions = {}): Ytm {
@@ -786,6 +795,10 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         toast(t(on ? "toast.panelOn" : "toast.panelOff", { name: t(`panel.${name === "visualizer" ? "visualizer" : name}` as StringId) }))
         break
       }
+      case "arcade":
+        if (arcade) closeArcade()
+        else openArcade()
+        break
       case "windows":
         openMenu(windowsMenu(), Math.floor(W / 2) - 16, Math.floor(H / 2) - 6, t("menu.windows"))
         break
@@ -1069,6 +1082,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       p("hints", panelCap("h"), "panel.hints"),
       p("eq", panelCap("g"), "panel.eq"),
       sep,
+      // The rhythm mode on the song that plays.
+      { label: t("action.arcade"), icon: "mood.gaming", key: "J", run: () => void local("arcade", {}) },
+      sep,
       // §18: Settings (it replaces the Theme menu).
       { label: `⚙ ${t("settings.title")}`, key: ",", run: () => void local("settings", {}) },
       sep,
@@ -1083,7 +1099,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
 
   // ── Arcade ───────────────────────────────────────────────────────────────
   // The rhythm mode (src/arcade): the chart from the daemon (arcade.chart, onsets ahead of the
-  // playhead), the rules in ArcadeGame, the screen in screens/arcade.ts. It animates only while
+  // playhead), the rules in ArcadeGame, the screen in ui/components/arcade.ts. It animates only while
   // a song plays; paused, it waits without drawing.
   const ARCADE_KEYS = ["d", "f", "j", "k"]
   const ARCADE_ARROWS = ["left", "down", "up", "right"]
@@ -2587,8 +2603,12 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     clearTimeout(prefetchTimer)
     if (wake) clearTimeout(wake)
     if (visTimer) clearTimeout(visTimer)
+    if (arcade?.timer) clearTimeout(arcade.timer)
     void clientPromise?.then((c) => c.close()).catch(() => undefined)
   }
+
+  // `ytm arcade`: the player opens with Arcade on (its song arrives with the first state).
+  if (options.arcade) openArcade()
 
   function exitMessage(): string {
     const tr = s.remote.track
@@ -2605,7 +2625,13 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     client,
     dispose,
     run: (id, args = {}) => run(id, args),
-    debug: { layout: () => layout, hits: () => canvas.hits, tokens: () => quantize(fade.at(performance.now()), depth()), canvas },
+    debug: {
+      layout: () => layout,
+      hits: () => canvas.hits,
+      tokens: () => quantize(fade.at(performance.now()), depth()),
+      canvas,
+      arcade: () => (arcade ? { game: arcade.game, now: position(performance.now()), results: arcade.results, record: arcade.record } : null),
+    },
     exitMessage,
     focusChanged,
     sixelSupported: () => {
@@ -2743,11 +2769,11 @@ function throttledOutput(out: NodeJS.WriteStream, after: () => string = () => ""
 }
 
 /** Runs the player until q q (closes the UI; music keeps playing) or Q (stops it). */
-export async function start(): Promise<number> {
+export async function start(opts: { arcade?: boolean } = {}): Promise<number> {
   // A14: signed out (and not the demo), say so before the UI.
   if (!hasCookies() && !DEMO) process.stdout.write(t("exit.signedOut") + "\n")
   let app: ReturnType<typeof runApp> | null = null
-  const ytm = createYtm({ onQuit: () => app?.exit(0) })
+  const ytm = createYtm({ onQuit: () => app?.exit(0), arcade: opts.arcade })
   app = runApp({ ...ytm.options, output: throttledOutput(process.stdout, () => ytm.takeSixel()) as never, input: focusInput(process.stdin, (f) => ytm.focusChanged(f), (w, h) => ytm.cellPixels(w, h), () => ytm.sixelSupported(), (name) => ytm.terminalVersion(name)) as never })
   // Focus reporting on (C11: a window in the background draws at ≤ 20 fps).
   // …and ask for the cell's size in pixels (images are decoded to fit it).

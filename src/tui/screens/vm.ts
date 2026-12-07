@@ -1,4 +1,4 @@
-import type { ArcadeView } from "./arcade.ts"
+import type { ArcadeView } from "../../ui/components/arcade.ts"
 import type { SettingsItem } from "../../ui/components/overlay.ts"
 /**
  * What the screens get from the controller: the drawing context, the state, derived values and

@@ -25,4 +25,14 @@ note-highway look): notes from the playing song fall down neon lanes; press in t
 
 ## Evidence
 
+- test/arcade.test.ts: fixed PCM → deterministic chart (every burst, its band, ±15 ms); presses at
+  exact times → grades, combo, multiplier, score, accuracy, grade; bests file; calibration median.
+- test/arcade-tui.test.ts (demo daemon, local song of 24 bursts, volume 0): J opens it, the chart
+  comes from the daemon, presses when due → 24/24 Perfecto, grade S; frame p95 0.36 ms at 160×48
+  playing; 0 frames in 1.5 s paused; results card at the song's end; the best in arcade.json and
+  in `ytm arcade scores --json`; Mobile 3 lanes; 30×12 "needs more room"; agents refused by
+  ytm_arcade, ytm_arcade_scores readable; `ytm arcade calibrate` taps → offset saved.
+
 ## Next step
+
+Ghostty captures (play, results, Mobile) and a short GIF for the owner; then worker_done.

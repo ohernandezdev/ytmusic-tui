@@ -129,6 +129,7 @@ const USAGE = `Usage:
   ytm mood <mood> [--reason "..."] [--now] [--agent] | moods | taste [--refresh] | history | dj on|off | mediakeys on|off
   ytm like | shuffle | repeat | radio | queue next|mv|undo|jump | artist | album | eq | keys
   ytm theme <accent> [--bg <bg>] | lang es|en | panel <name> [on|off] | view <name> | viz | retry | quit
+  ytm arcade [scores|calibrate]  the rhythm mode (J in the player), its bests, the audio offset
   ytm config set <lang|bg|accent|icons|images|viz|frames> <value> | settings | fonts install | keys --debug | dev components [--print]
   ytm daemon [--detach] | mcp | agent install|uninstall
   Add --json for raw results. YTM_DEMO=1 shows a made-up library (no sign-in).
@@ -149,7 +150,7 @@ async function main(): Promise<number> {
       return 0
     }
     process.stdout.write(USAGE)
-    return words[0] && !["login", "logout", "doctor", "daemon", "mcp", "agent", "dev", "keys", "fonts"].includes(words[0]) ? 2 : 0
+    return words[0] && !["login", "logout", "doctor", "daemon", "mcp", "agent", "dev", "keys", "fonts", "arcade"].includes(words[0]) ? 2 : 0
   }
   // macOS: Homebrew's bin for mpv, ffmpeg and yt-dlp, and for the daemon this process may start.
   const { childPath } = await import("./doctor.ts")
@@ -160,6 +161,18 @@ async function main(): Promise<number> {
       ;(await import("./launch.ts")).capTui()
       const { start } = await import("./tui/app.ts")
       return start()
+    }
+    case "arcade": {
+      // `ytm arcade` in a terminal: the player with Arcade on; `calibrate` taps to a click;
+      // `scores` and the rest (and no terminal) go through the registry.
+      if (rest[0] === "calibrate" && rest.length === 1) return (await import("./arcade/calibrate.ts")).calibrate()
+      if (!rest.length && process.stdin.isTTY && process.stdout.isTTY) {
+        ;(await import("./launch.ts")).capTui()
+        const { start } = await import("./tui/app.ts")
+        return start({ arcade: true })
+      }
+      const { runCommand } = await import("./cli.ts")
+      return runCommand([command, ...rest])
     }
     case "login":
       return login(rest)

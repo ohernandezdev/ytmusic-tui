@@ -73,6 +73,7 @@ Every action has a class, and the daemon judges each agent call by it:
   conversation ("skip this", "louder", "like it"); then no lock or rate limit applies.
 - `dj-off`: DJ mode is off. You may only read; tell the user how to turn it on (`ytm dj on` or `D`).
 - `ytm_login` is the user's: you can't sign in for them; ask them to run `ytm login`.
+- Arcade (the rhythm mode, `J`) is the user's to play: `ytm_arcade` refuses agents; `ytm_arcade_scores` reads their bests.
 
 Queue positions are relative to the playing song everywhere: 0 is the playing song, 1 the next
 (`ytm_queue_list` shows ▶ then 1, 2, 3…; `ytm_queue_remove`, `ytm_queue_move` and
@@ -134,6 +135,8 @@ One MCP tool per ytm action (the same actions as the TUI's keys and the CLI). Ag
 | `ytm_panel` | `ytm panel` | name, on? | Alt+V Alt+E Alt+B Alt+H Alt+G | userAsked | Show or hide a panel in the open TUI (remembered per size class). |
 | `ytm_windows` | `ytm windows` | — | W | userAsked | Open the Windows menu in the TUI. |
 | `ytm_fullscreen` | `ytm fullscreen` | — | F | userAsked | Make the focused panel fullscreen (again: back). |
+| `ytm_arcade` | `ytm arcade` | — | J, W menu → Arcade | user only | Open Arcade, the rhythm mode on the song that plays. The user plays; agents are refused. |
+| `ytm_arcade_scores` | `ytm arcade scores` | — | — | — | Arcade's best per song (score, max combo, accuracy, grade S/A/B/C, difficulty), highest first. Agents can read these. |
 | `ytm_viz` | `ytm viz` | mode? | V | userAsked | Pick the visualizer. |
 | `ytm_viz_overlay` | `ytm viz-overlay` | — | — | userAsked | Show the visualizer over the screen (layouts without a visualizer frame). |
 | `ytm_help` | `ytm keys` | — | ? | anyone | The keys overlay in the TUI; on the CLI, the key table. |
