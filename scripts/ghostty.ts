@@ -36,6 +36,8 @@ export interface GhosttyShot {
   steps?: { name: string; cols?: number; rows?: number; run?: () => Promise<void> | void; waitMs?: number }[]
   /** Extra Ghostty config lines (`image-storage-limit = …`). */
   config?: string[]
+  /** A screen recording after the first capture (a GIF's frames): `seconds` at `fps` into `out` (.mp4). */
+  video?: { out: string; seconds: number; fps: number }
   /** Called after each capture (the first and every step's) with its file. */
   onCapture?: (png: string) => void
 }
@@ -94,6 +96,12 @@ export async function ghosttyShot(o: GhosttyShot): Promise<void> {
       o.onCapture?.(out)
     }
     capture(o.out)
+    if (o.video) {
+      // Only the window, encoded as fast as possible: a heavy recorder starved the app it records.
+      const [w, h, x, y] = (windowCrop(display) ?? "2560:1600:0:0").split(":").map(Number) as [number, number, number, number]
+      const even = (n: number) => n - (n % 2)
+      execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "x11grab", "-draw_mouse", "0", "-framerate", String(o.video.fps), "-video_size", `${even(w)}x${even(h)}`, "-i", `:${display}+${x},${y}`, "-t", String(o.video.seconds), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "10", "-pix_fmt", "yuv444p", o.video.out])
+    }
     let cur = [o.cols, o.rows]
     for (const step of o.steps ?? []) {
       if (step.cols && step.rows) {

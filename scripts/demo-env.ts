@@ -12,13 +12,14 @@ import { join, resolve } from "node:path"
 export const ROOT = resolve(import.meta.dirname, "..")
 export const MAIN = join(ROOT, "dist", "main.js")
 
-export async function demoEnv(): Promise<{ env: Record<string, string | undefined>; ytm: (...args: string[]) => void; cleanup: () => Promise<void> }> {
+export async function demoEnv(opts: { song?: string } = {}): Promise<{ env: Record<string, string | undefined>; ytm: (...args: string[]) => void; cleanup: () => Promise<void> }> {
   const audio = mkdtempSync(join(tmpdir(), "ytm-gh-audio-"))
-  const song = join(audio, "song.webm")
+  // A song of the caller's (Arcade's beat track), else the made-up one.
+  const song = opts.song ?? join(audio, "song.webm")
   // Music-like dynamics (the waveform draws the song's loudness over time): pink noise that swells
   // and falls in phrases of uneven height (two slow swells that never line up), never silent (as
   // a song), with a faster pulse inside them.
-  execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "anoisesrc=color=pink:amplitude=0.3:duration=600", "-af", "volume='0.08+0.92*pow(abs(sin(PI*t/1.9)),1.5)*(0.35+0.65*abs(sin(PI*t/5.3+0.6)))*(0.85+0.15*abs(sin(PI*t/0.37)))':eval=frame", "-c:a", "libopus", "-b:a", "128k", song])
+  if (!opts.song) execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "anoisesrc=color=pink:amplitude=0.3:duration=600", "-af", "volume='0.08+0.92*pow(abs(sin(PI*t/1.9)),1.5)*(0.35+0.65*abs(sin(PI*t/5.3+0.6)))*(0.85+0.15*abs(sin(PI*t/0.37)))':eval=frame", "-c:a", "libopus", "-b:a", "128k", song])
   const size = statSync(song).size
   const server = createServer((req, res) => {
     const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? "")

@@ -1163,6 +1163,14 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     if (!a.trackId && r.track) Object.assign(a, { trackId: r.track.id, title: r.track.title, artists: r.track.artists })
     if (playing && !a.results) {
       const now = position(performance.now())
+      // Demo captures only (YTM_DEMO): a player that presses each note about when it's due (a few
+      // ms early or late, every 23rd left alone), so the GIF shows judgements and a combo.
+      if (DEMO && process.env.YTM_ARCADE_AUTOPLAY === "1") {
+        a.game.notes.forEach((n, i) => {
+          const skew = (((i * 37) % 9) - 4) * 0.011
+          if (!n.grade && i % 23 !== 22 && now - a.game.offset >= n.t + skew) arcadePress(n.lane)
+        })
+      }
       for (const j of a.game.update(now)) a.flashes.push({ lane: j.lane, grade: j.grade, at: performance.now() })
       if (a.flashes.length > 24) a.flashes.splice(0, a.flashes.length - 24)
       if (!a.polling && performance.now() - a.lastPoll > 200) {
