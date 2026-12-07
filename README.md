@@ -352,6 +352,7 @@ $ npm run build             # dist/, what the npm package ships (Node won't stri
 $ npm run shots             # regenerates docs/screens/ from the demo library
 $ npm run bench             # docs/BENCHMARK.md
 $ YTM_AUDIT_PATTERNS=~/private/patterns.txt npm run audit:public   # fails if a tracked file has a private string
+$ npm run release:check     # packs, installs the tarball in a fresh HOME, runs it, scans tree and tarball for secrets
 ```
 
 The code: `src/ui/components/` (the design system: every component draws from theme tokens and
