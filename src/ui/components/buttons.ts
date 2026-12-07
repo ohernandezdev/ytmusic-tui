@@ -77,7 +77,10 @@ function boxedPixel(ctx: Ctx, x: number, y: number, w: number, h: number, p: But
     const image = ctx.pixImage(`button2|${big}|${w}x${h}|${s.line},${s.fill},${s.fg},${bg}|${p.blank ? 1 : 0}`, w, h, (pw, ph) => {
       // The icon fills a box 40 % of the width (the reference's heart; the + 35 %), at most 60 % of
       // the height, the same ratio at every cell size.
-      const isz = Math.round(Math.min(pw * (big === "plusBig" ? 0.35 : 0.4), ph * (primary ? 0.42 : 0.6)))
+      // The compact primary (7×3, Tablet under 26 rows: QA r3 visual H1) keeps its icon the row's
+      // biggest: half its width, 60 % of its height.
+      const compact = primary && h < 4
+      const isz = Math.round(compact ? Math.min(pw * 0.5, ph * 0.6) : Math.min(pw * (big === "plusBig" ? 0.35 : 0.4), ph * (primary ? 0.42 : 0.6)))
       // A 2-screen-px stroke: the image is at twice the screen's pixels, the icon spans all of isz.
       const stroke = Math.round(((4 * 24) / isz) * 100) / 100
       const mask = p.blank ? null : ctx.iconMask!(big, isz, isz, stroke, 1)
@@ -114,7 +117,10 @@ function boxedPixel(ctx: Ctx, x: number, y: number, w: number, h: number, p: But
   ctx.cv.fill(x + 1, y + 1, w - 2, h - 2, 0x20, s.fg, s.fill)
   box({ ...ctx, frames: "light" }, { x, y, w, h }, s.line, bg)
   if (!p.blank) {
-    if (primary && (p.big === "pause" || p.big === "play")) {
+    if (primary && h < 4 && (p.big === "pause" || p.big === "play")) {
+      // The compact primary: its one inner row, the bars or the triangle at full cell height.
+      ctx.cv.put(x + Math.floor((w - 3) / 2), y + 1, p.big === "pause" ? "█ █" : " ▶ ", s.fg, s.fill, BOLD)
+    } else if (primary && (p.big === "pause" || p.big === "play")) {
       const mid = y + Math.floor((h - 2) / 2)
       for (let r = 0; r < 2; r++) {
         // Full blocks join with no seam in every terminal that draws them itself.
@@ -141,12 +147,14 @@ export function iconButton(ctx: Ctx, x: number, y: number, p: ButtonProps): void
 export interface PrimaryProps extends ButtonProps {
   /** C10: while a track loads the icon blinks at 4 Hz (125/125 ms). */
   loading?: boolean
+  /** With `big`: its cells (10×4 by default; 7×3 for Tablet under 26 rows). */
+  size?: [number, number]
 }
 
 /** §6.1 primary (play/pause): 7×3, its Normal outline in `accent`; with `big`, 10×5 around a 6×3 icon. */
 export function primaryButton(ctx: Ctx, x: number, y: number, p: PrimaryProps): void {
   const blinkOff = p.loading && Math.floor(ctx.now / 125) % 2 === 1
-  if (p.big) boxedPixel(ctx, x, y, 10, 4, { ...p, blank: blinkOff }, true)
+  if (p.big) boxedPixel(ctx, x, y, p.size?.[0] ?? 10, p.size?.[1] ?? 4, { ...p, blank: blinkOff }, true)
   else boxed(ctx, x, y, 7, blinkOff ? { ...p, icon: " " } : p, true)
 }
 

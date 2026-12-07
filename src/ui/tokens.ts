@@ -192,6 +192,9 @@ export const CONTRAST_RULES: [TokenName, TokenName, number][] = [
   ["text2", "raise", 4.5],
   ["text3", "raise", 4.5],
   ["accentDim", "panel", 3],
+  // §3.2 UI components ≥ 3:1: the buttons' Normal outline (QA r3 visual M2: 1.8–2.9 in Amber,
+  // Magenta and Cyan).
+  ["control", "panel", 3],
   ["onAccent", "accent", 4.5],
 ]
 
@@ -225,7 +228,7 @@ export function derive(bg: number, accent: number, options: DeriveOptions = {}):
     frame: desaturate(mix(bg, accent, 0.32), 0.45),
     activeFill: mix(bg, accent, 0.18),
     progressTrack: mix(bg, 0x46597a, 0.45),
-    control: desaturate(mix(mix(accent, bg, 0.45), bg, 0.22), 0.35),
+    control: nudge(desaturate(mix(mix(accent, bg, 0.45), bg, 0.22), 0.35), panel, 3, bg),
   }
   return tokens
 }

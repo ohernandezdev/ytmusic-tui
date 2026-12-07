@@ -123,13 +123,20 @@ function desktop(v: VM): void {
     x += sw + 1
   }
   const queueOn = v.panel("queue")
-  const centerW = queueOn ? Math.max(44, Math.round(W * 0.33)) : right - x
+  // §18 wide terminals: past 160 columns the extra width goes to Now Playing first, until its
+  // cover reaches 40×20 (a 102-column panel), then to the queue (QA r3 Now Playing M10: at 250×80
+  // the queue took it all and the cover stayed 32×16).
+  const base = Math.max(44, Math.round(W * 0.33))
+  const centerW = queueOn ? Math.max(base, Math.min(WIDE_NP, base + Math.max(0, W - 160))) : right - x
   // §18 wide terminals: the cover grows with the column (40 % of it, up to 40×20).
   const cw = Math.max(12, Math.min(40, Math.round(((centerW - 2) * 0.4) / 2) * 2))
   center(v, { x, y: top, w: centerW, h: bodyH }, [cw, cw / 2])
   if (queueOn) contentPanel(v, { x: x + centerW + 1, y: top, w: right - (x + centerW + 1), h: bodyH }, { tabs: "all" })
   if (hintsOn) hintFrame(v, { x: area.x, y: H - 1 - hintH, w: area.w, h: hintH })
 }
+
+/** The Now Playing column that holds a 40×20 cover (40 % of its inside). */
+const WIDE_NP = 102
 
 /** Rows the visualizer frame needs for ≥ 6 rows of picture (frame 2 + tabs 3), and the EQ's. */
 const VIZ_MIN = 11

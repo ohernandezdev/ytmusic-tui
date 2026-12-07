@@ -165,7 +165,14 @@ export function sidebar(v: VM, r: Rect): void {
   // and the connection's state under it in accent.
   // E3: the same loudness history, a thin bar each column, a dotted tail on the right.
   // Judging #4: an image where shown (low, ragged, a dashed tail); the glyph bars elsewhere.
-  waveform(v.ctx, inner.x, by - 1, inner.w, 2, { levels: v.vis.history, series: true, pitch: 1, tail: 0.2, image: "wave-mini", look: "mini" })
+  // QA r3 first run M3 (§6.10, §15.7): signed out, the `! Sin cuenta` badge (warn, a click logs in)
+  // never fit beside "YT Music" in the 24-column sidebar; it takes the mini waveform's rows.
+  const signedOut = v.s.remote.tier === "signed-out" && !v.s.remote.demo
+  if (signedOut) {
+    const label = `! ${t("tier.none")}`
+    const bw = Math.min(inner.w, width(label) + 2)
+    outlinedBadge(v.ctx, inner.x + Math.floor((inner.w - bw) / 2), by - 1, { tier: "none", label, on: v.on.act("login") })
+  } else waveform(v.ctx, inner.x, by - 1, inner.w, 2, { levels: v.vis.history, series: true, pitch: 1, tail: 0.2, image: "wave-mini", look: "mini" })
   const conn = v.s.daemonDown ? "down" : v.s.offline ? "offline" : "connected"
   // The footer uses the frame's whole inside (1 col of padding): the pill fits beside the name.
   const fx = r.x + 2
@@ -175,7 +182,7 @@ export function sidebar(v: VM, r: Rect): void {
   connectionDot(v.ctx, fx, by + 2, { status: conn, label: t("status.connected"), fg: conn === "connected" ? pale : undefined })
   const tierLabel = t(`tier.${tierOf(v)}` as StringId)
   const bw = width(tierLabel) + 2
-  if (bw <= fw - width(t("status.connected")) - 3) outlinedBadge(v.ctx, fx + fw - bw, by + 2, { tier: tierOf(v), label: tierLabel, on: tierOf(v) === "none" ? v.on.act("login") : undefined })
+  if (!signedOut && bw <= fw - width(t("status.connected")) - 3) outlinedBadge(v.ctx, fx + fw - bw, by + 2, { tier: tierOf(v), label: tierLabel, on: tierOf(v) === "none" ? v.on.act("login") : undefined })
   // E3: the state in plain text (not bold).
   label(v.ctx, fx + 2, by + 3, { level: conn === "connected" ? "body" : "caption", fg: conn === "connected" ? mix(v.ctx.tk.text, v.ctx.tk.accent, 0.12) : undefined, text: t(conn === "connected" ? "status.online" : conn === "offline" ? "fault.offline.short" : "fault.daemon.short"), w: inner.w - 2 })
 }
@@ -246,11 +253,31 @@ function textStart(text: string, x: number, w: number, align: "left" | "center")
   return align === "center" ? x + Math.floor(Math.max(0, w - width(ellipsize(text, w))) / 2) : x
 }
 
-function titleBlock(v: VM, x: number, y: number, w: number, opts: { album: boolean; center?: boolean; room: number; spaced?: boolean; measure?: boolean }): number {
+function titleBlock(v: VM, x: number, y: number, w: number, opts: { album: boolean; center?: boolean; room: number; spaced?: boolean; measure?: boolean; max?: number }): number {
   // `measure`: only count the rows (layouts place the block with it).
   const draw = !opts.measure
   const tr = v.s.remote.track!
   const align = opts.center ? "center" : "left"
+  // `max`: the rows the block may take (Tablet's buttons sit right under it). The album goes
+  // first, then the agent's tag (QA r3 Now Playing M8: at 81×22 nothing said the agent picked the
+  // song): ◆ in warn before the title instead, as Mini and Micro show it.
+  const agent = tr.by === "agent" && !!v.s.remote.dj
+  const sameAlbum = tr.album && tr.album.replace(/\s*\(feat\..*?\)/i, "").toLowerCase() === tr.title.replace(/\s*\(feat\..*?\)/i, "").toLowerCase()
+  let pick = agent
+  const max = opts.max
+  if (max !== undefined) {
+    const rows = (album: boolean, tag: boolean) => 2 + (album && tr.album && !sameAlbum ? 1 : 0) + (tag ? 1 : 0)
+    if (rows(opts.album, agent) > max) opts = { ...opts, album: false, spaced: false }
+    if (rows(false, agent) > max) pick = false
+  }
+  if (agent && !pick) {
+    const mark = `${icon(v.ctx, "agent")} `
+    if (draw && !opts.center) label(v.ctx, x, y, { level: "h1", text: mark, w: 2, fg: v.ctx.tk.warn })
+    if (!opts.center) {
+      x += 2
+      w = Math.max(1, w - 2)
+    }
+  }
 
   // Judging #5: a title too long for the line loses its "(feat. …)" (the artist line names them),
   // so it reads whole on one line as the reference's; else it wraps to a second line before it's
@@ -278,7 +305,7 @@ function titleBlock(v: VM, x: number, y: number, w: number, opts: { album: boole
     } else if (draw) label(v.ctx, x, y + rows, { level: "meta", text: t("np.album", { album: tr.album }), w, align, on: v.on.album(tr) })
     rows++
   }
-  if (tr.by === "agent" && v.s.remote.dj) {
+  if (pick) {
     // §6.13: the tag, then (#12) its reason on a row of its own when the line is too short for both.
     const reason = localReason(tr.reason ?? "")
     const one = `${t("dj.pickTag")} · ${reason}`
@@ -427,7 +454,10 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize, pad = 0): void {
   const packed = !!size.packed
   const spread = packed ? Math.min(pad, gapsN) : pad
   const share = (i: number) => Math.floor(spread / gapsN) + (i < spread % gapsN ? 1 : 0)
-  const waveExtra = packed && size.waveform ? Math.min(3, pad - spread) : 0
+  // QA r3 visual M4: the waveform tops out at 4 rows (E8, the reference's Laptop: ~2–4); what the
+  // packed card has left is a blank band over the time, not a 7-row waveform.
+  const waveExtra = packed && size.waveform ? Math.max(0, Math.min(4 - (size.wave ?? 2), pad - spread)) : 0
+  const rest = packed ? Math.max(0, pad - spread - waveExtra) : 0
   y += ch + (gaps ? 1 : 0) + share(0)
   const fullW = inner.w
   if (size.waveform) {
@@ -436,6 +466,7 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize, pad = 0): void {
     mark(v.ctx, "E8", { x: inner.x, y, w: fullW, h: wr })
     y += wr + 1 + share(2)
   }
+  y += rest
   progressBlock(v, inner.x, y, fullW)
   y += 2 + (gaps && !packed ? 1 : 0) + share(1)
   if (size.transport) transport(v, inner.x, y, fullW, size.big ? "lg" : size.mid ? "md" : "sm")
@@ -458,15 +489,26 @@ export function progressBlock(v: VM, x: number, y: number, w: number): void {
  * 9×5 primary with a 5×3 pixel icon and 3×2 pixel secondaries on its middle rows (5 rows); else the
  * 7×3 primary with glyphs on its middle row (3 rows).
  */
-export function transport(v: VM, x: number, y: number, w: number, mode: "lg" | "md" | "sm" = "sm"): void {
+export function transport(v: VM, x: number, y: number, w: number, mode: "lg" | "md" | "sm" | "line" = "sm"): void {
   const big = mode === "lg"
-  mark(v.ctx, "E11", { x, y, w, h: big ? 5 : 3 })
+  mark(v.ctx, "E11", { x, y, w, h: big ? 5 : mode === "line" ? 1 : 3 })
   const r = v.s.remote
   // F9: under a fault nothing claims to play: ▶, disabled.
   const playing = !!r.track && !r.paused && !v.fault
   const usable = !v.fault && (!!r.track || v.s.queue.length > 0)
   const primary = { icon: playing ? icon(v.ctx, "pause") : icon(v.ctx, "play"), state: (usable ? "normal" : "disabled") as CState, loading: !v.fault && !!r.track && r.loading, on: v.on.act("toggle") }
   let cx: number
+  if (mode === "line") {
+    // One row of glyphs, as Mini's: ⇄ ⏮ ❚❚ ⏭ ↻ (the button shows what it does; it blinks loading).
+    const blink = primary.loading && Math.floor(v.ctx.now / 125) % 2 === 1
+    let bx = x + Math.max(0, Math.floor((w - 17) / 2))
+    bx += toggleIcon(v.ctx, bx, y, { icon: icon(v.ctx, "shuffle"), state: r.shuffle ? "active" : "normal", on: v.on.act("shuffle") })
+    bx += bareIcon(v.ctx, bx, y, { icon: icon(v.ctx, "prev"), state: r.track ? "normal" : "disabled", on: v.on.act("prev") })
+    bx += bareIcon(v.ctx, bx, y, { icon: blink ? " " : primary.icon, state: !usable ? "disabled" : playing ? "active" : "normal", on: primary.on })
+    bx += bareIcon(v.ctx, bx, y, { icon: icon(v.ctx, "next"), state: r.track ? "normal" : "disabled", on: v.on.act("next") })
+    toggleIcon(v.ctx, bx, y, { icon: icon(v.ctx, "repeat"), state: r.repeat ? "active" : "normal", on: v.on.act("repeat") })
+    return
+  }
   if (big) {
     // E11: the five controls evenly spaced (a compact centered group on wide panels, E20), the row
     // centered on the 10×4 primary (its 2-row icon exactly in the middle).
@@ -484,12 +526,14 @@ export function transport(v: VM, x: number, y: number, w: number, mode: "lg" | "
     toggleIcon(v.ctx, at(4, 4), iy, { icon: "", big: "repeat", state: r.repeat ? "active" : "normal", on: v.on.act("repeat") })
     return
   } else if (mode === "md") {
-    // Tablet under 26 rows: the 7×3 primary between 3×2 pixel secondaries.
+    // Tablet under 26 rows: the 7×3 primary between 4×2 pixel secondaries, centered on its middle
+    // (QA r3 visual H1: the same rounded shape as the big one, the fill to its rim, the icon the
+    // row's biggest; it was a glyph box with a tiny ❚❚ inside an inset fill).
     const total = 4 + 2 + 4 + 2 + 7 + 2 + 4 + 2 + 4
     cx = x + Math.max(0, Math.floor((w - total) / 2))
     cx += toggleIcon(v.ctx, cx, y, { icon: "", big: "shuffle", state: r.shuffle ? "active" : "normal", on: v.on.act("shuffle") }) + 2
     cx += bareIcon(v.ctx, cx, y, { icon: "", big: "prev", state: r.track ? "normal" : "disabled", on: v.on.act("prev") }) + 2
-    primaryButton(v.ctx, cx, y, primary)
+    primaryButton(v.ctx, cx, y, { ...primary, big: playing ? "pause" : "play", size: [7, 3] })
     cx += 7 + 2
     cx += bareIcon(v.ctx, cx, y, { icon: "", big: "next", state: r.track ? "normal" : "disabled", on: v.on.act("next") }) + 2
     cx += toggleIcon(v.ctx, cx, y, { icon: "", big: "repeat", state: r.repeat ? "active" : "normal", on: v.on.act("repeat") })
@@ -736,7 +780,10 @@ function searchView(v: VM, r: Rect, tall: boolean): void {
     const home = v.rows("recommended")
     if (home.length) {
       label(v.ctx, body.x, body.y, { level: "caption", text: t(v.s.home.error ? "search.homeFailed" : "search.pick"), w: body.w })
-      rowList(v, { ...body, y: body.y + 1, h: body.h - 1 }, "recommended", home, { tall, header: false, playing: home.findIndex((x) => x.kind === "song" && x.track.id === v.s.remote.track?.id) })
+      // QA r3 first run M5: where the shelf's heading and two tall rows don't fit (Tablet at 22 rows
+      // showed none), one-row rows: the heading and at least two songs to pick.
+      const roomy = body.h - 1 >= 2 + 2 * 2
+      rowList(v, { ...body, y: body.y + 1, h: body.h - 1 }, "recommended", home, { tall: tall && roomy, header: false, playing: home.findIndex((x) => x.kind === "song" && x.track.id === v.s.remote.track?.id) })
     } else emptyState(v.ctx, { ...body, h: 2 }, { text: t("search.homeFailed") })
     return
   }
@@ -886,7 +933,9 @@ export function tabletCard(v: VM, r: Rect): void {
   const tr = rem.track
   const showTrack = !!tr && !v.fault
   const tRows = r.h >= 15 ? 4 : 3
-  const ch = Math.max(6, Math.min(14, r.h - tRows - 2, Math.floor((r.w * 0.24) / 2)))
+  // The cover takes what the transport and a blank row leave (a spare row when it stays ≥ 6 tall);
+  // under 22 rows it shrinks below 6 rather than push the transport onto the nav (80×20 did).
+  const ch = Math.max(3, Math.min(14, Math.floor((r.w * 0.24) / 2), Math.max(r.h - tRows - 2, Math.min(6, r.h - tRows - 1))))
   const cw = ch * 2
   const y = r.y + Math.max(0, Math.floor((r.h - ch - 1 - tRows) / 2))
   const ir = coverImageRect({ x: 0, y: 0, w: cw, h: ch })
@@ -898,17 +947,27 @@ export function tabletCard(v: VM, r: Rect): void {
   const wx = tx + textW + 2
   const ww = r.x + r.w - 1 - wx
   if (showTrack) {
-    titleBlock(v, tx, y, textW, { album: true, room: ch - 4, spaced: ch >= 11 })
     const [bw0, bh0] = iconButtonSize(v.ctx)
+    // The text above the buttons (bottom-aligned with the cover): what doesn't fit goes (album, then
+    // the agent's tag for a ◆ on the title).
+    titleBlock(v, tx, y, textW, { album: true, room: ch - 4, spaced: ch >= 11, max: ch >= bh0 + 2 ? ch - bh0 : ch - 1 })
     // Gaps of about 27 % of the width with images; a cell with glyphs (the text column is narrow).
     const step = bw0 + (v.ctx.pixImage ? Math.max(1, Math.round(bw0 * 0.27)) : 1)
-    const by = y + ch - bh0
-    iconButton(v.ctx, tx, by, { icon: "", big: rem.liked ? "heartFull" : "heart", toggled: rem.liked, on: v.on.act("like", { videoId: tr!.id, track: tr }) })
-    iconButton(v.ctx, tx + step, by, { icon: "", big: "add", on: v.on.act("playlist.menu") })
-    iconButton(v.ctx, tx + step * 2, by, { icon: "", big: "more", on: v.on.rowMenu("player", 0) })
+    if (ch >= bh0 + 2) {
+      const by = y + ch - bh0
+      iconButton(v.ctx, tx, by, { icon: "", big: rem.liked ? "heartFull" : "heart", toggled: rem.liked, on: v.on.act("like", { videoId: tr!.id, track: tr }) })
+      iconButton(v.ctx, tx + step, by, { icon: "", big: "add", on: v.on.act("playlist.menu") })
+      iconButton(v.ctx, tx + step * 2, by, { icon: "", big: "more", on: v.on.rowMenu("player", 0) })
+    } else {
+      // No room for the boxed buttons: the bare ones on the cover's last row.
+      const by = y + ch - 1
+      heart(v.ctx, tx, by, { liked: rem.liked, glyphs: [icon(v.ctx, "heart"), icon(v.ctx, "heartFull")], on: v.on.act("like", { videoId: tr!.id, track: tr }) })
+      bareIcon(v.ctx, tx + 2, by, { icon: icon(v.ctx, "add"), on: v.on.act("playlist.menu") })
+      bareIcon(v.ctx, tx + 5, by, { icon: icon(v.ctx, "more"), on: v.on.rowMenu("player", 0) })
+    }
   } else emptyBlock(v, tx, y, textW)
   if (ww >= 12) {
-    const wr = ch >= 10 ? 4 : 2
+    const wr = ch >= 10 ? 4 : ch >= 6 ? 2 : 1
     const wy = y + Math.max(0, Math.floor((ch - wr - 3) / 2))
     waveform(v.ctx, wx, wy, ww, wr, { levels: v.vis.history, series: true, image: "wave-tablet", state: showTrack ? "normal" : "disabled" })
     progressBlock(v, wx, wy + wr + 1, ww)
@@ -922,20 +981,43 @@ export function tabletCard(v: VM, r: Rect): void {
  */
 export function mobileCard(v: VM, inner: Rect): void {
   const tr = v.s.remote.track
-  // Under the cover: title, artist, a blank row, time, progress, the 5-row transport (§17), gaps.
-  const free = inner.h - 11
-  const ch = Math.max(3, Math.min(12, free, Math.floor((inner.w - 10) / 2)))
-  const cw = ch * 2
-  const cx = inner.x + Math.floor((inner.w - cw) / 2)
-  let y = inner.y + Math.max(0, Math.floor((inner.h - ch - 11) / 2))
-  const ir = coverImageRect({ x: 0, y: 0, w: cw, h: ch })
-  cover(v.ctx, { x: cx, y, w: cw, h: ch }, { image: tr && !v.fault && tr.thumb ? v.cover(tr.thumb, ir.w, ir.h) : null, sharp: tr && !v.fault && tr.thumb ? v.sharp(tr.thumb, ir.w, ir.h) : null, state: tr && !v.fault ? "normal" : "disabled" })
-  // ‹ › beside the cover, vertically centered on it: previous / next track (E21: the ref's size).
-  const my = y + Math.floor((ch - 2) / 2)
-  // E21 (judging #4): ‹ › at the panel's edges, not hugging the cover.
-  pixelIcon(v.ctx, inner.x, my, { name: "chevronLeft", size: "lg", fg: v.ctx.tk.accent, bg: v.ctx.tk.panel, on: v.on.act("prev") })
-  pixelIcon(v.ctx, inner.x + inner.w - 4, my, { name: "chevronRight", size: "lg", fg: v.ctx.tk.accent, bg: v.ctx.tk.panel, on: v.on.act("next") })
-  y += ch + 1
+  const bottom = inner.y + inner.h
+  // QA r3 Now Playing H4 (§1 player first, §8.4): the column always ends with the time and the
+  // transport, and never runs into the nav. What goes as the height shrinks: the cover first (and
+  // its ‹ ›), then the big transport for the 7×3 one, then that for the one-row glyphs (as Mini's),
+  // then the blank row and the artist.
+  const agent = !!tr && tr.by === "agent" && !!v.s.remote.dj && !v.fault
+  const faultRows = v.fault ? 7 : 0
+  type Plan = { cover: boolean; t: "lg" | "md" | "line"; blank: boolean; artist: boolean }
+  const tRows = { lg: 5, md: 3, line: 1 }
+  const text = (p: Plan) => (v.fault ? faultRows : 1 + (p.artist ? 1 : 0) + (p.blank ? 1 : 0) + 2)
+  const need = (p: Plan, ch: number) => (p.cover ? ch + 1 : 0) + text(p) + (p.t === "line" ? 1 : 0) + tRows[p.t]
+  const plans: Plan[] = [
+    { cover: true, t: "lg", blank: true, artist: true },
+    { cover: true, t: "md", blank: true, artist: true },
+    { cover: false, t: "md", blank: true, artist: true },
+    { cover: false, t: "line", blank: true, artist: true },
+    { cover: false, t: "line", blank: false, artist: true },
+    { cover: false, t: "line", blank: false, artist: false },
+  ]
+  const plan = plans.find((p) => need(p, 3) <= inner.h) ?? plans[plans.length - 1]!
+  // The cover takes the rows the rest leaves (3 to 12), as wide as the column allows.
+  const ch = plan.cover ? Math.max(3, Math.min(12, inner.h - need(plan, 0) - 1, Math.floor((inner.w - 10) / 2))) : 0
+  const tag = agent && plan.cover && need(plan, ch) + 1 <= inner.h ? 1 : 0
+  const used = need(plan, ch) + tag
+  let y = inner.y + Math.max(0, Math.floor((inner.h - used) / 2))
+  if (plan.cover) {
+    const cw = ch * 2
+    const cx = inner.x + Math.floor((inner.w - cw) / 2)
+    const ir = coverImageRect({ x: 0, y: 0, w: cw, h: ch })
+    cover(v.ctx, { x: cx, y, w: cw, h: ch }, { image: tr && !v.fault && tr.thumb ? v.cover(tr.thumb, ir.w, ir.h) : null, sharp: tr && !v.fault && tr.thumb ? v.sharp(tr.thumb, ir.w, ir.h) : null, state: tr && !v.fault ? "normal" : "disabled" })
+    // ‹ › beside the cover, vertically centered on it: previous / next track (E21: the ref's size).
+    const my = y + Math.floor((ch - 2) / 2)
+    // E21 (judging #4): ‹ › at the panel's edges, not hugging the cover.
+    pixelIcon(v.ctx, inner.x, my, { name: "chevronLeft", size: "lg", fg: v.ctx.tk.accent, bg: v.ctx.tk.panel, on: v.on.act("prev") })
+    pixelIcon(v.ctx, inner.x + inner.w - 4, my, { name: "chevronRight", size: "lg", fg: v.ctx.tk.accent, bg: v.ctx.tk.panel, on: v.on.act("next") })
+    y += ch + 1
+  }
   if (v.fault) {
     // H4: §11.4's block (✕ title, help, the fix's key) under the empty cover; ▶ on the primary.
     const fw = Math.min(inner.w - 2, 44)
@@ -946,26 +1028,28 @@ export function mobileCard(v: VM, inner: Rect): void {
       color: v.fault.color,
       onKey: v.on.act(v.fault.key === "R" ? "retry" : "login"),
     })
-    if (y + rows + 6 <= inner.y + inner.h) transport(v, inner.x, y + rows + 1, inner.w, "lg")
-    else if (y + rows + 4 <= inner.y + inner.h) transport(v, inner.x, y + rows + 1, inner.w, "md")
+    const ty = Math.min(y + rows + 1, bottom - tRows[plan.t])
+    transport(v, inner.x, ty, inner.w, plan.t)
     return
   }
   if (tr) {
     // E21: 2 cols of margin each side; the artist near-white, a step under the title (E6).
     label(v.ctx, inner.x + 2, y, { level: "h1", text: `${tr.by === "agent" ? "◆ " : ""}${tr.title}`, w: inner.w - 4, align: "center" })
-    label(v.ctx, inner.x + 2, y + 1, { level: "body", text: tr.artists, w: inner.w - 4, align: "center", on: v.on.artist(tr, textStart(tr.artists, inner.x + 2, inner.w - 4, "center")) })
+    if (plan.artist) label(v.ctx, inner.x + 2, y + 1, { level: "body", text: tr.artists, w: inner.w - 4, align: "center", on: v.on.artist(tr, textStart(tr.artists, inner.x + 2, inner.w - 4, "center")) })
     // #13: an agent's pick says so (and why) under the artist when the column has the rows.
-    if (tr.by === "agent" && v.s.remote.dj && y + 8 <= inner.y + inner.h) {
-      const tag = t("dj.pickTag")
+    if (tag) {
+      const pick = t("dj.pickTag")
       const reason = localReason(tr.reason ?? "")
-      const tw = Math.min(inner.w, width(reason ? `${tag} · ${reason}` : tag))
-      agentTag(v.ctx, inner.x + Math.floor((inner.w - tw) / 2), y + 2, tw, { text: tag, reason, state: "active" })
-      y += 1
+      const tw = Math.min(inner.w, width(reason ? `${pick} · ${reason}` : pick))
+      agentTag(v.ctx, inner.x + Math.floor((inner.w - tw) / 2), y + 2, tw, { text: pick, reason, state: "active" })
     }
   } else label(v.ctx, inner.x, y, { level: "h1", text: t("np.nothing"), w: inner.w, align: "center" })
+  y += 1 + (plan.artist ? 1 : 0) + tag
   // E21: a blank row before the time (the reference's breathing room).
-  progressBlock(v, inner.x + 1, y + 3, inner.w - 2)
-  // §17: Mobile uses the 9×5 primary (the 7×3 one when the column is short).
-  if (y + 10 <= inner.y + inner.h) transport(v, inner.x, y + 5, inner.w, "lg")
-  else if (y + 8 <= inner.y + inner.h) transport(v, inner.x, y + 5, inner.w, "md")
+  if (plan.blank) y++
+  progressBlock(v, inner.x + 1, y, inner.w - 2)
+  y += 2
+  // §17: Mobile uses the 9×5 primary (the 7×3 one when the column is short, the glyphs shorter still).
+  if (plan.t === "line") y++
+  transport(v, inner.x, y, inner.w, plan.t)
 }

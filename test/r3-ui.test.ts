@@ -27,8 +27,18 @@ const tick = async (ms = 50) => {
   await sleep(ms)
   app.advance(16)
 }
+/**
+ * What a test sets on `remote`: applied again before each forced frame (the daemon's 1 Hz state
+ * replaces `remote` whenever the test awaits). `pin({})` clears it.
+ */
+let pinned: Record<string, unknown> = {}
+const pin = (patch: Record<string, unknown>) => {
+  pinned = patch
+  Object.assign(ytm.state.remote, patch)
+}
 /** A frame now, of the state as it is (a test changed it directly). */
 const draw = () => {
+  Object.assign(ytm.state.remote, pinned)
   app.frame.redraw()
   app.settle()
 }
@@ -132,9 +142,7 @@ test("QA r3 first run M12: Free and signed out show the rate in text-2, no Premi
   await home()
   await playing()
   for (const tier of ["free", "signed-out"] as const) {
-    ytm.state.remote.tier = tier
-    ytm.state.remote.kbps = 132
-    ytm.state.remote.loading = false
+    pin({ tier, kbps: 132, loading: false })
     draw()
     const at = find("132 kbps")
     assert.ok(at, `${tier}: the rate on the status bar`)
@@ -142,46 +150,47 @@ test("QA r3 first run M12: Free and signed out show the rate in text-2, no Premi
     assert.ok(!app.screen()[at.y]!.includes("Hi-Fi"), `${tier}: no Hi-Fi`)
     assert.equal(fgAt(at.x, at.y), ytm.debug.tokens().text2, `${tier}: text-2`)
   }
+  pin({})
 })
 
 test("QA r3 visual M7: in a fault the playing row's indicator freezes in text-2", async () => {
   await playing()
   await home()
-  ytm.state.remote.fault = "audio"
+  pin({ fault: "audio" })
   draw()
   const lines = app.screen()
   const y = lines.findIndex((l) => l.includes("Get Lucky") && /[▂▃▄▅▆▇█]{3}/.test(l.slice(l.indexOf("Get Lucky"))))
   assert.ok(y >= 0, "the playing row")
   const x = [...lines[y]!].findIndex((c, i, all) => i > 60 && /[▂▃▄▅▆▇█]/.test(c) && /[▂▃▄▅▆▇█]/.test(all[i + 1] ?? ""))
   assert.equal(fgAt(x, y), ytm.debug.tokens().text2, "frozen in text-2, not accent")
-  ytm.state.remote.fault = null
+  pin({ fault: null })
+  draw()
+  pin({})
 })
 
 test("QA r3 Now Playing M9: an agent's song without a mood says what the agent did, never “◆ DJ · DJ”", async () => {
   await playing()
   await home()
   ytm.state.agentActed = true
-  ytm.state.remote.dj = true
-  ytm.state.remote.mood = null
   const track = ytm.state.remote.track!
-  ytm.state.remote.track = { ...track, by: "agent", reason: "more like this" }
+  pin({ dj: true, mood: null, track: { ...track, by: "agent", reason: "more like this" } })
   draw()
   assert.ok(!screen().includes("DJ · DJ"), screen())
   assert.match(screen(), /◆ DJ · agent pick/)
-  ytm.state.remote.track = track
+  pin({ dj: true, mood: null, track })
   ytm.state.queue = ytm.state.queue.map((q, i) => (i === ytm.state.remote.index + 1 ? { ...q, by: "agent" as const } : q))
   draw()
   assert.match(screen(), /◆ DJ · 1 queued/)
   ytm.state.queue = ytm.state.queue.map((q) => ({ ...q, by: undefined }))
+  pin({})
 })
 
 test("QA r3 first run M11: signed out, Library and Liked say how to sign in (not “Nothing here yet”)", async () => {
   const signedIn = ytm.state.signedIn
-  const demo = ytm.state.remote.demo
   const liked = ytm.state.library.liked
   const playlists = ytm.state.library.playlists
   ytm.state.signedIn = false
-  ytm.state.remote.demo = false
+  pin({ demo: false })
   ytm.state.library.liked = []
   ytm.state.library.playlists = []
   for (const view of ["library", "liked", "playlists"] as const) {
@@ -193,7 +202,7 @@ test("QA r3 first run M11: signed out, Library and Liked say how to sign in (not
   }
   Object.assign(ytm.state, { signedIn })
   Object.assign(ytm.state.library, { liked, playlists })
-  ytm.state.remote.demo = demo
+  pin({})
   ytm.state.view = "home"
 })
 
@@ -202,8 +211,7 @@ test("QA r3 visual M3: Mini's cover is the sharp image where the terminal shows 
   const term = process.env.TERM
   process.env.TERM = "xterm-ghostty"
   seedCover()
-  const track = ytm.state.remote.track!
-  ytm.state.remote.track = { ...track, thumb: COVER }
+  pin({ track: { ...ytm.state.remote.track!, thumb: COVER } })
   try {
     await home(40, 10)
     await waitFor(() => {
@@ -212,7 +220,7 @@ test("QA r3 visual M3: Mini's cover is the sharp image where the terminal shows 
     }, 5000, "the 6×3 cover as an image")
   } finally {
     process.env.TERM = term
-    ytm.state.remote.track = track
+    pin({})
   }
 })
 
@@ -297,15 +305,12 @@ async function asGhostty(fn: () => Promise<void>): Promise<void> {
 async function withCover(): Promise<() => void> {
   await playing()
   seedCover()
-  const track = ytm.state.remote.track!
-  ytm.state.remote.track = { ...track, thumb: COVER }
+  pin({ track: { ...ytm.state.remote.track!, thumb: COVER } })
   await waitFor(() => {
     draw()
     return coverIn(ytm.debug.canvas.images)
   }, 5000, "the cover as an image")
-  return () => {
-    ytm.state.remote.track = track
-  }
+  return () => pin({})
 }
 /** The cover's image (its rect is the frame drawn as "cover") in a list of placed images. */
 const coverOf = (list: { x: number; y: number; w: number; h: number }[]) => {
@@ -410,6 +415,148 @@ test("QA r3 motion M4: the terrain image is redrawn at 30 fps (the gate is under
   terrain({ ...ctx, surface: () => surface(performance.now() - 34) }, { x: 0, y: 0, w: 80, h: 20 }, { motion })
   terrain({ ...ctx, surface: () => surface(performance.now() - 10) }, { x: 0, y: 0, w: 80, h: 20 }, { motion })
   assert.deepEqual({ commits, shows }, { commits: 1, shows: 1 })
+})
+
+/** An element's rect from the frame's marks (FIDELITY's E1–E22). */
+const markOf = (id: string) => ytm.debug.canvas.marks.get(id)
+
+test("QA r3 visual H1: Tablet under 26 rows draws the 7×3 primary as the rounded image, its icon the biggest", async () => {
+  await asGhostty(async () => {
+    await playing()
+    await home(81, 22)
+    // The icons' masks are drawn off the frame the first time: a few frames.
+    await waitFor(() => {
+      draw()
+      const e11 = markOf("E11")!
+      return ytm.debug.canvas.images.some((im) => im.w === 7 && im.h === 3 && im.y === e11.y)
+    }, 5000, "a 7×3 image primary on the transport row")
+  })
+  // Without images: a rounded box, the bars on its middle row (no inset glyph box).
+  await home(81, 22)
+  draw()
+  const e11 = markOf("E11")!
+  const rows = app.screen().slice(e11.y, e11.y + 3)
+  assert.match(rows[1] ?? "", /█ █/, rows.join("\n"))
+  assert.match(rows[0] ?? "", /╭─+╮/, rows.join("\n"))
+})
+
+test("QA r3 (Amber worker) / visual H1: at 80×20 and 81×22 the transport stays above Tablet's bottom nav", async () => {
+  await playing()
+  for (const ghostty of [false, true]) {
+    const run = async () => {
+      for (const [w, h] of [[80, 20], [81, 22], [90, 21]] as const) {
+        await home(w, h)
+        draw()
+        const e11 = markOf("E11")
+        assert.ok(e11, `${w}×${h}: a transport`)
+        // The nav: its rule and 4 rows at the bottom of the shell.
+        const navY = h - 6
+        assert.ok(e11.y + e11.h <= navY, `${w}×${h}${ghostty ? " (images)" : ""}: the transport (rows ${e11.y}–${e11.y + e11.h - 1}) runs into the nav (row ${navY})\n${app.screen().join("\n")}`)
+      }
+    }
+    if (ghostty) await asGhostty(run)
+    else await run()
+  }
+})
+
+test("QA r3 Now Playing H4: Mobile under 20 rows keeps the time and a transport, and nothing runs into the nav", async () => {
+  await playing()
+  for (const [w, h] of [[56, 18], [79, 19], [56, 14], [40, 14], [30, 14], [56, 28]] as const) {
+    await home(w, h)
+    draw()
+    const lines = app.screen()
+    const navY = h - 5
+    const e11 = markOf("E11")
+    assert.ok(e11, `${w}×${h}: a transport\n${lines.join("\n")}`)
+    assert.ok(e11.y + e11.h <= navY, `${w}×${h}: transport rows ${e11.y}–${e11.y + e11.h - 1} into the nav (${navY})\n${lines.join("\n")}`)
+    const timeRow = lines.findIndex((l) => /\d:\d\d \/ \d:\d\d/.test(l))
+    assert.ok(timeRow >= 0 && timeRow < navY, `${w}×${h}: the time above the nav\n${lines.join("\n")}`)
+    // The nav's labels are on their own rows, nothing of the player between them.
+    assert.ok(!/\d:\d\d/.test(lines.slice(navY).join("\n")), `${w}×${h}: the time in the nav`)
+  }
+})
+
+test("QA r3 visual M4: Laptop's waveform is at most 4 rows", async () => {
+  await playing()
+  await home(128, 40)
+  draw()
+  const e8 = markOf("E8")
+  assert.ok(e8, "a waveform")
+  assert.ok(e8.h <= 4, `waveform ${e8.h} rows`)
+})
+
+test("QA r3 Now Playing M8: at 81×22 the agent's pick shows (◆ on the title when the tag doesn't fit)", async () => {
+  await playing()
+  for (const [w, h] of [[81, 22], [96, 30]] as const) {
+    await home(w, h)
+    // Set right before the frame: the daemon's 1 Hz state replaces `remote` between awaits.
+    pin({ dj: true, track: { ...ytm.state.remote.track!, by: "agent", reason: "more like this" } })
+    draw()
+    assert.match(screen(), /◆/, `${w}×${h}\n${screen()}`)
+  }
+  pin({})
+})
+
+test("QA r3 Now Playing M10: at 250×80 the extra width goes to Now Playing until its cover is 40×20", async () => {
+  await playing()
+  await home(250, 80)
+  draw()
+  const e5 = markOf("E5")
+  assert.deepEqual(e5 && [e5.w, e5.h], [40, 20])
+  await home(160, 48)
+  draw()
+  const small = markOf("E5")!
+  assert.ok(small.w < 40, "160×48 keeps its cover")
+})
+
+test("QA r3 first run M3: signed out, the sidebar shows the `! Not signed in` badge, and a click signs in", async () => {
+  await home()
+  pin({ tier: "signed-out", demo: false })
+  try {
+    draw()
+    const at = find("! Not signed in")
+    assert.ok(at, screen())
+    assert.ok(at.x < 30, "in the sidebar")
+    assert.equal(fgAt(at.x, at.y), ytm.debug.tokens().warn)
+    assert.ok(ytm.debug.canvas.hits.some((h) => h.y <= at.y && at.y < h.y + h.h && h.x <= at.x && at.x < h.x + h.w), "clickable")
+  } finally {
+    pin({})
+  }
+})
+
+test("QA r3 first run M5: the first run at 81×22 lists songs to pick under its prompt", async () => {
+  await home(81, 22)
+  const queue = ytm.state.queue
+  // A first run: nothing playing, nothing queued, the search open on Home's first shelf.
+  pin({ track: null, index: -1 })
+  ytm.state.queue = []
+  ytm.state.view = "search"
+  ytm.state.search = { ...ytm.state.search, submitted: "", value: "", focused: true }
+  ytm.state.focus = "search"
+  try {
+    draw()
+    const lines = app.screen()
+    const pick = lines.findIndex((l) => l.includes("Pick one"))
+    assert.ok(pick >= 0, lines.join("\n"))
+    const songs = (ytm.state.home.sections.find((sec) => sec.items.some((e) => e.kind === "song"))?.items ?? []).filter((e) => e.kind === "song").slice(0, 2)
+    assert.equal(songs.length, 2, "the offline Home has a shelf of songs")
+    for (const sg of songs) assert.ok(lines.some((l) => l.includes(sg.title.slice(0, 12))), `“${sg.title}” on screen\n${lines.join("\n")}`)
+  } finally {
+    pin({})
+    ytm.state.queue = queue
+    ytm.state.view = "home"
+    ytm.state.search.focused = false
+  }
+})
+
+test("QA r3 visual M2: the buttons' Normal outline is ≥ 3:1 on the panel in every theme", async () => {
+  const { ACCENT_PRESETS, BG_PRESETS, contrast, derive } = await import("../src/ui/tokens.ts")
+  for (const b of BG_PRESETS) {
+    for (const a of ACCENT_PRESETS) {
+      const tk = derive(b.hex, a.hex)
+      assert.ok(contrast(tk.control, tk.panel) >= 3, `${a.id} on ${b.id}: ${contrast(tk.control, tk.panel).toFixed(2)}`)
+    }
+  }
 })
 
 test("QA r3 first run M2: Q Q from the empty search field stops the music and quits", async () => {

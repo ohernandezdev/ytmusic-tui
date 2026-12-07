@@ -119,6 +119,13 @@ SHOTS.push(
   { name: "r3-windows-menu-160x48", cols: 160, rows: 48, ui: ["windows"], keys: ["Down"] },
   { name: "r3-help-160x48", cols: 160, rows: 48, ui: ["help"] },
   { name: "r3-toast-terrain-160x48", cols: 160, rows: 48, before: [["panel", "queue", "off"]] },
+  { name: "r3-tablet-81x22", cols: 81, rows: 22 },
+  { name: "r3-tablet-80x20", cols: 80, rows: 20 },
+  { name: "r3-tablet-ptyxis-81x22", cols: 81, rows: 22, terminal: "ptyxis" },
+  { name: "r3-mobile-56x18", cols: 56, rows: 18 },
+  { name: "r3-mobile-56x14", cols: 56, rows: 14 },
+  { name: "r3-laptop-128x40", cols: 128, rows: 40 },
+  { name: "r3-desktop-250x80", cols: 250, rows: 80 },
   // QA round 3 core fixes (docs/qa-round/r3-fix-core.md): one queue numbering (▶ 1, then 2), the
   // remove-playing toast's key, Settings › DJ's agent undo (off with no agent change).
   { name: "r3c-queue-160x48", cols: 160, rows: 48, before: [["queue", "add", "tycho awake"], ["view", "queue"]] },
