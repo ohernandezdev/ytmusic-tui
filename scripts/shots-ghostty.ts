@@ -131,6 +131,8 @@ SHOTS.push(
   { name: "r3-arcade-56x28", cols: 56, rows: 28, ui: ["arcade"], extra: { YTM_ARCADE_AUTOPLAY: "1" } },
   { name: "r3-arcade-160x48", cols: 160, rows: 48, ui: ["arcade"], extra: { YTM_ARCADE_AUTOPLAY: "1" } },
   { name: "r3-viz-tabs-160x48", cols: 160, rows: 48, before: [["viz", "waves"]] },
+  { name: "r3-viz-terrain-250x80", cols: 250, rows: 80, before: [["viz", "terrain"], ["fullscreen"]] },
+  { name: "r3-viz-spectrogram-160x48", cols: 160, rows: 48, before: [["viz", "spectrogram"], ["fullscreen"]] },
   { name: "r3-viz-waves-160x48", cols: 160, rows: 48, before: [["viz", "waves"], ["fullscreen"]] },
   // QA r3 Now Playing M7: the next player opens on paused music (the shots after it stay paused).
   { name: "r3-pause-40x10", cols: 40, rows: 10, before: [["pause"]] },

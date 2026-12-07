@@ -282,7 +282,6 @@ export function terrainMesh(
   const ZF = 7.5
   // World x across: the far end spans the full width.
   const xs = (W / 2 / f) * ZF * 1.04
-  const proj = (x: number, y: number, z: number): [number, number] => [W / 2 + (f * x) / z, vy + (f * (1 - y)) / z]
   const profiles = p.motion.profiles
   const music = (u: number, z: number) => {
     const t = Math.max(0, Math.min(1, (z - Z0) / (ZF - Z0)))
@@ -309,10 +308,12 @@ export function terrainMesh(
   }
   const sky = new Float32Array(W).fill(H)
   const plot = (x0: number, y0: number, x1: number, y1: number, level: number) => seg(x0, y0, x1, y1, level, sky)
-  const skyline = (row: [number, number][]) => {
-    for (let i = 1; i < row.length; i++) {
-      const [ax, ay] = row[i - 1]!
-      const [bx, by] = row[i]!
+  const skyline = (rx: Float64Array, ry: Float64Array, len: number) => {
+    for (let i = 1; i < len; i++) {
+      const ax = rx[i - 1]!
+      const ay = ry[i - 1]!
+      const bx = rx[i]!
+      const by = ry[i]!
       for (let x = Math.max(0, Math.ceil(Math.min(ax, bx))); x <= Math.min(W - 1, Math.floor(Math.max(ax, bx))); x++) {
         const t = bx === ax ? 0 : (x - ax) / (bx - ax)
         sky[x] = Math.min(sky[x]!, ay + (by - ay) * t)
@@ -349,62 +350,77 @@ export function terrainMesh(
     const z = ZM + (k + 1 - (off % 1)) * mdz
     if (z <= ZF) rowsZ.push(z)
   }
-  let prev: { z: number; pts: [number, number][]; xs: number[] } | null = null
+  // QA r3 motion M8: the points in typed buffers, not a [x, y] array each (the allocations were
+  // most of the terrain's cost at 250×80).
+  const nx = 2 * ncol + 1
+  let prev: { z: number; px: Float64Array; py: Float64Array } | null = null
+  const fineX = new Float64Array(nx * 3 + 1)
+  const fineY = new Float64Array(nx * 3 + 1)
   for (const z of rowsZ) {
     const colGap = (f * dx) / z
     let cstride = 1
     while (colGap * cstride < colMin && cstride < 64) cstride *= 2
-    const xsRow: number[] = []
-    for (let i = -ncol; i <= ncol; i++) xsRow.push(i * dx)
-    const pts = xsRow.map((x) => proj(x, height(x, z), z))
+    const px = new Float64Array(nx)
+    const py = new Float64Array(nx)
+    for (let i = 0; i < nx; i++) {
+      const x = (i - ncol) * dx
+      px[i] = W / 2 + (f * x) / z
+      py[i] = vy + (f * (1 - height(x, z))) / z
+    }
     // A row that runs on average too close to the last drawn one only blurs it (it's left out, and
     // hides nothing: its skyline would cut the depth lines that pass it).
     if (prev) {
       let sum = 0
       let n = 0
-      for (let i = 0; i < pts.length; i++) if (pts[i]![0] >= 0 && pts[i]![0] < W) {
-        sum += Math.abs(pts[i]![1] - prev.pts[i]![1])
+      for (let i = 0; i < nx; i++) if (px[i]! >= 0 && px[i]! < W) {
+        sum += Math.abs(py[i]! - prev.py[i]!)
         n++
       }
       if (n && sum / n < (z > ZM ? Math.max(2, rowMin * 0.4) : rowMin * 0.8)) continue
     }
     const level = (z - Z0) / (ZF - Z0)
     // The cross line, fine-sampled between columns where the mountains curve.
-    const fine: [number, number][] = []
-    for (let i = 0; i < xsRow.length - 1; i++) {
-      const x0 = xsRow[i]!
-      const n = z > ZM ? 3 : 1
-      for (let s = 0; s < n; s++) {
-        const x = x0 + (dx * s) / n
-        fine.push(proj(x, height(x, z), z))
+    let len = 0
+    const per = z > ZM ? 3 : 1
+    for (let i = 0; i < nx - 1; i++) {
+      const x0 = (i - ncol) * dx
+      for (let k = 0; k < per; k++) {
+        const x = x0 + (dx * k) / per
+        fineX[len] = W / 2 + (f * x) / z
+        fineY[len] = vy + (f * (1 - height(x, z))) / z
+        len++
       }
     }
-    fine.push(pts[pts.length - 1]!)
+    fineX[len] = px[nx - 1]!
+    fineY[len] = py[nx - 1]!
+    len++
     // Behind the floor, a row's flat stretches (no mountain under them) are left out: they'd only
     // repeat the floor's rows as stripes; the slopes carry the mesh.
     // The first row behind the floor stays whole: it's where the mountains stand.
-    const flatY = proj(0, 0, z)[1] - 1.5
+    const flatY = vy + f / z - 1.5
     const base = !prev || prev.z <= ZM
-    for (let i = 1; i < fine.length; i++) {
-      if (z > ZM && !base && fine[i - 1]![1] > flatY && fine[i]![1] > flatY) continue
-      plot(fine[i - 1]![0], fine[i - 1]![1], fine[i]![0], fine[i]![1], level)
+    for (let i = 1; i < len; i++) {
+      if (z > ZM && !base && fineY[i - 1]! > flatY && fineY[i]! > flatY) continue
+      plot(fineX[i - 1]!, fineY[i - 1]!, fineX[i]!, fineY[i]!, level)
     }
     // Depth lines back to the previous drawn row.
     if (prev) {
-      for (let i = 0; i < xsRow.length; i++) {
+      for (let i = 0; i < nx; i++) {
         const ci = i - ncol
         if (ci % cstride !== 0) continue
-        const a = prev.pts[i]!
-        const b = pts[i]!
-        if (b[0] < -2 && a[0] < -2) continue
-        if (b[0] > W + 2 && a[0] > W + 2) continue
+        const ax = prev.px[i]!
+        const ay = prev.py[i]!
+        const bx = px[i]!
+        const by = py[i]!
+        if (bx < -2 && ax < -2) continue
+        if (bx > W + 2 && ax > W + 2) continue
         // A depth segment flatter than 1:2.5 lies along the rows as dashes (noise in braille).
-        if (density.flatDepth && Math.abs(b[1] - a[1]) * 2.5 < Math.abs(b[0] - a[0])) continue
-        plot(a[0], a[1], b[0], b[1], level)
+        if (density.flatDepth && Math.abs(by - ay) * 2.5 < Math.abs(bx - ax)) continue
+        plot(ax, ay, bx, by, level)
       }
     }
-    skyline(fine)
-    prev = { z, pts, xs: xsRow }
+    skyline(fineX, fineY, len)
+    prev = { z, px, py }
   }
   return sky
 }
@@ -526,12 +542,19 @@ function terrainImage(ctx: Ctx, r: Rect, s: Surface, motion: TerrainMotion): voi
  */
 export function mountainEnvelope(u: number, z = 0): number {
   const v = u + 0.012 * Math.sin(z * 1.7 + 0.5)
-  // A peak with different slopes left (wl) and right (wr) of its center.
+  const ridge = ridgeAt(v)
+  // Roughness: small, incommensurate ripples, stronger high up (crests), none on the floor.
+  const rough = 1 + (roughAt(v) + 0.035 * Math.sin(v * 181 + z * 0.9)) * Math.min(1, ridge * 2)
+  return Math.min(1, 0.02 + 0.98 * ridge * rough * (0.93 + 0.07 * Math.sin(z * 2.3 + v * 9)))
+}
+
+/** The range's peaks (a peak with different slopes left `wl` and right `wr` of its center). */
+function ridgeOf(v: number): number {
   const pk = (c: number, h: number, wl: number, wr: number) => {
     const d = (v - c) / (v < c ? wl : wr)
     return h * Math.exp(-d * d)
   }
-  const ridge = Math.max(
+  return Math.max(
     pk(0.2, 1, 0.075, 0.12),
     pk(0.295, 0.5, 0.03, 0.045),
     pk(0.47, 0.52, 0.055, 0.085),
@@ -541,10 +564,31 @@ export function mountainEnvelope(u: number, z = 0): number {
     pk(0.025, 0.2, 0.04, 0.05),
     pk(0.975, 0.24, 0.04, 0.04),
   )
-  // Roughness: small, incommensurate ripples, stronger high up (crests), none on the floor.
-  const rough = 1 + (0.07 * Math.sin(v * 53 + 1.3) + 0.05 * Math.sin(v * 97 + 0.4) + 0.035 * Math.sin(v * 181 + z * 0.9)) * Math.min(1, ridge * 2)
-  return Math.min(1, 0.02 + 0.98 * ridge * rough * (0.93 + 0.07 * Math.sin(z * 2.3 + v * 9)))
 }
+
+/**
+ * The ridge and its depth-free ripples, tabled (QA r3 motion M8: eight exponentials and two sines
+ * a point made the terrain the costliest visualizer): 8192 steps over the visible range of `v`,
+ * read with linear interpolation (under a thousandth of the height off).
+ */
+const TABLE_LO = -0.6
+const TABLE_HI = 1.6
+const TABLE_N = 8192
+const RIDGE_T = new Float32Array(TABLE_N + 1)
+const ROUGH_T = new Float32Array(TABLE_N + 1)
+for (let i = 0; i <= TABLE_N; i++) {
+  const v = TABLE_LO + ((TABLE_HI - TABLE_LO) * i) / TABLE_N
+  RIDGE_T[i] = ridgeOf(v)
+  ROUGH_T[i] = 0.07 * Math.sin(v * 53 + 1.3) + 0.05 * Math.sin(v * 97 + 0.4)
+}
+const tableAt = (t: Float32Array, v: number, exact: (v: number) => number) => {
+  const f = ((v - TABLE_LO) / (TABLE_HI - TABLE_LO)) * TABLE_N
+  if (!(f >= 0 && f < TABLE_N)) return exact(v)
+  const a = f | 0
+  return t[a]! + (t[a + 1]! - t[a]!) * (f - a)
+}
+const ridgeAt = (v: number) => tableAt(RIDGE_T, v, ridgeOf)
+const roughAt = (v: number) => tableAt(ROUGH_T, v, (x) => 0.07 * Math.sin(x * 53 + 1.3) + 0.05 * Math.sin(x * 97 + 0.4))
 
 /** The sidebar's mini spectrum: 1 row of eighth blocks in `accent`; silence is `▁` in `rule`. */
 export function miniSpectrum(ctx: Ctx, x: number, y: number, w: number, p: { bands: ArrayLike<number> }): void {
@@ -745,23 +789,42 @@ export function spectrogram(ctx: Ctx, r: Rect, p: { motion: SpectrogramMotion })
   if (!hist.length || r.w < 1 || r.h < 1) return
   let peak = 0.2
   for (const row of hist) for (let i = 0; i < row.length; i++) peak = Math.max(peak, row[i]!)
-  const level = (row: Float32Array | undefined, x: number) => {
-    if (!row) return 0
-    const n = row.length
+  // §10's budget (QA r3 motion M8: 1.5 ms at 250×80): each column's two bands and weight once a
+  // frame, and the color ramp as a 128-step table, not two mixes a cell.
+  const n = hist[0]!.length
+  const lo = new Int32Array(r.w)
+  const fr = new Float32Array(r.w)
+  for (let x = 0; x < r.w; x++) {
     const f = (x / Math.max(1, r.w - 1)) * (n - 1)
-    const a = Math.floor(f)
-    return ((row[a] ?? 0) * (1 - (f - a)) + (row[Math.min(n - 1, a + 1)] ?? 0) * (f - a)) / peak
+    lo[x] = Math.floor(f)
+    fr[x] = f - lo[x]!
+  }
+  const lut = spectrogramLut(ctx)
+  const top = lut.length - 1
+  const shade = (row: Float32Array | undefined, x: number) => {
+    if (!row) return lut[0]!
+    const a = lo[x]!
+    const v = ((row[a] ?? 0) * (1 - fr[x]!) + (row[Math.min(n - 1, a + 1)] ?? 0) * fr[x]!) / peak
+    // A steeper curve: the loud parts stand out of a dark field.
+    return lut[Math.round(Math.min(1, v) ** 1.8 * top)]!
   }
   for (let j = 0; j < r.h; j++) {
     const newer = hist[hist.length - 1 - j * 2]
     const older = hist[hist.length - 2 - j * 2]
-    for (let x = 0; x < r.w; x++) {
-      // A steeper curve: the loud parts stand out of a dark field.
-      const a = Math.min(1, level(newer, x)) ** 1.8
-      const b = Math.min(1, level(older, x)) ** 1.8
-      ctx.cv.cell(r.x + x, r.y + j, 0x2580, ramp(ctx.tk, a), ramp(ctx.tk, b))
-    }
+    for (let x = 0; x < r.w; x++) ctx.cv.cell(r.x + x, r.y + j, 0x2580, shade(newer, x), shade(older, x))
   }
+}
+
+/** The accent ramp in 128 steps, kept per theme (the spectrogram colors every cell with it). */
+let lutKey = ""
+let lutCache: number[] = []
+function spectrogramLut(ctx: Ctx): number[] {
+  const key = `${ctx.tk.bg},${ctx.tk.accentDim},${ctx.tk.accent}`
+  if (key !== lutKey) {
+    lutKey = key
+    lutCache = Array.from({ length: 128 }, (_, i) => ramp(ctx.tk, i / 127))
+  }
+  return lutCache
 }
 
 /** The synthwave sun's motion: the floor grid scrolls with the tempo; the stripes breathe with the bass. */

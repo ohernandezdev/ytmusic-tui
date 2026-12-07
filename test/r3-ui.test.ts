@@ -818,6 +818,79 @@ test("QA r3 motion M7: visualizer tabs that don't fit are marked ‹ / ›, and 
   await ytm.run("viz", { mode: "terrain" })
 })
 
+test("QA r3 motion M8: every visualizer draws in ≤ 1.3 ms (p95) at 250×80 (§10); the terrain image in ≤ 3 ms", async () => {
+  const { Canvas } = await import("../src/ui/canvas.ts")
+  const V = await import("../src/ui/components/viz.ts")
+  const { Surfaces } = await import("../src/ui/surface.ts")
+  const { derive, MIDNIGHT, NEON } = await import("../src/ui/tokens.ts")
+  const W = 250
+  const H = 80
+  const r = { x: 1, y: 1, w: W - 2, h: H - 3 }
+  const tk = derive(MIDNIGHT, NEON)
+  let clock = 0
+  // Music-like inputs, moving every frame (a fixed clock: the same frames every run).
+  const bands = () => Float32Array.from({ length: 48 }, (_, i) => 0.3 + 0.5 * Math.abs(Math.sin(i * 0.3 + clock / 300)))
+  const wave = () => Float32Array.from({ length: 500 }, (_, i) => Math.sin(i * 0.1 + clock / 50) * 0.7)
+  const terrainM = new V.TerrainMotion()
+  const scopeM = new V.ScopeMotion()
+  const wavesM = new V.WavesMotion()
+  const specM = new V.SpectrogramMotion()
+  const sunM = new V.SunMotion()
+  const surfaces = new Surfaces(() => undefined)
+  type Draw = (ctx: Parameters<typeof V.terrain>[0]) => void
+  const modes: [string, Draw][] = [
+    ["terrain", (ctx) => (terrainM.step(bands(), 0.5, 0.033), V.terrain(ctx, r, { motion: terrainM }))],
+    ["spectrum", (ctx) => V.spectrum(ctx, r, { bands: bands(), peaks: bands() })],
+    ["waves", (ctx) => (wavesM.step(bands(), 0.3, 0.016), V.wavesRibbons(ctx, r, { motion: wavesM }))],
+    ["scope", (ctx) => (scopeM.step(wave(), 0.016), V.scope(ctx, r, { motion: scopeM, beat: 0.3 }))],
+    ["mirror", (ctx) => V.mirrorBars(ctx, r, { bands: bands() })],
+    ["radial", (ctx) => V.radial(ctx, r, { bands: bands(), beat: 0.3, energy: 0.5 })],
+    ["spectrogram", (ctx) => (specM.step(bands(), 0.016, H * 2), V.spectrogram(ctx, r, { motion: specM }))],
+    ["sun", (ctx) => (sunM.step(bands(), 0.5, 0.3, 0.016), V.synthSun(ctx, r, { motion: sunM }))],
+  ]
+  /** p95 of a draw over 120 frames; the best of 5 runs (a loaded machine only ever adds). */
+  const realNow = performance.now.bind(performance)
+  const p95 = (draw: Draw, kitty: boolean) => {
+    const cv = new Canvas()
+    let best = Infinity
+    for (let run = 0; run < 5; run++) {
+      const times: number[] = []
+      for (let i = 0; i < 140; i++) {
+        clock += 16
+        cv.begin(W, H)
+        const ctx = { cv, tk, icons: "unicode" as const, now: clock, ...(kitty ? { surface: (key: string, c: number, rows: number) => surfaces.get(key, c, rows, { w: 10, h: 20 }) } : {}) }
+        const t0 = realNow()
+        draw(ctx)
+        if (i >= 20) times.push(realNow() - t0)
+        surfaces.frame()
+      }
+      times.sort((a, b) => a - b)
+      best = Math.min(best, times[Math.floor(times.length * 0.95)]!)
+    }
+    return best
+  }
+  const got: string[] = []
+  for (const [name, draw] of modes) {
+    const ms = p95(draw, false)
+    got.push(`${name} ${ms.toFixed(2)}`)
+    assert.ok(ms <= 1.3, `${name}: p95 ${ms.toFixed(2)} ms at 250×80 (§10: ≤ 1.3)`)
+  }
+  // Kitty: the terrain as an image (the gate lets every call render: 34 ms between them).
+  let skew = 0
+  performance.now = () => realNow() + skew
+  try {
+    const ms = p95((ctx) => {
+      skew += 34
+      modes[0]![1](ctx)
+    }, true)
+    got.push(`terrain image ${ms.toFixed(2)}`)
+    assert.ok(ms <= 3, `terrain image: p95 ${ms.toFixed(2)} ms`)
+  } finally {
+    performance.now = realNow
+  }
+  console.log(`250×80 draw p95 (ms): ${got.join(" · ")}`)
+})
+
 test("QA r3 first run M2: Q Q from the empty search field stops the music and quits", async () => {
   await home()
   ytm.state.view = "search"
