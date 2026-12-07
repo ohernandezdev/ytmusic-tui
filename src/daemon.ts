@@ -13,7 +13,7 @@ import { afOf, MOOD_PRESETS, PRESETS } from "./eq.ts"
 import { daemonAlive } from "./launch.ts"
 import { FeatureStore } from "./features.ts"
 import { callOf, KEY_MESSAGE, keyBindings, mediaKeysEnabled } from "./mediakeys.ts"
-import { dedupeKey, findMood, firstWithinCap, type Mood, MOOD_BUDGET_MS, MOODS, resolveMood, withinCap } from "./moods.ts"
+import { dedupeKey, findMood, firstWithinCap, isMix, type Mood, MOOD_BUDGET_MS, MOODS, resolveMood, withinCap } from "./moods.ts"
 import type { MediaHost, MediaState, Mpris } from "./mpris.ts"
 import { pidPath, socketPath, stateDir } from "./paths.ts"
 import { classify, decide, locksAgents } from "./policy.ts"
@@ -1134,7 +1134,8 @@ class Daemon {
    * signed-out `ytm mood` found nothing). Mixes over 15 min aren't songs.
    */
   private async coldPick(mood: Mood, exclude: Set<string>): Promise<Track[]> {
-    const hits = (await this.music.search(mood.seeds.join(" ")).catch(() => [] as Track[])).filter((t) => !exclude.has(t.id)).slice(0, 4)
+    // Mixes out before the first four: a search can rank four of them first (workout's did).
+    const hits = (await this.music.search(mood.seeds.join(" ")).catch(() => [] as Track[])).filter((t) => !exclude.has(t.id) && !isMix(t)).slice(0, 4)
     const fit = await firstWithinCap(mood, hits, (id) => this.features.audio(id), 8000)
     this.features.save()
     return fit ? [fit] : []
