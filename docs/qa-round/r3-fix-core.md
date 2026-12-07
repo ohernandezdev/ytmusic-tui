@@ -62,6 +62,12 @@ config, state, cache and runtime dir and checks that each one exits 70.
 
 ## Open
 
+- Full `npm test` after these fixes (518 tests, 503 pass): the 15 failures are live YouTube (signed
+  out, the bot check refused streams: dj moods ×4, daemon/mcp/tui play, A3/A16/A32, input model,
+  artist pages, queue positions waiting for a song to load), `static.test` "views" flagging
+  `--optimize-for-size` in src/tui/app.ts (from a785e13, the memory fix, not this branch), and two
+  of this branch's own (tui.test's toast number, check:macos on repair.ts's `ps`), fixed after.
+
 - Live tests: with every test signed out, YouTube now answers some stream requests with its bot
   check, so the live play, analysis and mood-quality tests (daemon, dj, queue, faults…) fail when
   it does (backlog #48). The recorded suite on the test-split branch replaces them.
