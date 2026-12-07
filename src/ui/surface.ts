@@ -34,6 +34,12 @@ interface Entry {
   at: number
   /** A compression on its way (one at a time: a slow terminal drops frames, never queues them). */
   flying: boolean
+  /**
+   * The copy the compression reads (the next render reuses the pixels): one buffer per surface,
+   * reused, not a new one a frame (QA r3 motion M3: 300 kB × 30 fps of garbage grew the TUI's RSS
+   * by tens of MB between collections).
+   */
+  copy: Buffer | null
 }
 
 export class Surfaces {
@@ -60,7 +66,7 @@ export class Surfaces {
       const image = createImage(new Uint8Array(w * h * 4), w, h)
       // ytm sends it (compressed); tui must never send the raw pixels.
       image.sent = false
-      e = { image, cols, rows, w, h, dirty: true, used: false, at: 0, flying: false }
+      e = { image, cols, rows, w, h, dirty: true, used: false, at: 0, flying: false, copy: null }
       this.map.set(key, e)
     }
     const entry = e
@@ -103,7 +109,10 @@ export class Surfaces {
         // Compressed off the frame (zlib's thread pool), from a copy (the next render reuses the
         // buffer); the data and, when new or resized, the placement go out when it's ready.
         const place = !im.sent || im.columns !== e.cols || im.rows !== e.rows ? `\x1b_Ga=p,U=1,i=${im.id},p=1,c=${e.cols},r=${e.rows},q=2\x1b\\` : ""
-        const copy = Buffer.from(im.pixels)
+        const px = im.pixels as Uint8Array
+        if (!e.copy || e.copy.length !== px.length) e.copy = Buffer.allocUnsafeSlow(px.length)
+        e.copy.set(px)
+        const copy = e.copy
         const { w, h } = e
         e.flying = true
         deflate(copy, { level: 1 }, (err, z) => {

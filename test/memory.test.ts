@@ -6,11 +6,13 @@
  * the DJ's search are real YouTube Music.
  *
  * Budgets (RSS, peak of 1 Hz samples): daemon ≤ 150 MB, TUI ≤ 120 MB, mpv ≤ 90 MB, the whole tree
- * ≤ 330 MB playing and ≤ 380 MB with a DJ mood just resolved.
+ * ≤ 330 MB playing and ≤ 380 MB with a DJ mood just resolved. The TUI's budget holds on a kitty
+ * terminal too (images: the second test).
  */
 import assert from "node:assert/strict"
 import { type ChildProcess, spawn, spawnSync } from "node:child_process"
-import { createReadStream, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
+import { createReadStream, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync } from "node:fs"
+import { createHash } from "node:crypto"
 import { createServer, type Server } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -169,5 +171,81 @@ test(`memory budgets: TUI + daemon + mpv + decoder playing ${SECONDS} s, then a 
   } finally {
     await client.call("stop").catch(() => undefined)
     client.close()
+  }
+})
+
+/**
+ * QA r3 motion M3: the same TUI budget on a kitty terminal (Ghostty, kitty), where covers, icons,
+ * buttons and the terrain are images: 123 MB playing and 187 MB after a theme change before. The
+ * offline catalog (no YouTube), its cover a test pattern put in the art cache; playing, a theme
+ * change (its 300 ms crossfade), a resize to Tablet and back.
+ */
+test("memory budget on a kitty terminal: the TUI ≤ 120 MB playing, through a theme change and resizes", { skip: process.platform !== "linux", timeout: 180_000 }, async () => {
+  const kdirs = ["runtime", "state", "config", "cache", "audio"].map((n) => mkdtempSync(join(tmpdir(), `ytm-memk-${n}-`)))
+  const [kruntime, kstate, kconfig, kcache, kaudio] = kdirs as [string, string, string, string, string]
+  let ktui: ChildProcess | null = null
+  let kserver: Server | null = null
+  try {
+    const build = spawnSync("npx", ["tsc", "-p", "tsconfig.build.json"], { cwd: ROOT, encoding: "utf8" })
+    assert.equal(build.status, 0, build.stdout + build.stderr)
+    const file = join(kaudio, "song.webm")
+    spawnSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "anoisesrc=color=pink:amplitude=0.25:duration=240", "-c:a", "libopus", "-b:a", "96k", file])
+    const size = statSync(file).size
+    kserver = createServer((req, res) => {
+      const range = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? "")
+      const start = range ? Number(range[1]) : 0
+      const end = range && range[2] ? Number(range[2]) : size - 1
+      res.writeHead(range ? 206 : 200, { "Content-Type": "audio/webm", "Content-Length": end - start + 1, "Accept-Ranges": "bytes", ...(range ? { "Content-Range": `bytes ${start}-${end}/${size}` } : {}) })
+      createReadStream(file, { start, end }).pipe(res)
+    })
+    await new Promise<void>((resolve) => kserver!.listen(0, "127.0.0.1", resolve))
+    const port = (kserver.address() as { port: number }).port
+    // The cover: a 512 px test pattern where the art cache keeps a downloaded original.
+    const cover = "https://offline.test/memory-cover.jpg"
+    const art = join(kcache, "ytm", "art")
+    mkdirSync(art, { recursive: true })
+    spawnSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=512x512", "-frames:v", "1", "-f", "image2", "-c:v", "png", join(art, `${createHash("sha1").update(cover).digest("hex")}.img`)])
+    const env = { ...process.env, TERM: "xterm-ghostty", COLORTERM: "truecolor", YTM_RUNTIME_DIR: kruntime, XDG_STATE_HOME: kstate, XDG_CONFIG_HOME: kconfig, XDG_CACHE_HOME: kcache, YTM_VOLUME: "0", YTM_TEST_CLOCK: "1", YTM_DEMO: "1", YTM_OFFLINE: "1", YTM_LANG: "en", YTM_TEST_STREAM_URL: `http://127.0.0.1:${port}/song.webm` }
+    const [pty, ptyArgs] = ptyCommand(`stty cols 160 rows 48; exec node ${join(ROOT, "dist", "main.js")}`)
+    ktui = spawn(pty, ptyArgs, { env, stdio: ["pipe", "ignore", "ignore"] })
+    const saved = process.env.YTM_RUNTIME_DIR
+    process.env.YTM_RUNTIME_DIR = kruntime
+    const { Client } = await import("../src/client.ts")
+    const client = (await waitFor(() => Client.connect(false).catch(() => null), 20_000, "the TUI's daemon"))!
+    process.env.YTM_RUNTIME_DIR = saved
+    try {
+      const daemonPid = Number(readFileSync(join(kruntime, "ytm.pid"), "utf8").trim())
+      const track = { id: "4D7u5KF7SP8", title: "Get Lucky", artists: "Daft Punk", album: "Random Access Memories", duration: 240, thumb: cover, year: "2013" }
+      await client.call("play", { track, when: "now" })
+      await waitFor(async () => ((await client.call("debug.mpv", { property: "time-pos" }).catch(() => 0)) as number) > 1, 30_000, "playback")
+      // The node process in the pty (under `script`), and its terminal, to resize it.
+      const node = [...children().get(ktui.pid!) ?? []].find((p) => comm(p).startsWith("node"))!
+      const tty = readlinkSync(`/proc/${node}/fd/0`)
+      const resize = (cols: number, rows: number) => {
+        spawnSync("stty", ["-F", tty, "cols", String(cols), "rows", String(rows)])
+        process.kill(node, "SIGWINCH")
+      }
+      const samples: Roles[] = []
+      for (let i = 0; i < 40; i++) {
+        if (i === 12) await client.call("ui.do", { action: "theme", args: { accent: "cyan", bg: "deepBlue" } })
+        if (i === 20) resize(96, 30)
+        if (i === 25) resize(160, 48)
+        if (i === 30) await client.call("ui.do", { action: "theme", args: { accent: "amber", bg: "midnight" } })
+        samples.push(sample(ktui.pid!, daemonPid))
+        await sleep(1000)
+      }
+      const p = peak(samples)
+      console.log(`kitty terminal, 40 s with theme changes and resizes, peak RSS MB: ${fmt(p)}; TUI by second: ${samples.map((x) => x.tui.toFixed(0)).join(" ")}`)
+      assert.ok(p.tui <= BUDGET.tui, `TUI ${p.tui.toFixed(0)} MB > ${BUDGET.tui} on a kitty terminal`)
+    } finally {
+      await client.call("stop").catch(() => undefined)
+      client.close()
+    }
+  } finally {
+    ktui?.kill("SIGKILL")
+    killDaemon(kruntime)
+    kserver?.close()
+    await sleep(300)
+    for (const d of kdirs) rmSync(d, { recursive: true, force: true })
   }
 })
