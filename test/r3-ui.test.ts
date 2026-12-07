@@ -653,6 +653,71 @@ test("QA r3 flows H2: P adds the playing song, or the selected song row's, throu
   await tick()
 })
 
+test("QA r3 Now Playing H1: a round starts at the playhead: earlier onsets never become notes (nor misses)", async () => {
+  const { ArcadeGame } = await import("../src/arcade/game.ts")
+  // Onsets every half second from 2 s; Arcade opened at 7.3 s.
+  const onsets = Array.from({ length: 30 }, (_, i) => ({ t: 2 + i * 0.5, band: i % 4, s: 2 }))
+  const game = new ArcadeGame({ difficulty: "normal", startAt: 7.3 + 0.25 })
+  game.addOnsets(onsets)
+  assert.ok(game.notes.every((n) => n.t >= 7.55), "no note before the playhead")
+  game.update(7.6)
+  assert.equal(game.miss, 0, "nothing counted as missed on opening")
+  // Every later note hit on time: an S.
+  for (const n of game.notes) game.press(n.lane, n.t)
+  game.update(100)
+  assert.equal(game.results().grade, "S")
+})
+
+test("QA r3 Now Playing H1: Arcade opened mid-song, or a difficulty switch, starts at the playhead", async () => {
+  await playing()
+  await home()
+  await daemon.call("seek", { seconds: 20 })
+  await waitFor(() => ytm.state.remote.position >= 19, 5000, "at 0:20")
+  await ytm.run("arcade")
+  await tick()
+  const a = ytm.debug.arcade()!
+  assert.ok(a.game.startAt >= 19.5 && a.game.startAt <= 22, `starts at ${a.game.startAt}`)
+  app.press("3")
+  await tick()
+  const b = ytm.debug.arcade()!
+  assert.notEqual(b.game, a.game, "a new round")
+  assert.ok(b.game.startAt >= 19.5, `the new difficulty's round starts at ${b.game.startAt}, not the song's start`)
+  app.press("escape")
+  await tick()
+  assert.equal(ytm.debug.arcade(), null)
+})
+
+test("QA r3 Now Playing M4: Arcade's notes spread over the four lanes (≥ 10 % each, three mixes, every difficulty)", async () => {
+  const { chartOf } = await import("../src/arcade/chart.ts")
+  const { ArcadeGame } = await import("../src/arcade/game.ts")
+  const { render, SONGS } = await import("./arcade-songs.ts")
+  for (const spec of SONGS) {
+    const onsets = chartOf(render(spec))
+    for (const d of ["easy", "normal", "hard"] as const) {
+      const g = new ArcadeGame({ difficulty: d })
+      g.addOnsets(onsets)
+      const n = [0, 0, 0, 0]
+      for (const note of g.notes) n[note.lane]!++
+      assert.ok(g.notes.length >= spec.seconds, `${spec.name} ${d}: ${g.notes.length} notes`)
+      for (let l = 0; l < 4; l++) assert.ok(n[l]! / g.notes.length >= 0.1, `${spec.name} ${d}: lane ${l} has ${n[l]} of ${g.notes.length} (${n.join("/")})`)
+    }
+  }
+})
+
+test("QA r3 Now Playing M5: Arcade on Mobile shows its HUD (score, combo, accuracy, difficulty, Esc) above the lanes", async () => {
+  await playing()
+  await home(56, 28)
+  await ytm.run("arcade")
+  await tick()
+  draw()
+  const lines = app.screen()
+  const hud = lines.findIndex((l) => /\d{7} · \d+/.test(l))
+  assert.ok(hud >= 0, lines.join("\n"))
+  assert.match(lines[hud]!, /%.*(Easy|Normal|Hard).*Esc quits/)
+  app.press("escape")
+  await tick()
+})
+
 test("QA r3 first run M2: Q Q from the empty search field stops the music and quits", async () => {
   await home()
   ytm.state.view = "search"

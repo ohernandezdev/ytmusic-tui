@@ -64,28 +64,51 @@ export class ArcadeGame {
   private lastInLane: number[]
   private last = -Infinity
 
-  constructor(o: { lanes?: number; difficulty?: Difficulty; offsetMs?: number } = {}) {
+  /**
+   * The round starts here (song seconds): earlier onsets never become notes (QA r3 Now Playing H1:
+   * Arcade opened mid-song, or a difficulty switch, counted the whole song so far as misses).
+   */
+  readonly startAt: number
+
+  constructor(o: { lanes?: number; difficulty?: Difficulty; offsetMs?: number; startAt?: number } = {}) {
     this.lanes = o.lanes ?? 4
     this.difficulty = o.difficulty ?? "normal"
     this.offset = (o.offsetMs ?? 0) / 1000
     this.lastInLane = new Array(this.lanes).fill(-Infinity)
+    this.startAt = o.startAt ?? -Infinity
+    this.seen = this.startAt
   }
 
-  /** New onsets (any order, repeats ignored): the ones the difficulty keeps become notes. */
+  /**
+   * New onsets (any order, repeats ignored): the ones the difficulty keeps become notes. Onsets
+   * closer than the difficulty's gap are one moment (a kick under a hi-hat): the note goes to the
+   * lane that waited longest, the stronger onset on a tie (QA r3 Now Playing M4: the strongest
+   * always won, and with a beat under everything that was nearly always the first lane).
+   */
   addOnsets(onsets: readonly Onset[]): void {
     const r = RULES[this.difficulty]
     const fresh = onsets.filter((o) => o.t > this.seen).sort((a, b) => a.t - b.t || b.s - a.s)
-    for (const o of fresh) {
-      this.seen = Math.max(this.seen, o.t)
-      if (o.s < r.strength) continue
-      const lane = laneOf(o.band, this.lanes)
-      if (o.t - this.lastInLane[lane]! < r.laneGap || o.t - this.last < r.gap) continue
+    for (let i = 0; i < fresh.length; ) {
+      // One moment: the onsets within the gap of its first.
+      let j = i
+      while (j < fresh.length && fresh[j]!.t - fresh[i]!.t < r.gap) j++
+      let best: { o: Onset; lane: number; wait: number } | null = null
+      for (const o of fresh.slice(i, j)) {
+        if (o.s < r.strength) continue
+        const lane = laneOf(o.band, this.lanes)
+        if (o.t - this.lastInLane[lane]! < r.laneGap || o.t - this.last < r.gap) continue
+        const wait = Math.min(4, o.t - this.lastInLane[lane]!)
+        if (!best || wait > best.wait + 1e-9 || (Math.abs(wait - best.wait) <= 1e-9 && o.s > best.o.s)) best = { o, lane, wait }
+      }
+      for (const o of fresh.slice(i, j)) this.seen = Math.max(this.seen, o.t)
+      i = j
+      if (!best) continue
       let inSecond = 0
-      for (let i = this.notes.length - 1; i >= 0 && this.notes[i]!.t > o.t - 1; i--) inSecond++
+      for (let k = this.notes.length - 1; k >= 0 && this.notes[k]!.t > best.o.t - 1; k--) inSecond++
       if (inSecond >= r.perSecond) continue
-      this.notes.push({ t: o.t, lane })
-      this.lastInLane[lane] = o.t
-      this.last = o.t
+      this.notes.push({ t: best.o.t, lane: best.lane })
+      this.lastInLane[best.lane] = best.o.t
+      this.last = best.o.t
     }
   }
 

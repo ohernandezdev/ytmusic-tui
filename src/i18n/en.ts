@@ -320,6 +320,7 @@ export const en = {
   "arcade.score": "Score",
   "arcade.combo": "Combo",
   "arcade.accuracy": "Accuracy",
+  "arcade.escShort": "Esc quits",
   "arcade.perfect": "Perfect",
   "arcade.good": "Good",
   "arcade.miss": "Miss",

@@ -17,12 +17,21 @@ export const BAND_EDGES = [40, 250, 1000, 4000, 11000]
 const HISTORY = 86 // hops ≈ 0.5 s
 const K = 1.6
 const FLOOR = 0.6
+/**
+ * The band power under which a hop counts as silence (log floor). QA r3 Now Playing M4: at 1 a
+ * hi-hat a mix leaves at −20 dB never rose above it, so the high lanes got no notes.
+ */
+const SILENCE = 0.01
+/** A band's flux spread never counts as less than this (a steady band would make every blip a peak). */
+const MIN_SD = 0.1
 /** The flux compares a hop with the one LAG hops before (~23 ms): an attack spans several hops. */
 const LAG = 4
 const REFRACTORY = 0.09
 /**
- * A sharp attack spills into every band: within ±SPILL_S an onset counts only when its band's
- * power rise is at least SHARE of the largest band's rise there (the band carrying the note).
+ * A sharp attack spills into every band: within ±SPILL_S an onset counts only when it stands out
+ * of its own band at least SHARE as much as the band that stands out most there (each band's flux
+ * as a z-score against its own last ~0.5 s: QA r3 Now Playing M4, raw power rises let the bass win
+ * every time, and nearly every note landed in the first lane).
  */
 const SPILL_S = 0.03
 const SHARE = 0.25
@@ -32,7 +41,10 @@ export interface Onset {
   t: number
   /** 0 low … 3 high. */
   band: number
-  /** How strong (the flux over its threshold), for thinning by difficulty. */
+  /**
+   * How strong, for thinning by difficulty: the flux over its band's threshold in that band's
+   * spreads (halved), so a quiet hi-hat and a loud kick that each stand out as much weigh the same.
+   */
   s: number
 }
 
@@ -88,14 +100,13 @@ export class ChartBuilder {
   private ago: number[][] = [[], [], [], []]
   private hist: number[][] = [[], [], [], []]
   /** Each band's last flux values, for the local-maximum test (one hop of look-ahead). */
-  private last: { flux: number; thr: number; t: number; rise: number }[] = [
-    { flux: 0, thr: Infinity, t: 0, rise: 0 },
-    { flux: 0, thr: Infinity, t: 0, rise: 0 },
-    { flux: 0, thr: Infinity, t: 0, rise: 0 },
-    { flux: 0, thr: Infinity, t: 0, rise: 0 },
+  private last: { flux: number; thr: number; t: number; mean: number; sd: number }[] = [
+    { flux: 0, thr: Infinity, t: 0, mean: 0, sd: 0 },
+    { flux: 0, thr: Infinity, t: 0, mean: 0, sd: 0 },
+    { flux: 0, thr: Infinity, t: 0, mean: 0, sd: 0 },
+    { flux: 0, thr: Infinity, t: 0, mean: 0, sd: 0 },
   ]
-  private power = new Float64Array(4)
-  /** Onsets waiting SPILL_S for the other bands' rises before they're kept or dropped. */
+  /** Onsets waiting SPILL_S for the other bands' before they're kept or dropped (`rise`: its z-score). */
   private pending: (Onset & { rise: number })[] = []
   private before = new Float64Array(4)
   private lastOnset = [-1, -1, -1, -1]
@@ -108,7 +119,6 @@ export class ChartBuilder {
     this.next = Math.max(0, from)
     this.ago = [[], [], [], []]
     this.before.fill(0)
-    this.power.fill(0)
     this.flush()
     this.hist = [[], [], [], []]
     for (const l of this.last) {
@@ -137,15 +147,11 @@ export class ChartBuilder {
         let p = 0
         for (let k = this.bins[b]!; k < this.bins[b + 1]!; k++) p += this.re[k]! ** 2 + this.im[k]! ** 2
         // Floored: from near-silence a window edge grazing a note would read as a huge jump.
-        const e = Math.log10(Math.max(1, p / (this.bins[b + 1]! - this.bins[b]!)))
+        const e = Math.log10(Math.max(SILENCE, p / (this.bins[b + 1]! - this.bins[b]!)))
         const back = this.ago[b]!
         const flux = Math.max(0, e - (back.length >= LAG ? back[0]! : e))
         back.push(e)
         if (back.length > LAG) back.shift()
-        // The rise per bin: a wide band (the highs) mustn't win on width alone.
-        const perBin = p / (this.bins[b + 1]! - this.bins[b]!)
-        const rise = Math.max(0, perBin - this.power[b]!)
-        this.power[b] = perBin
         const h = this.hist[b]!
         const mean = h.length ? h.reduce((a, x) => a + x, 0) / h.length : 0
         const sd = h.length ? Math.sqrt(h.reduce((a, x) => a + (x - mean) ** 2, 0) / h.length) : 0
@@ -153,14 +159,16 @@ export class ChartBuilder {
         // The previous hop is an onset when it peaked over its threshold (above the hops on both sides).
         const l = this.last[b]!
         if (l.flux > l.thr && l.flux >= this.before[b]! && l.flux > flux && l.t - this.lastOnset[b]! >= REFRACTORY) {
-          this.pending.push({ t: Math.round(l.t * 1000) / 1000, band: b, s: Math.round((l.flux - l.thr) * 1000) / 1000, rise: Math.max(l.rise, rise) })
+          const sd = Math.max(l.sd, MIN_SD)
+          this.pending.push({ t: Math.round(l.t * 1000) / 1000, band: b, s: Math.round(((l.flux - l.thr) / sd) * 500) / 1000, rise: (l.flux - l.mean) / sd })
           this.lastOnset[b] = l.t
         }
         this.before[b] = l.flux
         l.flux = flux
         l.thr = thr
+        l.mean = mean
+        l.sd = sd
         l.t = t
-        l.rise = rise
         h.push(flux)
         if (h.length > HISTORY) h.shift()
       }

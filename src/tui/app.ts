@@ -1211,6 +1211,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   // playhead), the rules in ArcadeGame, the screen in ui/components/arcade.ts. It animates only while
   // a song plays; paused, it waits without drawing.
   const ARCADE_ARROWS = ["left", "down", "up", "right"]
+  /** Arcade opened mid-song: the first note it may score is this far past the playhead (s). */
+  const ARCADE_LEAD = 0.25
   type ArcadeRun = {
     game: ArcadeGame
     difficulty: Difficulty
@@ -1234,7 +1236,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const file = loadArcade()
     const d = difficulty ?? file.difficulty
     const tr = s.remote.track
-    return { game: new ArcadeGame({ lanes: arcadeLanes(), difficulty: d, offsetMs: file.offsetMs }), difficulty: d, trackId: tr?.id ?? "", title: tr?.title ?? "", artists: tr?.artists ?? "", since: -1, lastPoll: 0, polling: false, flashes: [], pressed: [], results: null, record: false, timer: null, keys: file.keys }
+    // The round scores from the next note on (a quarter second's lead at the playhead).
+    const startAt = tr ? position(performance.now()) + ARCADE_LEAD : -Infinity
+    return { game: new ArcadeGame({ lanes: arcadeLanes(), difficulty: d, offsetMs: file.offsetMs, startAt }), difficulty: d, trackId: tr?.id ?? "", title: tr?.title ?? "", artists: tr?.artists ?? "", since: -1, lastPoll: 0, polling: false, flashes: [], pressed: [], results: null, record: false, timer: null, keys: file.keys }
   }
   function openArcade(difficulty?: Difficulty): void {
     if (arcade?.timer) clearTimeout(arcade.timer)
@@ -1272,7 +1276,11 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       return arcadeTick()
     }
     if (!a.results && a.trackId && r.track && r.track.id !== a.trackId) finishArcade()
-    if (!a.trackId && r.track) Object.assign(a, { trackId: r.track.id, title: r.track.title, artists: r.track.artists })
+    if (!a.trackId && r.track && !a.results) {
+      // Opened before the song arrived (`ytm arcade` mid-song): the round starts at its playhead.
+      arcade = newArcade(a.difficulty)
+      return arcadeTick()
+    }
     if (playing && !a.results) {
       const now = position(performance.now())
       // Demo captures only (YTM_DEMO): a player that presses each note about when it's due (a few

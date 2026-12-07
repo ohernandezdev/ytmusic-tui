@@ -322,6 +322,7 @@ export const es: Record<StringId, string> = {
   "arcade.score": "Puntos",
   "arcade.combo": "Combo",
   "arcade.accuracy": "Precisión",
+  "arcade.escShort": "Esc sale",
   "arcade.perfect": "Perfecto",
   "arcade.good": "Bien",
   "arcade.miss": "Fallo",

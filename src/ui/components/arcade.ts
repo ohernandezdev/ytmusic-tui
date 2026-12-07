@@ -50,7 +50,12 @@ export function arcadeArea(ctx: Ctx, r: Rect, a: ArcadeView): void {
   const laneW = Math.max(5, Math.min(11, Math.floor((r.w * (lanes > 3 ? 0.45 : 0.8)) / lanes) - 1))
   const fieldW = lanes * laneW + (lanes - 1)
   const fx = r.x + Math.floor((r.w - fieldW) / 2)
-  const top = r.y
+  // No room for the score panel beside the field (Mobile): the HUD on one row above it (QA r3 Now
+  // Playing M5: no score, combo, accuracy or Esc while playing there).
+  const px = r.x + 2
+  const pw = Math.max(0, fx - px - 3)
+  const hud = pw < 14
+  const top = r.y + (hud ? 1 : 0)
   const bottom = r.y + r.h - 4
   const hy = bottom - 2
   const speed = (hy - top - 1) / AHEAD
@@ -106,8 +111,11 @@ export function arcadeArea(ctx: Ctx, r: Rect, a: ArcadeView): void {
     }
   }
   // The score panel, left of the field (above it when there's no room).
-  const px = r.x + 2
-  const pw = Math.max(0, fx - px - 3)
+  if (hud && a.state !== "results") {
+    const mult = a.game.multiplier > 1 ? ` ×${a.game.multiplier}` : ""
+    const line = [String(a.game.score).padStart(7, "0"), `${a.game.combo}${mult}`, `${a.game.accuracy.toFixed(1)} %`, t(`arcade.${a.difficulty}` as StringId), t("arcade.escShort")].join(" · ")
+    label(ctx, r.x + 1, r.y, { level: "body", text: line, w: r.w - 2, align: "center", fg: ramp(tk, 1) })
+  }
   if (pw >= 14) {
     let y = top + 1
     const stat = (name: string, value: string, fg: number) => {
