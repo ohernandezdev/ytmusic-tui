@@ -1,8 +1,8 @@
 /**
  * iTerm2's inline images (OSC 1337 File=, iTerm2 3.5+): an RGBA image as a PNG placed over
  * `cols`×`rows` cells from the cursor, stretched to them by the terminal (so its cell size in px
- * never matters), the cursor left where it was. Pixels exactly the cell's background are left
- * transparent (the terminal's own cell color shows, as sixel's P2 = 1).
+ * never matters), the cursor left where it was. Always opaque: iTerm2 shows transparent pixels
+ * of an inline image white, not as the cell's background.
  */
 import { deflateSync } from "node:zlib"
 
@@ -38,14 +38,24 @@ export function encodePng(rgba: Uint8Array, w: number, h: number): Buffer {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header), chunk("IDAT", deflateSync(raw, { level: 6 })), chunk("IEND", new Uint8Array(0))])
 }
 
-/** The OSC 1337 sequence for opaque RGBA pixels over cols×rows cells, `bg` made transparent. */
-export function encodeIterm(rgba: Uint8Array, w: number, h: number, cols: number, rows: number, bg?: number): string {
+/**
+ * The OSC 1337 sequence for RGBA pixels over cols×rows cells, every pixel opaque: any alpha is
+ * composited onto `bg` (the cell's own background) first. The owner's iTerm2 drew the transparent
+ * pixels of an inline image as a white box (2026-12-07): never send it a transparent pixel.
+ */
+export function encodeIterm(rgba: Uint8Array, w: number, h: number, cols: number, rows: number, bg = 0): string {
   const px = Uint8Array.from(rgba)
-  if (bg !== undefined) {
-    const r = (bg >> 16) & 255
-    const g = (bg >> 8) & 255
-    const b = bg & 255
-    for (let i = 0; i < w * h; i++) if (px[i * 4] === r && px[i * 4 + 1] === g && px[i * 4 + 2] === b) px[i * 4 + 3] = 0
+  const br = (bg >> 16) & 255
+  const bgg = (bg >> 8) & 255
+  const bb = bg & 255
+  for (let i = 0; i < w * h; i++) {
+    const a = px[i * 4 + 3]! / 255
+    if (a < 1) {
+      px[i * 4] = Math.round(px[i * 4]! * a + br * (1 - a))
+      px[i * 4 + 1] = Math.round(px[i * 4 + 1]! * a + bgg * (1 - a))
+      px[i * 4 + 2] = Math.round(px[i * 4 + 2]! * a + bb * (1 - a))
+    }
+    px[i * 4 + 3] = 255
   }
   const png = encodePng(px, w, h)
   return `\x1b]1337;File=inline=1;size=${png.length};width=${cols};height=${rows};preserveAspectRatio=0;doNotMoveCursor=1:${png.toString("base64")}\x07`

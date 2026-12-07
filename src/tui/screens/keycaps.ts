@@ -6,7 +6,7 @@
  */
 import { capOf, joinCaps, keyOf } from "../../actions/keys.ts"
 import { t } from "../../i18n/index.ts"
-import { bareIcon, frame, heart, type Hint, hintBar, hintPanel, icon, iconButton, label, primaryButton, toggleIcon } from "../../ui/components/index.ts"
+import { type Ctx, frame, type Hint, hintBar, hintPanel, iconButton, label } from "../../ui/components/index.ts"
 import { transport } from "./parts.ts"
 import type { VM } from "./vm.ts"
 
@@ -66,45 +66,37 @@ export function keycapsSheet(v: VM, info: string[]): void {
     y += 1
   }
   y += 1
-  // The action buttons, each kind: image (big), boxed glyph, bare glyph.
-  caption(t("dev.keycaps.buttons"))
-  if (!room(3)) return
-  let cx = x
-  for (const big of ["heart", "heartFull", "add", "more"] as const) {
-    iconButton(ctx, cx, y, { icon: "", big, toggled: big === "heartFull" })
-    cx += 7
+  // Both looks side by side: as this terminal draws them (images where it shows them), and the
+  // glyph forms a macOS terminal without images draws (Terminal.app; SF Mono or Menlo only).
+  const glyphCtx: Ctx = { ...ctx, pixImage: undefined, iconImage: undefined, iconMask: undefined, surface: undefined, glyphs: "mac", wedges: false }
+  const half = Math.floor((w - 4) / 2)
+  const gx = x + half + 4
+  const sides = (rows: number, draw: (c: Ctx, at: number, vm: VM) => void) => {
+    if (!room(rows)) return false
+    draw(ctx, x, v)
+    draw(glyphCtx, gx, { ...v, ctx: glyphCtx })
+    y += rows
+    return true
   }
-  cx += 2
-  for (const name of ["heart", "heartFull", "add", "more"] as const) {
-    iconButton(ctx, cx, y, { icon: icon(ctx, name), toggled: name === "heartFull" })
-    cx += 6
-  }
-  cx += 2
-  cx += heart(ctx, cx, y + 1, { liked: false, glyphs: [icon(ctx, "heart"), icon(ctx, "heartFull")] }) + 1
-  cx += heart(ctx, cx, y + 1, { liked: true, glyphs: [icon(ctx, "heart"), icon(ctx, "heartFull")] }) + 1
-  cx += bareIcon(ctx, cx, y + 1, { icon: icon(ctx, "add") }) + 1
-  bareIcon(ctx, cx, y + 1, { icon: icon(ctx, "more") })
-  y += 4
-  // Every transport icon on its own, then the three transports (Desktop, Tablet, small).
-  caption(t("dev.keycaps.icons"))
-  if (!room(4)) return
-  cx = x
-  toggleIcon(ctx, cx, y + 1, { icon: "", big: "shuffle" })
-  bareIcon(ctx, cx + 6, y + 1, { icon: "", big: "prev" })
-  primaryButton(ctx, cx + 12, y, { icon: icon(ctx, "play"), big: "play" })
-  primaryButton(ctx, cx + 24, y, { icon: icon(ctx, "pause"), big: "pause" })
-  bareIcon(ctx, cx + 36, y + 1, { icon: "", big: "next" })
-  toggleIcon(ctx, cx + 42, y + 1, { icon: "", big: "repeat" })
-  cx += 50
-  for (const name of ["shuffle", "prev", "play", "pause", "next", "repeat"] as const) {
-    cx += bareIcon(ctx, cx, y + 1, { icon: icon(ctx, name) }) + 2
-  }
-  y += 5
-  const tw = Math.min(w, 70)
+  if (!room(1)) return
+  label(ctx, x, y, { level: "caption", text: t("dev.keycaps.images"), w: half })
+  label(ctx, gx, y, { level: "caption", text: t("dev.keycaps.glyphs"), w: half })
+  y += 1
+  // The action buttons: like, liked, add, more.
+  if (
+    !sides(4, (c, at) => {
+      let cx = at
+      for (const big of ["heart", "heartFull", "add", "more"] as const) {
+        iconButton(c, cx, y, { icon: "", big, toggled: big === "heartFull" })
+        cx += 9
+      }
+    })
+  )
+    return
+  // The three transports (Desktop, Tablet, small), playing and paused.
   for (const [mode, rows] of [["lg", 5], ["md", 3], ["sm", 3]] as const) {
     if (!room(rows + 1)) return
     caption(`${t("dev.keycaps.transport")} ${mode}`)
-    transport(v, x, y, tw, mode)
-    y += rows
+    if (!sides(rows, (_c, at, vm) => transport(vm, at, y, half, mode))) return
   }
 }

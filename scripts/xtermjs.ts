@@ -57,6 +57,10 @@ export interface XtermJsOptions {
   fontFamily?: string
   /** A font file loaded as that family first (e.g. SF Mono, macOS Orca's default). */
   fontFile?: string
+  /** More fonts loaded, after fontFamily in the stack (Menlo behind SF Mono, as macOS falls back). */
+  fallbacks?: { family: string; file: string }[]
+  /** xterm.js draws box and block glyphs itself (default); false draws them from the font, as Terminal.app does. */
+  customGlyphs?: boolean
   /** devicePixelRatio (2: a Retina Mac). */
   dpr?: number
 }
@@ -97,13 +101,14 @@ export class XtermJs {
     this.browser = await chromium.launch({ executablePath: shell, args: ["--font-render-hinting=none"] })
     this.page = await this.browser.newPage({ deviceScaleFactor: o.dpr ?? 1, viewport: { width: 2600, height: 1600 } })
     await this.page.exposeFunction("ptyWrite", (data: string) => this.relay?.stdin?.write(Buffer.from(data, "binary")))
-    const face = o.fontFile ? `@font-face{font-family:'${o.fontFamily}';src:url(data:font/otf;base64,${readFileSync(o.fontFile).toString("base64")})}` : ""
+    const faces = [...(o.fontFile ? [{ family: o.fontFamily!, file: o.fontFile }] : []), ...(o.fallbacks ?? [])]
+    const face = faces.map((f) => `@font-face{font-family:'${f.family}';src:url(data:font/otf;base64,${readFileSync(f.file).toString("base64")})}`).join("")
     await this.page.setContent(`<!doctype html><html><head><style>${face}${xtermCss} body{margin:0;background:#000} #t{display:inline-block}</style></head><body><div id="t"></div><script>${xtermJs}</script><script>${imageJs}</script></body></html>`)
-    if (o.fontFile) await this.page.evaluate((f) => (document as any).fonts.load(`14px '${f}'`), o.fontFamily!)
+    for (const f of faces) await this.page.evaluate((fam) => (document as any).fonts.load(`14px '${fam}'`), f.family)
     this.cell = await this.page.evaluate(
-      ({ cols, rows, fontSize, fontFamily }) => {
+      ({ cols, rows, fontSize, fontFamily, customGlyphs }) => {
         const w = window as any
-        const term = new w.Terminal({ cols, rows, fontFamily, fontSize, lineHeight: 1, customGlyphs: true, allowProposedApi: true, windowOptions: { getCellSizePixels: true, getWinSizePixels: true }, theme: { background: "#000000", cursor: "#000000" } })
+        const term = new w.Terminal({ cols, rows, fontFamily, fontSize, lineHeight: 1, customGlyphs, allowProposedApi: true, windowOptions: { getCellSizePixels: true, getWinSizePixels: true }, theme: { background: "#000000", cursor: "#000000" } })
         term.loadAddon(new w.ImageAddon.ImageAddon({ sixelSupport: true, iipSupport: true }))
         term.open(document.getElementById("t"))
         term.onData((d: string) => w.ptyWrite(d))
@@ -115,7 +120,7 @@ export class XtermJs {
         const dims = term._core._renderService.dimensions.css.cell
         return { w: dims.width, h: dims.height }
       },
-      { cols: o.cols, rows: o.rows, fontSize: o.fontSize ?? 14, fontFamily: o.fontFamily ? `'${o.fontFamily}', monospace` : "'DejaVu Sans Mono', monospace" },
+      { cols: o.cols, rows: o.rows, fontSize: o.fontSize ?? 14, fontFamily: o.fontFamily ? [o.fontFamily, ...(o.fallbacks ?? []).map((f) => f.family)].map((f) => `'${f}'`).join(", ") + ", monospace" : "'DejaVu Sans Mono', monospace", customGlyphs: o.customGlyphs ?? true },
     )
     const relay = join(this.dir, "relay.py")
     writeFileSync(relay, RELAY)

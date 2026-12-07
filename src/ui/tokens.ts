@@ -375,6 +375,21 @@ function palette256(): { c: number; lab: [number, number, number] }[] {
   return PALETTE_256
 }
 
+/** The nearest xterm-256 color (cube or gray ramp) in OKLab: what a 256-color terminal shows. */
+export function nearest256(c: number): number {
+  const lab = toOklab(c)
+  let best = 0
+  let bd = Infinity
+  for (const p of palette256()) {
+    const d = (p.lab[0] - lab[0]) ** 2 + (p.lab[1] - lab[1]) ** 2 + (p.lab[2] - lab[2]) ** 2
+    if (d < bd) {
+      bd = d
+      best = p.c
+    }
+  }
+  return best
+}
+
 /** The 16 basic colors as the renderer maps them. */
 export const BASIC_16 = [0x000000, 0x800000, 0x008000, 0x808000, 0x000080, 0x800080, 0x008080, 0xc0c0c0, 0x808080, 0xff0000, 0x00ff00, 0xffff00, 0x0000ff, 0xff00ff, 0x00ffff, 0xffffff]
 

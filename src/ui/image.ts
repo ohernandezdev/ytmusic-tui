@@ -151,7 +151,12 @@ export function octantGlyph(mask: number): number {
  * Renders `img` (any size; cropped to square by the caller or not) into `w`×`h` cells. Returns per
  * cell the glyph, fg and bg.
  */
-export function renderCells(img: RGBA, w: number, h: number, engine: CellEngine, dither = w < 6 ? 0 : 0.6): CellImage {
+/**
+ * `palette`: the colors the terminal can show (256-color Terminal.app: nearest256). Each cell's two
+ * colors are snapped to it before the error diffusion, which then carries the palette's error too:
+ * dithered across the 256 colors instead of the bands a later snap draws.
+ */
+export function renderCells(img: RGBA, w: number, h: number, engine: CellEngine, dither = w < 6 ? 0 : 0.6, palette?: (c: number) => number): CellImage {
   const [gx, gy] = GRID[engine]
   const pw = w * gx
   const ph = h * gy
@@ -231,8 +236,13 @@ export function renderCells(img: RGBA, w: number, h: number, engine: CellEngine,
       }
       const m0 = mean(0)
       const m1 = mean(1)
-      const c0 = m0 ?? m1!
-      const c1 = m1 ?? m0!
+      const snap = (c: number[]) => {
+        if (!palette) return c
+        const q = palette(pack(c[0]!, c[1]!, c[2]!))
+        return [(q >> 16) & 255, (q >> 8) & 255, q & 255]
+      }
+      const c0 = snap(m0 ?? m1!)
+      const c1 = snap(m1 ?? m0!)
       let mask = 0
       for (let p = 0; p < n; p++) if (assign[p]) mask |= 1 << p
       const idx = cy * w + cx

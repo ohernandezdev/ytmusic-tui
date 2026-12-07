@@ -113,6 +113,9 @@ export function colorDepth(env: Record<string, string | undefined>, profile: Pro
   // Terminal.app: 256 unless COLORTERM says truecolor (macOS 26 builds differ, PLATFORMS.md X1).
   const colorterm = env.COLORTERM ?? ""
   if (colorterm === "truecolor" || colorterm === "24bit") return "truecolor"
+  // macOS 26's Terminal.app draws 24-bit color from build 470 on (466 doesn't), without setting
+  // COLORTERM (zsh-workers 2026/202 and /252; treemd's terminal_compat).
+  if (profile.id === "apple" && Number(env.TERM_PROGRAM_VERSION) >= 470) return "truecolor"
   const term = env.TERM ?? ""
   if (term.includes("256color")) return profile.colors === "truecolor" ? "truecolor" : "256"
   if (profile.colors) return profile.colors
@@ -198,7 +201,7 @@ export function terminalLines(r: TerminalReport, env: Record<string, string | un
   return [
     `terminal: ${r.profile.name} (profile ${r.profile.id}${r.xtversion ? `, XTVERSION "${r.xtversion}"` : ""}); TERM=${env.TERM ?? ""} TERM_PROGRAM=${env.TERM_PROGRAM ?? ""} ${env.TERM_PROGRAM_VERSION ?? ""}`.trimEnd(),
     `cell: ${px(r.cellPx)} for images; CSI 16t said ${r.reported.w ? px(r.reported) : "nothing"}; XTSMGRAPHICS ${r.geometry ? `${r.geometry.w}×${r.geometry.h} px over ${r.geometry.cols}×${r.geometry.rows} cells` : "nothing"}`,
-    `images: ${r.images} (kitty ${r.kitty ? "yes" : "no"}, sixel in DA1 ${r.sixel ? "yes" : "no"}); glyphs: ${r.profile.glyphs === "mac" ? "SF Mono ∩ Menlo only" : "the profile's"}; octants ${r.profile.octants ? "yes" : "no"}, sextants ${r.profile.sextants ? "yes" : "no"}`,
+    `images: ${r.images} (kitty ${r.kitty ? "yes" : "no"}, sixel in DA1 ${r.sixel ? "yes" : "no"}); glyphs: ${r.profile.glyphs === "mac" ? "SF Mono or Menlo only" : "the profile's"}; octants ${r.profile.octants ? "yes" : "no"}, sextants ${r.profile.sextants ? "yes" : "no"}`,
     "DPR: terminals don't report it; on a Retina Mac it is 2 (cell px above are the terminal's own, points or css px)",
   ]
 }

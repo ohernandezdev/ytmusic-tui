@@ -42,6 +42,8 @@ export interface Ctx {
   wedges?: boolean
   /** The terminal's font has sextants (default yes); else bars in eighth blocks. */
   sextants?: boolean
+  /** "mac": the profile draws only what SF Mono or Menlo has (Terminal.app, iTerm2; src/ui/glyphs.ts). */
+  glyphs?: "mac" | "any"
   /** Controls without images: "tall" (one-eighth frame hugging a tinted row) or "chip" (half-block caps). */
   controls?: "tall" | "chip"
   /**

@@ -7,7 +7,7 @@
 import { build, demoEnv, MAIN } from "./demo-env.ts"
 import { XtermJs } from "./xtermjs.ts"
 
-const [out = "profile.png", profile = "apple", cols = "160", rows = "48"] = process.argv.slice(2)
+const [out = "profile.png", profile = "apple", cols = "160", rows = "48", ...cmdArgs] = process.argv.slice(2)
 const { env, ytm, cleanup } = await demoEnv()
 let term: XtermJs | null = null
 try {
@@ -16,7 +16,7 @@ try {
   ytm("play", "daft punk get lucky")
   await new Promise((r) => setTimeout(r, 3000))
   const sf = process.env.YTM_SFMONO
-  term = await XtermJs.start({ cmd: [process.execPath, MAIN], cols: Number(cols), rows: Number(rows), env: { ...env, TERM: "xterm-256color", YTM_TERMINAL: profile, YTM_NERD_FONT: "0", YTM_DEMO_TIER: "free", ...(profile === "iterm" ? { LC_TERMINAL: "iTerm2", LC_TERMINAL_VERSION: "3.5.0" } : {}) }, dpr: 2, fontFamily: sf ? "SF Mono" : undefined, fontFile: sf, fontSize: 14 })
+  term = await XtermJs.start({ cmd: [process.execPath, MAIN, ...cmdArgs], cols: Number(cols), rows: Number(rows), env: { ...env, TERM: "xterm-256color", YTM_TERMINAL: profile, YTM_NERD_FONT: "0", YTM_DEMO_TIER: "free", ...(profile === "iterm" ? { LC_TERMINAL: "iTerm2", LC_TERMINAL_VERSION: "3.5.0" } : {}) }, dpr: 2, fontFamily: sf ? "SF Mono" : undefined, fontFile: sf, fontSize: 14, fallbacks: process.env.YTM_MENLO ? [{ family: "Menlo", file: process.env.YTM_MENLO }] : [], customGlyphs: profile !== "apple" && profile !== "iterm" })
   await term.idle(9000)
   await term.shot(out)
   console.log(out)

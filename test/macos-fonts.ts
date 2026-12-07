@@ -6,10 +6,10 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
 type Ranges = [number, number][]
-const fonts = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "macos-fonts.json"), "utf8")) as { sfMono: Ranges; menlo: Ranges; both: Ranges }
+const fonts = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "macos-fonts.json"), "utf8")) as { sfMono: Ranges; menlo: Ranges; both: Ranges; either: Ranges }
 
-/** Whether `cp` is in the font (default: in both SF Mono and Menlo). */
-export function macFontHas(cp: number, font: "sfMono" | "menlo" | "both" = "both"): boolean {
+/** Whether `cp` is in the font (default: in SF Mono or Menlo, which every macOS has). */
+export function macFontHas(cp: number, font: "sfMono" | "menlo" | "both" | "either" = "either"): boolean {
   const r = fonts[font]
   let lo = 0
   let hi = r.length - 1

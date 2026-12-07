@@ -61,6 +61,8 @@ test("macOS profiles: Terminal.app has no sextants (half-block covers), iTerm2 i
   assert.equal(apple.images, "none")
   assert.equal(colorDepth({ TERM: "xterm-256color" }, apple), "256")
   assert.equal(colorDepth({ TERM: "xterm-256color", COLORTERM: "truecolor" }, apple), "truecolor")
+  assert.equal(colorDepth({ TERM: "xterm-256color", TERM_PROGRAM_VERSION: "470" }, apple), "truecolor", "macOS 26 Terminal 470+: 24-bit")
+  assert.equal(colorDepth({ TERM: "xterm-256color", TERM_PROGRAM_VERSION: "466" }, apple), "256")
   const iterm = detectTerminal({ TERM: "xterm-256color", LC_TERMINAL: "iTerm2" }, "", "darwin")
   assert.equal(iterm.id, "iterm")
   assert.equal(iterm.images, "iterm", "OSC 1337, not its sixel (which places unlike xterm's)")

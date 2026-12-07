@@ -37,7 +37,7 @@ import type { ArcadeView } from "../ui/components/arcade.ts"
 import { Surfaces } from "../ui/surface.ts"
 import { ratios, ACCENT_PRESETS, BG_PRESETS } from "../ui/tokens.ts"
 import type { SettingsItem } from "../ui/components/overlay.ts"
-import { albumAccent, BASIC_16, DEFAULT_ACCENT, derive, quantize, ThemeFade, type Tokens } from "../ui/tokens.ts"
+import { albumAccent, BASIC_16, DEFAULT_ACCENT, derive, nearest256, quantize, ThemeFade, type Tokens } from "../ui/tokens.ts"
 import type { AlbumSummary, ArtistPage, ArtistSummary, HomeSection, PlaylistSummary, PlaylistView, Track } from "../ytmusic.ts"
 import { type LayoutName, type Panel, PANELS, panelOn, pickLayout } from "./layout.ts"
 import { drawScreen } from "./screens/layouts.ts"
@@ -2570,13 +2570,14 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   function coverCells(url: string, w: number, h: number, force?: CellEngine | null): CellImage | null {
     const eng = force === undefined ? engine() : force
     if (!eng || !url) return null
-    const key = `${url}|${w}x${h}|${eng}`
+    const key = `${url}|${w}x${h}|${eng}|${depth()}`
     // Drawn cells first: the RGBA behind them may be gone from memory (it reloads from disk).
     const hit = cells.peek(key)
     if (hit) return hit
     const raw = art.raw(url, Math.max(64, w * 4))
     if (!raw) return null
-    return cells.get(key, () => renderCells(squareCrop(raw), w, h, eng))
+    // 256 colors (Terminal.app before macOS 26's build 470): dithered across the palette.
+    return cells.get(key, () => renderCells(squareCrop(raw), w, h, eng, w < 6 ? 0 : depth() === "256" ? 0.85 : 0.6, depth() === "256" ? nearest256 : undefined))
   }
 
   /** Whether this frame's drawing read the visualizer data. */
@@ -2742,7 +2743,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const tk = quantize(fade.at(now), depth())
     // §17: pixel icons in sextants, or half blocks when that's the images setting.
     // §17: icons as images where the terminal shows them (kitty graphics), glyphs elsewhere.
-    const ctx: Ctx = { cv: canvas, tk, icons: iconSet(), now, pointer, octants: terminal.octants, wedges: terminal.wedges, sextants: terminal.sextants, controls: process.env.YTM_CONTROLS === "chip" ? "chip" : "tall", frames: frameStyle(ui.frames, terminal), iconImage: images() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined, pixImage: images() ? pixImage : undefined, surface: kitty() ? (key, c, r) => surfaces.get(key, c, r, cellPx) : undefined, iconMask: images() ? (name, w, h, stroke, fill) => iconImages.mask(name, w, h, stroke, fill) : undefined }
+    const ctx: Ctx = { cv: canvas, tk, icons: iconSet(), now, pointer, octants: terminal.octants, wedges: terminal.wedges, sextants: terminal.sextants, glyphs: terminal.glyphs, controls: process.env.YTM_CONTROLS === "chip" ? "chip" : "tall", frames: frameStyle(ui.frames, terminal), iconImage: images() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined, pixImage: images() ? pixImage : undefined, surface: kitty() ? (key, c, r) => surfaces.get(key, c, r, cellPx) : undefined, iconMask: images() ? (name, w, h, stroke, fill) => iconImages.mask(name, w, h, stroke, fill) : undefined }
     const r = s.remote
     const playing = !!r.track && !r.paused && !r.loading
     // C9: on pause the levels release over 400 ms, then stop.

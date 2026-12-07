@@ -3,6 +3,7 @@
  * erase that wiped text (B), icons without ffmpeg's librsvg (E), the glyph substitutes for
  * Terminal.app and iTerm2 (D), iTerm2's inline images.
  */
+import "./guard.ts"
 import assert from "node:assert/strict"
 import { execFileSync, spawnSync } from "node:child_process"
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
@@ -44,10 +45,10 @@ test("B: cells wiped by a sixel erase are drawn again from the canvas, colors an
   assert.ok(out.includes("? Ayuda"), JSON.stringify(out))
 })
 
-test("D: macOS substitutes are in SF Mono ∩ Menlo; song text and braille pass; legacy blocks never", () => {
+test("D: macOS substitutes are in SF Mono or Menlo; song text and braille pass; legacy blocks never", () => {
   for (const cp of [0x1fb0b, 0x1fb0f, 0x1fb13, 0x1fb87, 0x1fb3c, 0x1cd33, 0x2302, 0x2315, 0x2661, 0x2665, 0x22ef, 0xff0b, 0x23ee, 0x23ed, 0x21c4, 0x21bb, 0x2699]) {
     const to = macGlyph(cp)
-    assert.ok(macFontHas(to), `U+${cp.toString(16)} → U+${to.toString(16)} must be in both fonts`)
+    assert.ok(macFontHas(to), `U+${cp.toString(16)} → U+${to.toString(16)} must be in SF Mono or Menlo`)
   }
   // Sextant top row → upper half; right ¼ block (the button's side) → right ⅛.
   assert.equal(macGlyph(0x1fb0b), 0x2580)
@@ -140,6 +141,14 @@ test("iTerm2: inline images from 3.5 on; the PNG decodes to the pixels sent", ()
   const back = execFileSync("ffmpeg", ["-loglevel", "error", "-f", "png_pipe", "-i", "-", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], { input: png })
   assert.deepEqual([...back], [...px])
   const seq = encodeIterm(px, w, h, 4, 2)
+  // Never a transparent pixel (iTerm2 draws them white): alpha is composited onto the cell's bg.
+  const clear = new Uint8Array(w * h * 4)
+  clear.set([255, 255, 255, 0], 0)
+  clear.set([200, 0, 0, 128], 4)
+  const sent = Buffer.from(/:([A-Za-z0-9+/=]+)\x07$/.exec(encodeIterm(clear, w, h, 4, 2, 0x102030))![1]!, "base64")
+  const got = execFileSync("ffmpeg", ["-loglevel", "error", "-f", "png_pipe", "-i", "-", "-f", "rawvideo", "-pix_fmt", "rgba", "-"], { input: sent })
+  assert.deepEqual([...got.subarray(0, 8)], [0x10, 0x20, 0x30, 255, 108, 16, 24, 255])
+  for (let i = 3; i < got.length; i += 4) assert.equal(got[i], 255, "opaque")
   assert.match(seq, /^\x1b\]1337;File=inline=1;size=\d+;width=4;height=2;preserveAspectRatio=0;doNotMoveCursor=1:[A-Za-z0-9+/=]+\x07$/)
 })
 
@@ -154,4 +163,37 @@ test("A: XTSMGRAPHICS replies never reach the keys; only a success sets the geom
   for (const reply of ["\x1b[?2;3;0Sx", "\x1b[?2;1Sy", "\x1b[?2;0;1385;768Sz"]) (stdin as unknown as InstanceType<typeof EventEmitter>).emit("data", Buffer.from(reply, "latin1"))
   assert.deepEqual(got, ["x", "y", "z"])
   assert.deepEqual(geo, [[1385, 768]])
+})
+
+test("Terminal.app at 256 colors: a cover's cells use only palette colors, dithered (more than the bands)", async () => {
+  const { renderCells } = await import("../src/ui/image.ts")
+  const { nearest256 } = await import("../src/ui/tokens.ts")
+  // A smooth gradient, the case that bands.
+  const W = 64
+  const data = new Uint8Array(W * W * 4)
+  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) data.set([x * 4, 60 + y, 200 - x * 2, 255], (y * W + x) * 4)
+  const img = { width: W, height: W, data }
+  const plain = renderCells(img, 16, 8, "half")
+  const pal = renderCells(img, 16, 8, "half", 0.85, nearest256)
+  for (const c of [...pal.fg, ...pal.bg]) assert.equal(nearest256(c), c, "a palette color")
+  // Snapping afterwards (what the terminal did) gives fewer distinct colors than dithering across the palette.
+  const after = new Set([...plain.fg, ...plain.bg].map(nearest256)).size
+  const dithered = new Set([...pal.fg, ...pal.bg]).size
+  assert.ok(dithered >= after, `${dithered} vs ${after}`)
+})
+
+test("macOS transport without images: five equal boxes, glyphs from SF Mono or Menlo", async () => {
+  const { glyphTransport } = await import("../src/ui/components/buttons.ts")
+  const { derive, MIDNIGHT, NEON } = await import("../src/ui/tokens.ts")
+  const cv = new Canvas()
+  cv.begin(60, 3)
+  glyphTransport({ cv, tk: derive(MIDNIGHT, NEON), icons: "unicode", now: 0, glyphs: "mac" } as never, 0, 0, 60, [{ name: "shuffle" }, { name: "prev" }, { name: "pause", primary: true }, { name: "next" }, { name: "repeat" }])
+  const row = (y: number) => Array.from({ length: 60 }, (_, x) => cv.ch[y * 60 + x]!)
+  const tops = row(0).flatMap((c, x) => (c === 0x256d ? [x] : []))
+  const ends = row(0).flatMap((c, x) => (c === 0x256e ? [x] : []))
+  assert.equal(tops.length, 5)
+  assert.deepEqual(new Set(ends.map((e, i) => e - tops[i]!)), new Set([6]), "every box 7 wide")
+  const mid = String.fromCodePoint(...row(1).filter((c) => c > 0))
+  for (const g of ["⇄", "◀◀", "▐ ▌", "▶▶", "↻"]) assert.ok(mid.includes(g), `${g} in ${mid}`)
+  for (const c of [...row(0), ...row(1), ...row(2)]) if (c > 0x7e) assert.ok(macFontHas(c), `U+${c.toString(16)}`)
 })

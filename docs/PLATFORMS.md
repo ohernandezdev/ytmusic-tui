@@ -97,7 +97,7 @@ Line numbers are on this branch (feat/macos); "was" points at main before it.
 | # | Terminal (TERM_PROGRAM / TERM) | Colors | Images | Notes |
 |---|---|---|---|---|
 | X1 | Terminal.app (`Apple_Terminal` / xterm-256color) | No COLORTERM → the renderer (tui `colorDepthOf`) uses 256 colors. macOS 26 Terminal is reported to draw 24-bit color, but reports conflict by build (466 vs 470) and nothing confirms it sets COLORTERM. | No kitty, no sixel → sextants. | Owner checks `echo $COLORTERM $TERM_PROGRAM_VERSION` (§5). |
-| X2 | Terminal.app | | CONFIRMED (owner capture 2026-12-07): no macOS font has the legacy-computing blocks (U+1FB00…) or octants: "?" boxes on the button sides, the pause, shuffle/repeat, the waveform and the meters. | Profile `glyphs: "mac"`: only SF Mono ∩ Menlo (their cmaps, test/fixtures/macos-fonts.json), braille, Nerd icons and song text (src/ui/glyphs.ts; test/macos-glyphs.test.ts). |
+| X2 | Terminal.app | | CONFIRMED (owner capture 2026-12-07): no macOS font has the legacy-computing blocks (U+1FB00…) or octants: "?" boxes on the button sides, the pause, shuffle/repeat, the waveform and the meters. | Profile `glyphs: "mac"`: only SF Mono or Menlo (their cmaps; Menlo ships with every macOS, test/fixtures/macos-fonts.json), braille, Nerd icons and song text (src/ui/glyphs.ts; test/macos-glyphs.test.ts). |
 | X3 | iTerm2 (`iTerm.app`, LC_TERMINAL=iTerm2 / xterm-256color) | COLORTERM=truecolor | Same "?" boxes as X2 (Menlo). Images: its own OSC 1337 inline images from 3.5 on (stretched to the cells, `doNotMoveCursor`), never its sixel. | Needs the Mac: §5 step 0. |
 | X10 | Orca's terminal (xterm.js + addon-image) | truecolor | CONFIRMED in xterm.js with SF Mono 14: CSI 16t says 9 px for an 8.66 px cell, so images overran their cells; erased images wiped the hint bar's new letters. ytm reads the exact cell from XTSMGRAPHICS and redraws erased cells. Homebrew's ffmpeg has no librsvg: icons fell back to glyphs; ytm now rasterizes them itself. | `npm run check:keycaps`. |
 | X4 | Ghostty (`ghostty` / xterm-ghostty) | truecolor | kitty graphics (same as Linux). | Same code path as the owner's Linux Ghostty. |
@@ -186,8 +186,8 @@ should show:
 | Terminal | `doctor --terminal` | The sheet |
 |---|---|---|
 | Orca (xterm.js) | profile `xtermjs`, images `sixel`, cell e.g. `8.656×16` with "CSI 16t said 9×16" | Every key letter inside its rounded cap and the word after it whole; ♡ + ⋯ as images of one size; shuffle, prev, next, repeat images of one size; no slivers of old caps after Tab moves the focus. |
-| Terminal.app | profile `apple`, images `cells`, glyphs "SF Mono ∩ Menlo only" | No "?" boxes anywhere: button sides `▕ ▎`, the waveform and meters in `▀ ▄ █ ━`, covers in half blocks. |
-| iTerm2 | profile `iterm`, images `iterm` (3.5+; `cells` before) | Covers and thumbnails sharp (inline images), no "?" boxes, buttons as images. |
+| Terminal.app | profile `apple`, images `cells`, glyphs "SF Mono or Menlo only"; `echo $TERM_PROGRAM_VERSION` 470 or later → 24-bit color | No "?" boxes anywhere. Right half of the sheet: ♡ ♥ + ••• in equal rounded boxes; the transport five equal boxes `⇄ ◀◀ ▐ ▌ ▶▶ ↻`. Covers in half blocks: smooth with 24-bit color, dithered (not banded) at 256. |
+| iTerm2 | profile `iterm`, images `iterm` (3.5+; `cells` before) | Covers and thumbnails sharp (inline images), no "?" boxes, buttons as images with **no white box behind any icon, keycap, heart or badge**. The visualizer stays braille (only kitty draws it as an image). |
 | Ghostty | profile `ghostty`, images `kitty` | Same as Linux Ghostty. |
 
 Anything else is a finding: send the screenshot and the `doctor --terminal` lines. To compare by

@@ -391,3 +391,45 @@ export function buttonPixels(w: number, h: number, o: { line: number; fill: numb
   }
   return out
 }
+
+export interface TransportItem {
+  name: "shuffle" | "prev" | "play" | "pause" | "next" | "repeat"
+  state?: State
+  on?: OnHit
+  /** The play/pause button (accent outline). */
+  primary?: boolean
+  /** A toggle that is on (shuffle, repeat): its outline and glyph in accent. */
+  toggled?: boolean
+}
+
+/**
+ * The transport where there are no images on a macOS terminal (Terminal.app, iTerm2 < 3.5): five
+ * equal rounded 7×3 buttons, one glyph each from what SF Mono or Menlo has, of one weight (the
+ * owner's Terminal.app capture: tiny prev/next beside a big pause, odd wide shuffle/repeat).
+ * Chosen from captures of 4 variants (odd/tasks/macos-terminals.md): ⇄ and ↻ (as the toasts),
+ * ◀◀ ▶▶ heavy like the pause, the pause's bars centered.
+ */
+export const MAC_TRANSPORT_GLYPHS: Record<TransportItem["name"], string> = { shuffle: "⇄", prev: "◀◀", play: "▶", pause: "▐ ▌", next: "▶▶", repeat: "↻" }
+
+/** Draws the transport row of glyph buttons over `w` cells from (x, y), 3 rows tall. */
+export function glyphTransport(ctx: Ctx, x: number, y: number, w: number, items: TransportItem[]): void {
+  const tk = ctx.tk
+  const bw = 7
+  const slot = Math.max(bw + 1, Math.min(Math.floor(w / items.length), 13))
+  const x0 = x + Math.max(0, Math.floor((w - slot * items.length) / 2))
+  items.forEach((it, i) => {
+    const bx = x0 + slot * i + Math.floor((slot - bw) / 2)
+    const r = { x: bx, y, w: bw, h: 3 }
+    const state = hov(ctx, r, it.state)
+    const g = MAC_TRANSPORT_GLYPHS[it.name]
+    const s = styleOf(ctx, state, !!it.primary)
+    // A toggle that is on: its outline and glyph in accent (the image buttons' "on").
+    const line = it.toggled && state === "normal" ? tk.accent : s.line
+    ctx.cv.fill(bx, y, bw, 3, 0x20, s.fg, tk.panel)
+    ctx.cv.fill(bx + 1, y + 1, bw - 2, 1, 0x20, s.fg, s.fill)
+    box({ ...ctx, frames: "light" }, r, line, tk.panel)
+    const fg = state === "disabled" ? tk.disabled : it.toggled || it.primary || state !== "normal" ? s.fg : tk.text
+    ctx.cv.put(bx + 1 + Math.floor((bw - 2 - width(g)) / 2), y + 1, g, fg, s.fill, BOLD)
+    hit(ctx, r, state === "disabled" ? undefined : it.on)
+  })
+}

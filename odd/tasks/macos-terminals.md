@@ -63,6 +63,31 @@ show "?" boxes (button sides, pause, shuffle/repeat, waveform, meters), blocky c
 - Unchanged: Ghostty and xterm -ti vt340 captures before/after match (only the demo queue's
   order differs; xterm's old sliver by the playing row is gone).
 
+## Mac retest 2 (owner, main ~594fe24): iTerm2 white boxes, Terminal.app glyph buttons
+
+- iTerm2: every inline image had a white box behind it. ytm sent the pixels equal to the cell's
+  background as transparent (alpha 0, as sixel's P2 = 1); iTerm2 shows an inline image's
+  transparent pixels white, not as the cell's color (xterm.js' IIP showed the cell, so the smoke
+  test passed). PLAUSIBLE by code: the white is exactly where alpha was 0. Fix: every OSC 1337
+  image is opaque, any alpha composited onto the cell's background (the icons are already tinted
+  on their own row's fill, highlighted rows included). Test: the PNG decodes fully opaque.
+- iTerm2's visualizer stays braille, as intended: only kitty draws it as an image (an animated
+  surface redrawn in place); an inline PNG a frame at 30 fps would be MBs a second.
+- Terminal.app glyphs: the allowlist is SF Mono **or** Menlo (both cmaps), not both: Menlo ships
+  with every macOS, so a glyph SF Mono lacks falls back to it, never to "?". The intersection had
+  turned ♡ into ○ ("nothing"). Only ＋ ⏮ ⏭ (in neither) are replaced.
+- Transport without images on a mac profile: 4 variants captured (xterm.js, SF Mono + Menlo, DPR
+  2, glyphs from the fonts): A "boxes" ⇄ ▕◀ ▌▌ ▶▏ ↻; B "arrows" ⇆ ◀◀ ▐▐ ▶▶ ↺; C "bare" (glyphs
+  alone, play/pause boxed); D "labels" (Aleatorio / Repetir in boxes). Picked: five equal 7×3
+  rounded boxes `⇄ ◀◀ ▐ ▌ ▶▶ ↻`. ◀◀ ▶▶ weigh what the pause weighs (▕◀ read thin: the owner's
+  "tiny prev/next"); ⇄ ↻ are the toasts' glyphs and read in a box; D doesn't fit the Now
+  Playing panel at 160×48 (~46 cols) and would change shape by size; C loses the equal widths;
+  the pause as "▐ ▌" is centered ("▌▌" sat left).
+- Terminal.app color: 24-bit from TERM_PROGRAM_VERSION 470 (macOS 26; 466 lacks it; zsh-workers
+  2026/202, /252), else 256 with covers dithered across the xterm-256 palette (renderCells snaps
+  each cell's two colors to it before the error diffusion: no bands).
+- `ytm dev keycaps`: both looks side by side (this terminal's images; the mac glyph forms).
+
 ## Tests
 
 - test/macos-terminals.test.ts (A, B, D, E, iTerm2 PNG/OSC), test/macos-glyphs.test.ts (every

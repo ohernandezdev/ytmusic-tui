@@ -1,7 +1,7 @@
 /**
  * macOS terminals draw only what their fonts have (odd/tasks/macos-terminals.md): under the
  * Terminal.app and iTerm2 profiles, every character ytm puts on the screen, at every layout, view,
- * visualizer and overlay, is in SF Mono ∩ Menlo (their cmaps: test/fixtures/macos-fonts.json), or
+ * visualizer and overlay, is in SF Mono or Menlo (their cmaps: test/fixtures/macos-fonts.json), or
  * is braille (Apple Braille), a Nerd Font icon (only with the font installed) or song text.
  */
 import assert from "node:assert/strict"
@@ -19,17 +19,17 @@ after(async () => {
   await env.cleanup()
 })
 
-test("MAC_SAFE is exactly the code points both SF Mono's and Menlo's cmaps have", () => {
+test("MAC_SAFE is exactly the code points SF Mono's or Menlo's cmap has", () => {
   const all = (r: [number, number][]) => r.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i))
   const safe = all(MAC_SAFE)
   const both = [] as number[]
-  for (let cp = 0; cp < 0x30000; cp++) if (macFontHas(cp, "sfMono") && macFontHas(cp, "menlo")) both.push(cp)
+  for (let cp = 0; cp < 0x30000; cp++) if (macFontHas(cp, "sfMono") || macFontHas(cp, "menlo")) both.push(cp)
   assert.deepEqual(safe, both)
 })
 
 /** What the allowlist lets through besides the fonts, by kind; anything else fails. */
 function why(cp: number): string | null {
-  if (cp < 0x7f || macFontHas(cp, "sfMono") && macFontHas(cp, "menlo")) return "font"
+  if (cp < 0x7f || macFontHas(cp, "sfMono") || macFontHas(cp, "menlo")) return "font"
   if (cp >= 0x2800 && cp <= 0x28ff) return "braille"
   if ((cp >= 0xe000 && cp <= 0xf8ff) || cp >= 0xf0000) return "nerd"
   // Song text (titles in any script, emoji): macSafe's content rule, never a symbol, box or block.
@@ -125,6 +125,6 @@ for (const profile of ["apple", "iterm"] as const) {
       daemon.close()
     }
     assert.ok((kinds.get("font") ?? 0) > 1000, "the screens were drawn")
-    assert.deepEqual([...bad].map(([k, v]) => `${k} (${[...v].slice(0, 3).join(", ")})`), [], "characters outside SF Mono ∩ Menlo, braille, Nerd icons and song text")
+    assert.deepEqual([...bad].map(([k, v]) => `${k} (${[...v].slice(0, 3).join(", ")})`), [], "characters outside SF Mono or Menlo, braille, Nerd icons and song text")
   })
 }

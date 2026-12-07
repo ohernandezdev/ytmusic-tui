@@ -8,6 +8,7 @@ import { clock, hasString, type StringId, t } from "../../i18n/index.ts"
 import { translateReason } from "../../i18n/reasons.ts"
 import { installHint } from "../../doctor.ts"
 import {
+  glyphTransport,
   agentTag,
   badge,
   outlinedBadge,
@@ -498,6 +499,18 @@ export function transport(v: VM, x: number, y: number, w: number, mode: "lg" | "
   const usable = !v.fault && (!!r.track || v.s.queue.length > 0)
   const primary = { icon: playing ? icon(v.ctx, "pause") : icon(v.ctx, "play"), state: (usable ? "normal" : "disabled") as CState, loading: !v.fault && !!r.track && r.loading, on: v.on.act("toggle") }
   let cx: number
+  // A macOS terminal without images (Terminal.app, iTerm2 < 3.5): five equal glyph buttons from
+  // what SF Mono or Menlo has, centered in the row's rows (odd/tasks/macos-terminals.md).
+  if ((mode === "lg" || mode === "md") && v.ctx.glyphs === "mac" && !v.ctx.pixImage) {
+    glyphTransport(v.ctx, x, y + (big ? 1 : 0), w, [
+      { name: "shuffle", toggled: r.shuffle, on: v.on.act("shuffle") },
+      { name: "prev", state: r.track ? "normal" : "disabled", on: v.on.act("prev") },
+      { name: playing ? "pause" : "play", primary: true, state: primary.state, on: primary.on },
+      { name: "next", state: r.track ? "normal" : "disabled", on: v.on.act("next") },
+      { name: "repeat", toggled: r.repeat, on: v.on.act("repeat") },
+    ])
+    return
+  }
   if (mode === "line") {
     // One row of glyphs, as Mini's: ⇄ ⏮ ❚❚ ⏭ ↻ (the button shows what it does; it blinks loading).
     const blink = primary.loading && Math.floor(v.ctx.now / 125) % 2 === 1
