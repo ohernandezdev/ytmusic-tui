@@ -133,7 +133,7 @@ export const es: Record<StringId, string> = {
   "toast.theme": "Tema: {name}",
   "toast.lang": "Idioma: español",
   "toast.eq": "{band} · {db} dB",
-  "toast.removeAgain": "Pulsa d otra vez para quitar la que suena",
+  "toast.removeAgain": "Pulsa Supr otra vez para quitar la que suena",
   "toast.nothingToUndo": "Nada que deshacer",
   "toast.panelOn": "{name} visible",
   "toast.panelOff": "{name} oculto",

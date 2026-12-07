@@ -161,7 +161,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     moodRefining: null,
     infoAt: -Infinity,
     helpTop: 0,
-    removeArmed: 0,
+    // -Infinity: in a player's first 2.5 s, 0 read as "armed a moment ago" and removed at once.
+    removeArmed: -Infinity,
     undoAt: 0,
     panels: ui.panels,
     firstRun: false,
@@ -1548,7 +1549,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       toast(t("toast.removeAgain"))
       return
     }
-    s.removeArmed = 0
+    s.removeArmed = -Infinity
     void call("queue.remove", { index: qi })
       .then((r) => after("queue.remove", r, {}))
       .catch(fail)

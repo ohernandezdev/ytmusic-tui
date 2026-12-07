@@ -142,3 +142,21 @@ test("Now Playing H2: undoing the agent's last change leaves the user's own pick
   assert.equal(JSON.parse(cli(["undo", "--agent-change", "--json"]).stdout).undone, "")
   assert.deepEqual((await upcoming()).slice(0, 1), ["Kerala"], "still there")
 })
+
+// Run first in its process too (--test-name-pattern): a player's first 2.5 s removed at once.
+test("flows M1: removing the playing row names the key that removes it (Del), and that key does", async () => {
+  await fresh()
+  app.resize(160, 48)
+  ytm.state.search.focused = false
+  ytm.state.overlay = null
+  ytm.run("view", { name: "queue" })
+  ytm.state.focus = "list"
+  ytm.state.lists.queue = { cursor: 0, top: 0 } as never
+  await tick(100)
+  app.press("delete")
+  await tick()
+  assert.equal(ytm.state.toast?.text, "Press Del again to remove the playing song")
+  const before = (await daemon.call("status")).track.id
+  app.press("delete")
+  await waitFor(async () => (await daemon.call("status")).track?.id !== before, 5000, "the playing song removed")
+})

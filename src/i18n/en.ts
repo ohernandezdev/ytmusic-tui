@@ -131,7 +131,7 @@ export const en = {
   "toast.theme": "Theme: {name}",
   "toast.lang": "Language: English",
   "toast.eq": "{band} · {db} dB",
-  "toast.removeAgain": "Press d again to remove the playing song",
+  "toast.removeAgain": "Press Del again to remove the playing song",
   "toast.nothingToUndo": "Nothing to undo",
   "toast.panelOn": "{name} shown",
   "toast.panelOff": "{name} hidden",
