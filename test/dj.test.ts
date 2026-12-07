@@ -2,16 +2,23 @@ import assert from "node:assert/strict"
 import { after, before, test } from "node:test"
 import { DemoMusic } from "../src/demo.ts"
 import { FeatureStore } from "../src/features.ts"
+import { Streams } from "../src/stream.ts"
 import { blocked, findMood, QUALITY, resolveMood, withinCap } from "../src/moods.ts"
 import { buildTaste, type HistoryEntry, playedSince, type Taste } from "../src/taste.ts"
 import { normalizeName, type Track } from "../src/ytmusic.ts"
 import { isolate } from "./helpers.ts"
 
-// The test's own history (test/guard.ts: never the user's): empty, so nothing is excluded by it.
-const history: HistoryEntry[] = []
+/**
+ * Moods resolved from the demo account's taste (made up, never a real one) on recorded YouTube
+ * Music answers (npm test), each song measured from the local test songs (energies 0.04–0.70 by
+ * video id). The real account and today's YouTube: test/live/dj.test.ts.
+ */
 const env = isolate("dj")
-// A library to build a taste from: the demo account's (made up), never a real one.
+// The test's own history (test/guard.ts: never the user's): the demo account's liked songs, an
+// hour ago (filled in before()): none of them comes back.
+const history: HistoryEntry[] = []
 const music = new DemoMusic("en")
+const streams = new Streams(null, null)
 let taste: Taste
 let features: FeatureStore
 
@@ -20,7 +27,9 @@ const FILLER = /sleep|baby|relaxing|study music|white noise|rain sounds|music fo
 
 before(async () => {
   taste = await buildTaste(music)
-  features = new FeatureStore(music)
+  const hourAgo = new Date(Date.now() - 3600_000).toISOString()
+  for (const l of (taste.liked ?? []).slice(0, 20)) history.push({ id: l.id, title: l.title, artists: l.artists, album: "", duration: 0, start: hourAgo, end: hourAgo, played: 30 } as HistoryEntry)
+  features = new FeatureStore(music, (id) => streams.url(id).then((url) => ({ url, duration: 0 })))
   console.log(`taste: ${taste.artists.slice(0, 10).map((a) => a.name).join(", ")} · ${taste.known?.length} known artists · ${history.length} history entries`)
 })
 after(() => env.cleanup())
@@ -59,7 +68,7 @@ for (const name of ["debugging", "deep-work", "shipping", "late-night"]) {
 }
 
 test("a stalled YouTube request holds a mood no longer than its budget (MCP clients wait 60 s)", { timeout: 60_000 }, async () => {
-  // Real YouTube for the first request of each kind; every later one never answers (a stalled
+  // A recorded answer for the first request of each kind; every later one never answers (a stalled
   // connection: youtubei.js and ffmpeg had no limit, and one held ytm_set_mood past 60 s).
   const seen = new Map<string, number>()
   const stalled = <T extends object>(o: T): T =>
@@ -76,14 +85,14 @@ test("a stalled YouTube request holds a mood no longer than its budget (MCP clie
     })
   const budgetMs = 8000
   const started = performance.now()
-  const tracks = await resolveMood(findMood("focus")!, { music: stalled(music), taste, exclude: new Set(), previous: null, features: stalled(new FeatureStore(music)), budgetMs })
+  const tracks = await resolveMood(findMood("focus")!, { music: stalled(music), taste, exclude: new Set(), previous: null, features: stalled(new FeatureStore(music, (id) => streams.url(id).then((url) => ({ url, duration: 0 })))), budgetMs })
   const ms = Math.round(performance.now() - started)
   console.log(`stalled: ${tracks.length} tracks in ${ms} ms (budget ${budgetMs} ms)`)
   assert.ok(ms <= budgetMs + 1000, `${ms} ms`)
 })
 
 test("the energy cap is a rule: nothing over it, nothing unmeasured, even short of songs (QA r2 M7)", { timeout: 120_000 }, async () => {
-  // Real candidates from YouTube Music; their energies made up from the id: a third unmeasured,
+  // Recorded candidates from YouTube Music; their energies made up from the id: a third unmeasured,
   // a third just over the cap (0.51–0.6 for debugging's 0.5: what used to fill in), a third calm.
   const fake = (id: string) => [...id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % 3
   const energyOf = (id: string) => (fake(id) === 1 ? 0.51 + (id.charCodeAt(0) % 10) / 100 : 0.3)

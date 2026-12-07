@@ -49,7 +49,9 @@
   "scripts": {
     "start": "node src/main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --import ./test/guard.ts --test-concurrency=1 --test-force-exit test/*.test.ts",
+    "test": "YTM_FIXTURES=replay node --test --import ./test/guard.ts --test-concurrency=1 test/*.test.ts",
+    "test:live": "YTM_LIVE=1 node --test --import ./test/guard.ts --test-concurrency=1 test/live/*.test.ts",
+    "fixtures:record": "node scripts/record-fixtures.ts",
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "shots": "node scripts/shots.ts docs/screens",
     "bench": "node scripts/bench.ts",

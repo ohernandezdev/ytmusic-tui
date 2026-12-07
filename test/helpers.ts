@@ -1,9 +1,10 @@
 // The owner's config, state, cache and runtime dir are off limits (test/guard.ts): first.
 import "./guard.ts"
 import { spawnSync } from "node:child_process"
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
+import { installFixtures } from "../src/fixtures.ts"
 
 export const ROOT = resolve(import.meta.dirname, "..")
 
@@ -11,6 +12,10 @@ export const ROOT = resolve(import.meta.dirname, "..")
 // or a tool missing on purpose (test/faults.test.ts), stay that way.
 process.env.YTM_NO_DOWNLOAD ??= "1"
 export const YTM = join(ROOT, "bin", "ytm")
+
+// Recorded tests (npm test, fixtures:record): this process's HTTP from the recordings too (what it
+// starts installs them in src/main.ts). Its config is empty already (test/guard.ts).
+if (process.env.YTM_FIXTURES) installFixtures()
 
 /**
  * Runs the tests against a daemon of their own: its socket in a fresh runtime dir, its history
@@ -22,6 +27,7 @@ export function isolate(name: string): { cleanup: () => Promise<void> } {
   const runtime = mkdtempSync(join(tmpdir(), `ytm-${name}-`))
   const state = mkdtempSync(join(tmpdir(), `ytm-state-${name}-`))
   const cache = mkdtempSync(join(tmpdir(), `ytm-cache-${name}-`))
+  if (process.env.YTM_FIXTURES) recorded(state)
   // Nothing of a test lands beside the user's daemon: its socket, pidfile and mpv's IPC socket in
   // the runtime root (src/paths.ts), its history, taste and caches in roots of its own.
   process.env.YTM_RUNTIME_DIR = runtime
@@ -64,6 +70,40 @@ export function isolate(name: string): { cleanup: () => Promise<void> } {
       for (const dir of [runtime, state, cache]) rmSync(dir, { recursive: true, force: true })
     },
   }
+}
+
+/** The recorded tests' HTTP (src/fixtures.ts): test/fixtures/http, read or written. */
+export const FIXTURES = join(ROOT, "test", "fixtures", "http")
+
+/**
+ * `npm test` (YTM_FIXTURES=replay) and `npm run fixtures:record`: YouTube Music answers from the
+ * recordings (or the network, recorded), the demo account (a made-up library: no one's library in
+ * a recording), and the eight local songs instead of streams (no yt-dlp, no googlevideo). The empty
+ * config is set for every test process above.
+ */
+function recorded(state: string): void {
+  process.env.YTM_FIXTURES_DIR ??= FIXTURES
+  process.env.YTM_DEMO ??= "1"
+  process.env.YTM_TEST_STREAM_URL ??= `${testSongs()}/v{v}.webm`
+}
+
+/**
+ * Eight 40 s songs of measured energy 0.04–0.70 (filtered noise, a swell every 0.5 s for the beat
+ * tracker), made once per machine: a video id always streams the same one (src/stream.ts "{v}").
+ */
+export function testSongs(): string {
+  const specs = ["pink:0.03:600", "pink:0.06:1200", "pink:0.1:2500", "pink:0.15:4000", "pink:0.25:6000", "white:0.25:9000", "white:0.4:11000", "white:0.6:20000"]
+  const dir = join(tmpdir(), `ytm-test-songs-${specs.join(",").length}-v1`)
+  specs.forEach((spec, i) => {
+    const file = join(dir, `v${i}.webm`)
+    if (existsSync(file)) return
+    mkdirSync(dir, { recursive: true })
+    const [color, amplitude, cutoff] = spec.split(":")
+    const tmp = `${file}.${process.pid}.webm`
+    spawnSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "lavfi", "-i", `anoisesrc=color=${color}:amplitude=${amplitude}:duration=40`, "-af", `lowpass=f=${cutoff},volume='0.3+0.7*pow(abs(sin(2*PI*t)),2)':eval=frame`, "-c:a", "libopus", "-b:a", "96k", tmp])
+    renameSync(tmp, file)
+  })
+  return dir
 }
 
 /**
@@ -131,6 +171,30 @@ export function rssMb(pid: number, platform = process.platform): number {
   } catch {
     return 0
   }
+}
+
+/**
+ * The frames a TUI drew since its `frames()` count was `from`: render times on the clock (`wall`, what
+ * the user waits) and in CPU time (`cpu`: the TUI's own work, which a busy machine can't inflate).
+ * Counted from the end, so the 4000-frame history's cap can't hide them.
+ */
+export function framesSince(ytm: { frames: () => number; frameTimes: number[]; frameCpu: number[] }, from: number): { wall: number[]; cpu: number[] } {
+  const n = Math.min(ytm.frames() - from, ytm.frameTimes.length)
+  if (n <= 0) return { wall: [], cpu: [] }
+  return { wall: ytm.frameTimes.slice(-n), cpu: ytm.frameCpu.slice(-n) }
+}
+
+/**
+ * A frame's CPU-time budget in the tests, p95: the design budget is 8 ms (docs/BENCHMARK.md, 5–7 ms
+ * measured idle), but a machine loaded 24 deep on 16 threads doubles even a thread's own CPU time
+ * (10–14 ms measured: shared cores and cache). 20 ms still fails a real regression.
+ */
+export const FRAME_CPU_MS = 20
+
+/** The 95th percentile (0 for none). */
+export function p95(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b)
+  return sorted[Math.floor(sorted.length * 0.95)] ?? 0
 }
 
 export function sleep(ms: number): Promise<void> {

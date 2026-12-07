@@ -1,5 +1,5 @@
 /**
- * What a new user meets: doctor and the account tier signed out (no test signs in: test/guard.ts), the demo library
+ * What a new user meets: doctor and the account tier signed out (signed in: test/live), the demo library
  * (YTM_DEMO=1) and signed-out playback, and nothing that offers downloads.
  */
 import assert from "node:assert/strict"
@@ -8,7 +8,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { after, test } from "node:test"
-import { killDaemon, ROOT, sleep, waitFor, YTM } from "./helpers.ts"
+import { killDaemon, ROOT, sleep, testSongs, waitFor, YTM } from "./helpers.ts"
 
 const dirs: string[] = []
 function temp(name: string): string {
@@ -85,8 +85,9 @@ test("tier signed out: the daemon says signed-out", async () => {
   assert.equal(status.tier, "signed-out")
 })
 
-test("YTM_DEMO=1: a made-up signed-in library, real search, and playback without cookies", async () => {
-  const env = envFor("demo", { YTM_DEMO: "1" })
+test("YTM_DEMO=1: a made-up signed-in library, search, and playback without cookies", async () => {
+  // The local test songs under the recordings (npm test); signed-out yt-dlp streams: test/live.
+  const env = envFor("demo", { YTM_DEMO: "1", ...(process.env.YTM_FIXTURES ? { YTM_TEST_STREAM_URL: `${testSongs()}/v{v}.webm` } : {}) })
   started.push(env)
   const doctor = run(["doctor"], env)
   assert.equal(doctor.code, 0, doctor.stdout)

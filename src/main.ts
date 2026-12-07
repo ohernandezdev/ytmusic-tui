@@ -5,6 +5,8 @@ import { cookiesPath, hasCookies } from "./config.ts"
 import type { Tier, TierInfo } from "./tier.ts"
 
 const DEMO = /^(1|true|yes)$/i.test(process.env.YTM_DEMO ?? "")
+// Tests: recorded HTTP instead of the network (src/fixtures.ts); nothing when it isn't asked for.
+if (process.env.YTM_FIXTURES) (await import("./fixtures.ts")).installFixtures()
 
 /**
  * The player's first run: mpv, yt-dlp and ffmpeg before the screen opens (one progress line). What

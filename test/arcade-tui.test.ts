@@ -12,7 +12,7 @@ import { createServer } from "node:http"
 import { join } from "node:path"
 import { after, before, test } from "node:test"
 import { createTestApp } from "tui"
-import { isolate, sleep, waitFor } from "./helpers.ts"
+import { FRAME_CPU_MS, framesSince, isolate, p95, sleep, waitFor } from "./helpers.ts"
 
 const env = isolate("arcade")
 process.env.YTM_DEMO = "1"
@@ -88,7 +88,7 @@ test("agents can't play: ytm_arcade refuses them; the scores are readable", asyn
   assert.deepEqual(await action("arcade.scores")!.run(ctx as never, {}), { scores: [] })
 })
 
-test("J opens Arcade; notes from the song; presses on time score Perfecto; p95 â‰¤ 8 ms; paused draws 0 frames; the results card and the best", async () => {
+test("J opens Arcade; notes from the song; presses on time score Perfecto; p95 within the CPU budget; paused draws 0 frames; the results card and the best", async () => {
   await ytm.run("play", { query: "daft punk" })
   await waitFor(() => !!ytm.state.remote.track && !ytm.state.remote.paused && !ytm.state.remote.loading, 30_000, "playing")
   const id = ytm.state.remote.track!.id
@@ -98,7 +98,7 @@ test("J opens Arcade; notes from the song; presses on time score Perfecto; p95 â
   await waitFor(() => (ytm.debug.arcade()?.game.notes.length ?? 0) >= 20, 15_000, "the chart from the daemon")
   // Press each note's lane when it's due (polling every 2 ms); frames as the terminal asks (16 ms).
   const pressed = new Set<object>()
-  const from = ytm.frameTimes.length
+  const from = ytm.frames()
   let pausedOnce = false
   let lastAdvance = 0
   // The chart runs ahead: while bursts remain, the notes are known at least 2 s before they're due.
@@ -121,21 +121,20 @@ test("J opens Arcade; notes from the song; presses on time score Perfecto; p95 â
     // Halfway: pause, no frames for 1.5 s, then play again.
     if (!pausedOnce && a.now > 8) {
       pausedOnce = true
-      const times = ytm.frameTimes.slice(from).sort((x, y) => x - y)
-      const p95 = times[Math.floor(times.length * 0.95)] ?? 0
-      process.stdout.write(`# arcade 160Ã—48: ${times.length} frames, p95 ${p95.toFixed(2)} ms\n`)
-      assert.ok(times.length > 100, `frames while playing: ${times.length}`)
-      assert.ok(p95 <= 8, `p95 ${p95} ms`)
+      const { wall, cpu } = framesSince(ytm, from)
+      process.stdout.write(`# arcade 160Ã—48: ${cpu.length} frames, p95 ${p95(cpu).toFixed(2)} ms CPU (${p95(wall).toFixed(2)} ms on the clock)\n`)
+      assert.ok(cpu.length > 100, `frames while playing: ${cpu.length}`)
+      assert.ok(p95(cpu) <= FRAME_CPU_MS, `p95 ${p95(cpu)} ms CPU`)
       app.type(" ")
       await waitFor(() => ytm.state.remote.paused, 5000, "paused")
       await sleep(400)
       app.advance(16)
-      const before = ytm.frameTimes.length
+      const before = ytm.frames()
       for (let i = 0; i < 90; i++) {
         await sleep(16)
         app.advance(16)
       }
-      assert.equal(ytm.frameTimes.length - before, 0, "frames while paused")
+      assert.equal(ytm.frames() - before, 0, "frames while paused")
       assert.match(screen(), /En pausa|Paused/)
       app.type(" ")
       await waitFor(() => !ytm.state.remote.paused && !ytm.state.remote.loading, 5000, "playing again")

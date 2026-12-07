@@ -77,6 +77,8 @@ export interface Ytm {
   options: AppOptions
   state: State
   frameTimes: number[]
+  /** Each frame's CPU time on the main thread, ms: what a busy machine can't inflate, unlike frameTimes. */
+  frameCpu: number[]
   frameStamps: number[]
   frames: () => number
   client: () => Promise<Client>
@@ -194,6 +196,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   let disposed = false
   let frameCount = 0
   const frameTimes: number[] = []
+  const frameCpu: number[] = []
   const frameStamps: number[] = []
   const redraw = () => frame?.redraw()
   const canvas = new Canvas()
@@ -2752,6 +2755,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
 
   function view(f: Frame): void {
     const started = performance.now()
+    const cpuAt = process.threadCpuUsage()
     frame = f
     const now = started
     const dt = Math.min(0.05, (now - lastView) / 1000)
@@ -3008,8 +3012,11 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     }
     frameCount++
     frameTimes.push(performance.now() - started)
+    const cpu = process.threadCpuUsage(cpuAt)
+    frameCpu.push((cpu.user + cpu.system) / 1000)
     frameStamps.push(started)
     if (frameTimes.length > 4000) frameTimes.shift()
+    if (frameCpu.length > 4000) frameCpu.shift()
     if (frameStamps.length > 4000) frameStamps.shift()
   }
 
@@ -3038,6 +3045,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     options: { view, keys: (k) => keys(k), mouse: true, colors: depth() },
     state: s,
     frameTimes,
+    frameCpu,
     frameStamps,
     frames: () => frameCount,
     client,

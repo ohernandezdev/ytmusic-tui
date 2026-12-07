@@ -11,7 +11,7 @@ import { createServer } from "node:http"
 import { join } from "node:path"
 import { after, before, test } from "node:test"
 import { createTestApp } from "tui"
-import { isolate, sleep, waitFor } from "./helpers.ts"
+import { FRAME_CPU_MS, framesSince, isolate, p95, sleep, waitFor } from "./helpers.ts"
 
 const env = isolate("imgperf")
 process.env.TERM = "xterm-ghostty"
@@ -62,27 +62,28 @@ after(async () => {
 })
 
 /** Frames for `ms`: their p95 time, and the kitty data written meanwhile. */
-async function run(ms: number): Promise<{ p95: number; frames: number; bytes: number; ids: Set<string> }> {
-  const from = ytm.frameTimes.length
+async function run(ms: number): Promise<{ p95: number; wall: number; frames: number; bytes: number; ids: Set<string> }> {
+  const from = ytm.frames()
   written = ""
   const end = Date.now() + ms
   while (Date.now() < end) {
     await sleep(16)
     app.advance(16)
   }
-  const times = ytm.frameTimes.slice(from).sort((a, b) => a - b)
+  const { wall, cpu } = framesSince(ytm, from)
   const ids = new Set([...written.matchAll(/a=t,f=32,o=z,[^;]*?i=(\d+)/g)].map((m) => m[1]!))
-  return { p95: times[Math.floor(times.length * 0.95)] ?? 0, frames: times.length, bytes: written.length, ids }
+  // CPU time: the TUI's own work, which another process on the machine can't inflate.
+  return { p95: p95(cpu), wall: p95(wall), frames: cpu.length, bytes: written.length, ids }
 }
 
 for (const [cols, rows] of [[160, 48], [250, 80]] as const) {
-  test(`${cols}×${rows}: the terrain and the waveform as images, frame p95 ≤ 8 ms, one id each`, async () => {
+  test(`${cols}×${rows}: the terrain and the waveform as images, frame p95 within the CPU budget, one id each`, async () => {
     app.resize(cols, rows)
     await run(1500)
     const r = await run(3000)
-    realWrite(`${cols}×${rows}: ${r.frames} frames, p95 ${r.p95.toFixed(2)} ms, ${(r.bytes / 3 / 1024).toFixed(0)} kB/s of image data, ids ${[...r.ids].join(" ")}\n`)
+    realWrite(`${cols}×${rows}: ${r.frames} frames, p95 ${r.p95.toFixed(2)} ms CPU (${r.wall.toFixed(2)} on the clock), ${(r.bytes / 3 / 1024).toFixed(0)} kB/s of image data, ids ${[...r.ids].join(" ")}\n`)
     assert.ok(r.bytes > 0, "the surfaces were sent")
-    assert.ok(r.p95 <= 8, `p95 ${r.p95} ms`)
+    assert.ok(r.p95 <= FRAME_CPU_MS, `p95 ${r.p95} ms CPU`)
     // The terrain and the Now Playing / sidebar waveforms: a fixed set of ids, reused frame after frame.
     assert.ok(r.ids.size <= 4, `ids ${[...r.ids].join(" ")}`)
   })
@@ -95,12 +96,12 @@ test("paused: no frames, nothing sent", async () => {
   // nothing for 500 ms (the last image is compressed off the frame: it lands meanwhile).
   const settleBy = Date.now() + 5000
   let quietSince = Date.now()
-  let seen = ytm.frameTimes.length
+  let seen = ytm.frames()
   while (Date.now() - quietSince < 500 && Date.now() < settleBy) {
     await sleep(16)
     app.advance(16)
-    if (ytm.frameTimes.length !== seen) {
-      seen = ytm.frameTimes.length
+    if (ytm.frames() !== seen) {
+      seen = ytm.frames()
       quietSince = Date.now()
     }
   }

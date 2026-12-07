@@ -14,6 +14,9 @@
  *    the pattern's number, never the text) and gitleaks when it's installed. The history is
  *    reported, not judged: it's rewritten once, at go-public time, by the release kit.
  *
+ * Not here, run it too before a release: `npm run test:live`, the end-to-end tests against the real
+ * account and today's YouTube Music (they need `ytm login`; `npm test` replays recorded answers).
+ *
  * Flags: --keep leaves the temporary dir. YTM_RELEASE_NO_PRIVATE=1 skips the private list (a
  * contributor doesn't have it).
  */
@@ -379,4 +382,6 @@ if (problems.length) {
   process.exit(1)
 }
 process.stdout.write(`release:check passed: ${PKG.name}@${PKG.version} is ready to publish\n`)
+// Not part of this check (it needs `ytm login` and today's YouTube), but before a release too.
+info("before publishing, also: npm run test:live (the real account, YouTube Music, yt-dlp and mpv end to end)")
 process.exit(0)

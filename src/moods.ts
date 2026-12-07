@@ -317,14 +317,16 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
   // His and similar artists' instrumental or acoustic versions: the calm songs a low cap needs,
   // before anything generic, and cheap (one search an artist). Each artist once.
   const versioned = new Set<string>()
-  const versions = async () => {
+  /** Searches them; what it returns adds them to the pool (after the pages searched meanwhile). */
+  const versions = async (): Promise<() => void> => {
     const names = [...usedSeeds, ...relatedNames].filter((n) => !versioned.has(n)).slice(0, 6)
     for (const n of names) versioned.add(n)
-    if (!names.length) return
+    if (!names.length) return () => undefined
     log(`instrumental and acoustic versions: ${names.join(", ")}`)
-    await limited(names, 4, async (name) => {
-      const hits = await bounded(() => music.search(`${name} ${mood.vocals === "no" ? "instrumental" : mood.energy <= 0.45 ? "acústico" : "acoustic"}`), [] as Track[])
-      hits.slice(0, 6).forEach((t, rank) => {
+    // Added in the names' order, not as the answers come: the same answers, the same queue.
+    const found = await limited(names, 4, (name) => bounded(() => music.search(`${name} ${mood.vocals === "no" ? "instrumental" : mood.energy <= 0.45 ? "acústico" : "acoustic"}`), [] as Track[]))
+    return () => names.forEach((name, i) => {
+      found[i]!.slice(0, 6).forEach((t, rank) => {
         const m = matchOf(t)
         const kind = /instrumental/i.test(t.title) ? " (instrumental)" : /ac[uú]stic|unplugged/i.test(t.title) ? " (acoustic)" : ""
         const who = artistsOf(t.artists)[0] ?? name
@@ -336,8 +338,8 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
   }
   // Calm or quiet moods need those versions most: searched while the artist pages load.
   if (mood.vocals !== "yes" || mood.energy <= 0.45) {
-    const pages = gather(6)
-    await Promise.all([pages, versions()])
+    const [, addVersions] = await Promise.all([gather(6), versions()])
+    addVersions()
   } else await gather(6)
 
   // No taste (signed out, nothing played yet): the mood's own searches, so it still gets a queue
@@ -357,9 +359,9 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
     .map((l) => ({ l, k: keywordFit({ ...l, album: "", thumb: "", year: "" }, mood) + Math.random() * 0.3 }))
     .sort((a, b) => b.k - a.k)
     .slice(0, 2)
-  await limited(likedFit, 2, async ({ l }) => {
-    const radio = await bounded(() => music.upNext(l.id), [] as Track[])
-    radio.slice(0, 20).forEach((t, rank) => {
+  const radios = await limited(likedFit, 2, ({ l }) => bounded(() => music.upNext(l.id), [] as Track[]))
+  likedFit.forEach(({ l }, i) => {
+    radios[i]!.slice(0, 20).forEach((t, rank) => {
       const m = matchOf(t)
       add(t, `radio from ${l.title}`, m, m === "other" ? 0.1 : 0.75, rank)
     })
@@ -452,13 +454,13 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
   const better = (was: Candidate[], now: Candidate[]) => (now.length >= was.length ? now : was)
   // 5. Quality gate: the versions first, then wider taste seeds (and their versions), measured.
   if (short() || (mood.vocals !== "yes" && quiet(chosen) < WANT / 2)) {
-    await versions()
+    ;(await versions())()
     chosen = better(chosen, pick(await rank(60)))
   }
   for (let round = 0; short() && round < 2 && left() > 0; round++) {
     log(`quality ${Math.round(goodShare(chosen) * 100)} % with ${chosen.length} tracks within the energy cap: widening the seeds`)
     await gather(6)
-    await versions()
+    ;(await versions())()
     chosen = better(chosen, pick(await rank(60)))
   }
 

@@ -11,7 +11,7 @@ import { Client } from "../src/client.ts"
 import { createYtm, type Ytm } from "../src/tui/app.ts"
 import { pickLayout } from "../src/tui/layout.ts"
 import { width } from "../src/ui/components/core.ts"
-import { isolate, sleep, waitFor } from "./helpers.ts"
+import { FRAME_CPU_MS, framesSince, isolate, p95, sleep, waitFor } from "./helpers.ts"
 
 const env = isolate("tui")
 let ytm: Ytm
@@ -34,6 +34,20 @@ const findRight = (text: string, minX = 88) => {
     if (x >= 0) return { x: [...lines[y]!.slice(0, x)].length, y }
   }
   return null
+}
+/** Draws what's asked until nothing is for 600 ms (at most 10 s): data that lands late has landed. */
+const quiet = async () => {
+  const end = Date.now() + 10_000
+  let seen = ytm.frames()
+  let since = Date.now()
+  while (Date.now() - since < 600 && Date.now() < end) {
+    await sleep(50)
+    app.settle()
+    if (ytm.frames() !== seen) {
+      seen = ytm.frames()
+      since = Date.now()
+    }
+  }
 }
 const tick = async (ms = 50) => {
   await sleep(ms)
@@ -100,39 +114,60 @@ test("space pauses (mpv) and a paused screen draws 0 frames; space plays again",
   app.press("space")
   await waitFor(async () => (await mpv("pause")) === true, 5000, "mpv pause")
   await waitFor(() => ytm.state.remote.paused, 5000, "paused in the state")
-  await sleep(700) // past the 400 ms release
   try {
-    // A slow daemon (a loaded machine): the vis.frame the TUI asked before it drew the pause is
-    // answered after the baseline. Its answer must not draw (it drew one frame: 77 !== 76).
-    const pid = Number(readFileSync(join(process.env.YTM_RUNTIME_DIR!, "ytm.pid"), "utf8").trim())
-    process.kill(pid, "SIGSTOP")
-    let frames: number
-    try {
-      await sleep(60)
-      app.settle()
-      frames = ytm.frames()
-    } finally {
-      process.kill(pid, "SIGCONT")
-    }
+    // What lands after the song started (its up next, covers decoded under load) draws once, as it
+    // should: the screen settles (no frame for 600 ms) before the paused second is counted.
+    await quiet()
+    const frames = ytm.frames()
     for (let i = 0; i < 10; i++) {
       await sleep(100)
       app.settle()
     }
     assert.equal(ytm.frames(), frames, "frames drawn while paused")
   } finally {
-    // Playing again whatever the assert said: the frame-time test below needs the music.
+    // Playing again whatever the assert said: the tests below need the music.
     app.press("space")
     await waitFor(async () => (await mpv("pause")) === false, 5000, "mpv playing")
   }
 })
 
-test("frame p95 ≤ 8 ms at 160×48 while playing (visualizer on)", async () => {
-  const from = ytm.frameTimes.length
+test("a visualizer answer that lands after the pause draws no frame (a slow daemon drew one: 77 !== 76)", async () => {
+  app.press("space")
+  await waitFor(() => ytm.state.remote.paused, 5000, "paused")
+  await quiet()
+  const pid = Number(readFileSync(join(process.env.YTM_RUNTIME_DIR!, "ytm.pid"), "utf8").trim())
+  let frames = 0
+  // The daemon held: the TUI, playing for a frame, asks for the visualizer and waits; then it's
+  // paused, as the daemon's event says it is, and draws. The answer comes after that frame.
+  process.kill(pid, "SIGSTOP")
+  try {
+    ytm.state.remote.paused = false
+    app.frame.redraw()
+    app.settle()
+    await sleep(50)
+    ytm.state.remote.paused = true
+    app.frame.redraw()
+    app.settle()
+    frames = ytm.frames()
+  } finally {
+    process.kill(pid, "SIGCONT")
+  }
+  for (let i = 0; i < 5; i++) {
+    await sleep(60)
+    app.settle()
+  }
+  assert.equal(ytm.frames(), frames, "a frame for a late visualizer answer")
+  app.press("space")
+  await waitFor(async () => (await mpv("pause")) === false, 5000, "mpv playing")
+})
+
+test("frame p95 within the CPU budget at 160×48 while playing (visualizer on)", async () => {
+  const from = ytm.frames()
   for (let i = 0; i < 120; i++) await tick(16)
-  const times = ytm.frameTimes.slice(from).sort((a, b) => a - b)
-  const p95 = times[Math.floor(times.length * 0.95)]!
-  console.log(`frames ${times.length}, p50 ${times[Math.floor(times.length / 2)]!.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms`)
-  assert.ok(p95 <= 8, `p95 ${p95} ms`)
+  const { wall, cpu } = framesSince(ytm, from)
+  console.log(`frames ${cpu.length}, p95 ${p95(cpu).toFixed(2)} ms CPU (${p95(wall).toFixed(2)} ms on the clock)`)
+  assert.ok(cpu.length > 20, `frames while playing: ${cpu.length}`)
+  assert.ok(p95(cpu) <= FRAME_CPU_MS, `p95 ${p95(cpu)} ms CPU`)
 })
 
 test("A queues after your picks with ✓ toast, flash and Qn; U undoes", async () => {

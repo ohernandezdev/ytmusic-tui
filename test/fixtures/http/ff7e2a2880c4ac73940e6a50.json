@@ -1,0 +1,1 @@
+{"key":"POST www.youtube.com/youtubei/v1/search {\"isAudioOnly\":true,\"params\":\"EgWKAQIgAQ%3D%3D\",\"query\":\"Earth, Wind & Fire\"}","status":200,"headers":{"content-type":"application/json; charset=UTF-8"}}

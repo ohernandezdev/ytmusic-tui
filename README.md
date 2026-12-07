@@ -438,18 +438,41 @@ Screenshots and examples use the demo library or well-known public songs, never 
 
 Roadmap: [ROADMAP.md](ROADMAP.md) lists the features planned next, in order.
 
-Real end-to-end tests against YouTube Music, mpv and the daemon (no mocks), at volume 0:
+Two suites, both end to end through the real daemon, mpv (volume 0), the CLI, the TUI and MCP
+(no mocks):
 
 ```console
-$ npm test
+$ npm test                  # deterministic: no network, no account, the same result every run
+$ npm run test:live         # the real account and today's YouTube Music, before a release
+$ npm run fixtures:record   # re-records what npm test replays (network on), then replays it with the network blocked
 ```
+
+- **`npm test`** (`test/*.test.ts`) replays recorded YouTube Music answers (`test/fixtures/http/`,
+  `src/fixtures.ts`): a request without a recording fails and is listed in `test/fixtures/misses.log`.
+  It runs as the demo account (a made-up library), and every song streams from one of eight local
+  test songs of known energy (no yt-dlp). The recordings are made signed out: a signed-in request,
+  or an answer that holds an account's data, is refused, never written. Choices that are random in
+  the app (a mood's seed artists, a shuffle) use a fixed seed under the recordings, and answers come
+  at a network's pace (100 ms). Timing checks measure the test's own work (a frame's CPU time on the
+  TUI's main thread, a held daemon), not wall time another process can steal.
+- **`npm run test:live`** (`test/live/*.test.ts`) needs `ytm login`: the real account (a copy of its
+  cookies in the test's own config), real search, real streams through yt-dlp. Its assertions are
+  invariants only, never what YouTube happens to return: a search finds songs with video ids, a
+  song plays within 30 s, pause reaches mpv, an agent's mood answers within the MCP client's 60 s,
+  no queued song is over its mood's energy cap or unmeasured, and the pinned mpv, yt-dlp and ffmpeg
+  builds verify against their SHA-256 (`test/live/deps*.test.ts`). It isn't a gate on every push;
+  `npm run release:check` reminds you of it.
+- Invariants that caught real bugs are in both: the energy cap (`test/dj.test.ts` on recordings with
+  made-up energies, `test/live/dj.test.ts` on the account).
 
 They never use your account or your files: `test/guard.ts` gives every test process a config,
 state, cache and runtime dir of its own (signed out; the demo account is the signed-in one), and
 ytm stops any test process that reaches for yours. Each test file runs its own daemon in those
 temporary dirs (`YTM_RUNTIME_DIR` with mpv's socket in it), never in `$XDG_RUNTIME_DIR` beside
 yours, and kills it on the way out even after a failure. `npm run guard:isolation` runs the suite against a stand-in user daemon and checks it
-was never touched. The tests read the English strings.
+was never touched. The tests read the English strings. They run without `--test-force-exit`: with
+it, Node ended test files before their last tests ran and still reported a pass (16 of 24 runs of
+`test/components.test.ts` lost tests).
 
 - `test/components.test.ts`, `test/tokens.test.ts`: every component in every state; contrast over
   every background × accent preset.
