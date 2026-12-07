@@ -40,12 +40,21 @@ import { PRESETS } from "../../eq.ts"
 import { cardRows, contentPanel, panelHeader, mobileCard, tabletCard, eqPanel, faultHelp, fitCard, hintFrame, hints, localReason, NAV, nowPlaying, progressBlock, rail, rowList, sidebar, status, transport, vizArea, vizPanel } from "./parts.ts"
 import type { VM } from "./vm.ts"
 import { hintBar } from "../../ui/components/keycap.ts"
+import { arcadeArea } from "./arcade.ts"
 
 const PRESET_NAMES = PRESETS.map((p) => p.name)
 
 /** Draws the whole screen for the VM's layout. */
 export function drawScreen(v: VM): void {
   clearRect(v.ctx, { x: 0, y: 0, w: v.W, h: v.H }, v.ctx.tk.bg)
+  if (v.arcade) {
+    // The Arcade takes the screen: the shell and the status bar, the game inside.
+    const roomy = v.layout === "desktop" || v.layout === "laptop" || v.layout === "tablet" || v.layout === "mobile"
+    arcadeArea(v.ctx, roomy ? shell(v, 0, true) : { x: 0, y: 0, w: v.W, h: v.H }, v.arcade)
+    overlay(v)
+    toastLine(v)
+    return
+  }
   if (v.s.fullscreen && v.layout !== "none" && v.layout !== "nano" && v.layout !== "micro") return fullscreenViz(v)
   switch (v.layout) {
     case "desktop":

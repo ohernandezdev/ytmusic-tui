@@ -27,6 +27,10 @@ import { nerdFontInstalled, nerdMonoAvailable } from "../fonts.ts"
 import { colorDepth, detectTerminal, fontTipOf, FRAME_SETTINGS, type FrameSetting, frameStyle, parseXtversion } from "../ui/terminal.ts"
 import { encodeSixel, fitPixels } from "../ui/sixel.ts"
 import { KittyStore } from "../ui/kitty-store.ts"
+import type { Onset } from "../arcade/chart.ts"
+import { ArcadeGame, DIFFICULTIES, type Difficulty, type Grade } from "../arcade/game.ts"
+import { loadArcade, recordResult, saveArcadeSettings } from "../arcade/store.ts"
+import type { ArcadeView } from "./screens/arcade.ts"
 import { Surfaces } from "../ui/surface.ts"
 import { ratios, ACCENT_PRESETS, BG_PRESETS } from "../ui/tokens.ts"
 import type { SettingsItem } from "../ui/components/overlay.ts"
@@ -1077,6 +1081,138 @@ export function createYtm(options: YtmOptions = {}): Ytm {
 
   const panelAllowed = (p: Panel) => panelOn(layout, p, { [p]: true })
 
+  // ── Arcade ───────────────────────────────────────────────────────────────
+  // The rhythm mode (src/arcade): the chart from the daemon (arcade.chart, onsets ahead of the
+  // playhead), the rules in ArcadeGame, the screen in screens/arcade.ts. It animates only while
+  // a song plays; paused, it waits without drawing.
+  const ARCADE_KEYS = ["d", "f", "j", "k"]
+  const ARCADE_ARROWS = ["left", "down", "up", "right"]
+  type ArcadeRun = {
+    game: ArcadeGame
+    difficulty: Difficulty
+    trackId: string
+    title: string
+    artists: string
+    since: number
+    lastPoll: number
+    polling: boolean
+    flashes: { lane: number; grade: Grade; at: number }[]
+    pressed: number[]
+    results: ReturnType<ArcadeGame["results"]> | null
+    record: boolean
+    timer: NodeJS.Timeout | null
+  }
+  let arcade: ArcadeRun | null = null
+  const arcadeLanes = () => (layout === "mobile" ? 3 : 4)
+  function newArcade(difficulty?: Difficulty): ArcadeRun {
+    const file = loadArcade()
+    const d = difficulty ?? file.difficulty
+    const tr = s.remote.track
+    return { game: new ArcadeGame({ lanes: arcadeLanes(), difficulty: d, offsetMs: file.offsetMs }), difficulty: d, trackId: tr?.id ?? "", title: tr?.title ?? "", artists: tr?.artists ?? "", since: -1, lastPoll: 0, polling: false, flashes: [], pressed: [], results: null, record: false, timer: null }
+  }
+  function openArcade(difficulty?: Difficulty): void {
+    if (arcade?.timer) clearTimeout(arcade.timer)
+    s.overlay = null
+    s.search.focused = false
+    arcade = newArcade(difficulty)
+    arcadeTick()
+    redraw()
+  }
+  function closeArcade(): void {
+    if (arcade?.timer) clearTimeout(arcade.timer)
+    arcade = null
+    redraw()
+  }
+  function finishArcade(): void {
+    if (!arcade || arcade.results) return
+    const g = arcade.game
+    arcade.results = g.results()
+    if (g.perfect + g.good + g.miss > 0 && arcade.trackId) {
+      const r = arcade.results
+      arcade.record = recordResult(arcade.trackId, { title: arcade.title, artists: arcade.artists, score: r.score, maxCombo: r.maxCombo, accuracy: r.accuracy, grade: r.grade, difficulty: arcade.difficulty, at: new Date().toISOString() })
+    }
+  }
+  function arcadeTick(): void {
+    const a = arcade
+    if (!a || disposed) return
+    a.timer = null
+    const r = s.remote
+    const playing = !!r.track && !r.paused && !r.loading
+    if (a.game.lanes !== arcadeLanes() && !a.results) {
+      // Mobile ↔ a wider layout: the lanes change, the round starts again.
+      arcade = newArcade(a.difficulty)
+      return arcadeTick()
+    }
+    if (!a.results && a.trackId && r.track && r.track.id !== a.trackId) finishArcade()
+    if (!a.trackId && r.track) Object.assign(a, { trackId: r.track.id, title: r.track.title, artists: r.track.artists })
+    if (playing && !a.results) {
+      const now = position(performance.now())
+      for (const j of a.game.update(now)) a.flashes.push({ lane: j.lane, grade: j.grade, at: performance.now() })
+      if (a.flashes.length > 24) a.flashes.splice(0, a.flashes.length - 24)
+      if (!a.polling && performance.now() - a.lastPoll > 200) {
+        a.polling = true
+        a.lastPoll = performance.now()
+        call<{ id: string | null; onsets: Onset[] }>("arcade.chart", { since: a.since })
+          .then((res) => {
+            if (arcade !== a || res.id !== a.trackId) return
+            a.game.addOnsets(res.onsets)
+            for (const o of res.onsets) a.since = Math.max(a.since, o.t)
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            a.polling = false
+          })
+      }
+      redraw()
+      a.timer = setTimeout(arcadeTick, 16)
+    } else a.timer = setTimeout(arcadeTick, 250)
+  }
+  function arcadePress(lane: number): void {
+    const a = arcade
+    const r = s.remote
+    if (!a || a.results || !r.track || r.paused || r.loading || lane >= a.game.lanes) return
+    a.pressed[lane] = performance.now()
+    const j = a.game.press(lane, position(performance.now()))
+    if (j) a.flashes.push({ lane, grade: j.grade, at: performance.now() })
+    redraw()
+  }
+  function arcadeKeys(key: Key): boolean {
+    const a = arcade!
+    if (key.name === "escape") {
+      closeArcade()
+      return true
+    }
+    if (a.results && key.name === "enter") {
+      openArcade(a.difficulty)
+      return true
+    }
+    const ch = key.name === "char" ? key.text.toLowerCase() : ""
+    const lane = ch ? ARCADE_KEYS.indexOf(ch) : ARCADE_ARROWS.indexOf(key.name)
+    if (lane >= 0 && !key.ctrl && !key.alt) {
+      arcadePress(lane < a.game.lanes ? lane : a.game.lanes - 1)
+      return true
+    }
+    if (ch === "1" || ch === "2" || ch === "3") {
+      const d = DIFFICULTIES[Number(ch) - 1]!
+      saveArcadeSettings({ difficulty: d })
+      openArcade(d)
+      return true
+    }
+    if (ch === " ") {
+      void run("toggle")
+      return true
+    }
+    return true
+  }
+  function arcadeView(now: number): ArcadeView | null {
+    const a = arcade
+    if (!a) return null
+    const r = s.remote
+    const keys = a.game.lanes === 3 ? ["D", "F", "J"] : ARCADE_KEYS.map((k) => k.toUpperCase())
+    const state: ArcadeView["state"] = a.results ? "results" : !r.track ? "nosong" : r.paused ? "paused" : r.loading || !a.game.notes.length ? "waiting" : "play"
+    return { game: a.game, now: position(now) - a.game.offset, difficulty: a.difficulty, keys, flashes: a.flashes, pressed: a.pressed, clock: performance.now(), title: a.title || r.track?.title || "", artists: a.artists || r.track?.artists || "", state, results: a.results, record: a.record }
+  }
+
   // ── Keys ─────────────────────────────────────────────────────────────────
   function keys(key: Key): boolean {
     if (key.event === "release") return false
@@ -1098,6 +1234,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       else openQuitMenu()
       return true
     }
+    if (arcade && !s.overlay) return arcadeKeys(key)
     if (s.overlay) return overlayKeys(key)
     // A field focused in a bigger window, then the window shrank to one without it: let go of it.
     if (s.search.focused && !searchLayout()) leaveSearch()
@@ -2363,6 +2500,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         }
       },
       focused: (what) => (what === "list" ? s.focus === "list" || s.focus === "search" : s.focus === what),
+      arcade: arcadeView(now),
     }
     canvas.begin(W, H)
     menuFns = new WeakSet()

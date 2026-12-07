@@ -1,7 +1,8 @@
 import { appendFileSync, chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createServer, type Socket } from "node:net"
 import { join } from "node:path"
-import { Analyzer, PcmStore } from "./analysis.ts"
+import { Analyzer, PcmStore, RATE, RING_SECONDS } from "./analysis.ts"
+import { ChartBuilder } from "./arcade/chart.ts"
 import { Art } from "./art.ts"
 import { cookieHeader } from "./auth.ts"
 import { DEMO, DemoMusic } from "./demo.ts"
@@ -623,6 +624,8 @@ class Daemon {
       }
       case "vis.frame":
         return this.visFrame(params)
+      case "arcade.chart":
+        return this.arcadeChart(params)
       case "debug.mpv":
         if (process.env.YTM_TEST_CLOCK !== "1") throw new RpcError(-32601, "unknown method")
         return this.player.get(String(params.property))
@@ -1254,6 +1257,38 @@ class Daemon {
     // Nothing drew the music for 5 s: its decoder stops until something does.
     if (performance.now() - this.lastVisAt > 5000) this.pcm.sleep()
     if (!playing && this.clients.size === 0 && Date.now() - this.idleSince > IDLE_EXIT_MS) this.shutdown()
+  }
+
+  /** Arcade: the current track's chart, built from the PCM decoded ahead of the playhead. */
+  private arcade: { id: string; builder: ChartBuilder } | null = null
+  private arcadeChart(params: Params): Record<string, unknown> {
+    const p = this.player
+    const track = this.current >= 0 ? this.queue[this.current] : undefined
+    const position = p.position(performance.now())
+    if (!track) return { id: null, onsets: [], position, decodedTo: 0, playing: false }
+    const pcm = this.pcm.get(track.id)
+    // The game keeps the decoder going like a visualizer does (≈13 s ahead).
+    this.lastVisAt = performance.now()
+    pcm?.follow(position)
+    if (!this.arcade || this.arcade.id !== track.id) this.arcade = { id: track.id, builder: new ChartBuilder() }
+    const b = this.arcade.builder
+    if (pcm) {
+      const oldest = Math.max(0, pcm.end - RING_SECONDS * RATE)
+      // A seek outside what was read (or a ring that moved past it): start again where the PCM is.
+      if (b.processed < oldest || b.processed > pcm.end + RATE) b.restart(Math.max(oldest, Math.floor(position * RATE) - RATE))
+      b.feed((i) => pcm.at(i), pcm.end)
+      if (pcm.done) b.flush()
+    }
+    const since = Number(params.since ?? -1)
+    return {
+      id: track.id,
+      onsets: b.onsets.filter((o) => o.t > since),
+      position,
+      decodedTo: pcm ? pcm.end / RATE : 0,
+      done: !!pcm?.done,
+      duration: p.duration || track.duration || 0,
+      playing: !p.paused && !p.idle && !p.loading,
+    }
   }
 
   private visFrame(params: Params): Record<string, unknown> {

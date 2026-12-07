@@ -1,3 +1,4 @@
+import type { ArcadeView } from "./arcade.ts"
 import type { SettingsItem } from "../../ui/components/overlay.ts"
 /**
  * What the screens get from the controller: the drawing context, the state, derived values and
@@ -102,6 +103,8 @@ export interface VM {
   on: Handlers
   /** Where Tab's focus is: which frame is drawn in `accent`. */
   focused: (what: string) => boolean
+  /** The Arcade when it's open (it takes the screen). */
+  arcade: ArcadeView | null
 }
 
 export type { Rect }
