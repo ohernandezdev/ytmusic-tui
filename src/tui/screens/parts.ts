@@ -86,11 +86,12 @@ const VIZ_LABELS = VIZ_NAMES.map((n) => `viz.${n}` as StringId)
 const tierOf = (v: VM) => (v.s.remote.tier === "premium" ? "premium" : v.s.remote.tier === "free" ? "free" : "none")
 
 /** §8 status bar on row 0, by layout. */
-export function status(v: VM, y = 0, x = 0, w = v.W): void {
+/** The status bar; returns where its right part starts (the toast goes left of it, §6.11). */
+export function status(v: VM, y = 0, x = 0, w = v.W): number {
   mark(v.ctx, "E1", { x, y, w, h: 1 })
   const variant = v.layout === "desktop" ? "desktop" : v.layout === "laptop" ? "laptop" : v.layout === "tablet" ? "tablet" : "mobile"
   const r = v.s.remote
-  statusBar(v.ctx, x, y, w, {
+  return statusBar(v.ctx, x, y, w, {
     variant,
     version: v.version,
     title: t("app.title"),

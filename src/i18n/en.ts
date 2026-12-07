@@ -125,6 +125,7 @@ export const en = {
   "toast.nothingToUndo": "Nothing to undo",
   "toast.panelOn": "{name} shown",
   "toast.panelOff": "{name} hidden",
+  "toast.panelNoRoom": "{name}: no room at this size",
 
   "search.placeholder": "Search songs, albums and artists",
   "search.placeholderKey": "/ to search",

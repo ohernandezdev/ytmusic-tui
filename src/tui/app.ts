@@ -791,10 +791,26 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         const name = String(args.name) as Panel
         if (!PANELS.includes(name)) return true
         const cls = layout
+        const title = t(`panel.${name === "visualizer" ? "visualizer" : name}` as StringId)
+        // QA r2 H2: Tablet and Mobile have no queue frame: the queue shows in place of the player
+        // (Tablet's Cola tab), and hides back to it.
+        if (name === "queue" && (cls === "tablet" || cls === "mobile")) {
+          const on = typeof args.on === "boolean" ? args.on : !(s.view === "home" && s.tabletTab === "queue")
+          showQueueTab(on)
+          toast(t(on ? "toast.panelOn" : "toast.panelOff", { name: title }))
+          break
+        }
+        // A panel this size can't draw: never "shown" for something that isn't.
+        if (!panelAllowed(name)) {
+          toast(t("toast.panelNoRoom", { name: title }))
+          break
+        }
         const on = typeof args.on === "boolean" ? args.on : !panelOn(cls, name, s.panels[cls])
         s.panels = { ...s.panels, [cls]: { ...(s.panels[cls] ?? {}), [name]: on } }
         saveUi({ panels: s.panels })
-        toast(t(on ? "toast.panelOn" : "toast.panelOff", { name: t(`panel.${name === "visualizer" ? "visualizer" : name}` as StringId) }))
+        // QA r2 H1: a hidden panel never keeps the focus (its keys would act on what nobody sees).
+        fixFocus()
+        toast(t(on ? "toast.panelOn" : "toast.panelOff", { name: title }))
         break
       }
       case "arcade":
@@ -1072,11 +1088,12 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   }
 
   function windowsMenu(): MenuEntry[] {
+    const queueTab = layout === "tablet" || layout === "mobile"
     const p = (name: Panel, key: string, label: StringId): MenuEntry => ({
-      label: `${panelOn(layout, name, s.panels[layout]) ? "●" : "○"} ${t(label)}`,
+      label: `${(name === "queue" && queueTab ? s.view === "home" && s.tabletTab === "queue" : panelOn(layout, name, s.panels[layout])) ? "●" : "○"} ${t(label)}`,
       key,
       run: () => void local("panel", { name }),
-      disabled: !panelAllowed(name),
+      disabled: !panelAllowed(name) && !(name === "queue" && queueTab),
     })
     return [
       p("visualizer", panelCap("v"), "panel.visualizer"),
@@ -1621,6 +1638,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       else if (s.view === "search" && s.focus === "list" && key.name === "escape") focusSearch(true)
       // Elsewhere Esc returns to Home (Tablet and Mobile have no other way back by keys).
       else if (s.view !== "home" && key.name === "escape") setView("home", false)
+      // QA r2 H2: Mobile's queue (in place of the player): Esc goes back to the player.
+      else if (layout === "mobile" && s.view === "home" && s.tabletTab !== "now" && key.name === "escape") showQueueTab(false)
       else return key.name === "escape"
       return true
     }
@@ -1697,6 +1716,34 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     return true
   }
 
+  /**
+   * QA r2 H1: the focus is always on something drawn: a panel hidden (Alt+E, Alt+B, Alt+V, Alt+G,
+   * the Windows menu) or a size without it hands the focus to the player.
+   */
+  function fixFocus(): void {
+    const on = (p: Panel) => panelOn(layout, p, s.panels[layout])
+    const wide = layout === "desktop" || layout === "laptop"
+    const hidden =
+      (s.focus === "nav" && (!wide || !on("sidebar"))) ||
+      (s.focus === "viz" && (!wide || !on("visualizer"))) ||
+      (s.focus === "eq" && (!wide || !on("eq"))) ||
+      (s.focus === "list" && wide && !on("queue")) ||
+      (s.focus === "list" && (layout === "tablet" || layout === "mobile") && s.view === "home" && s.tabletTab === "now") ||
+      (s.focus === "list" && !wide && layout !== "tablet" && layout !== "mobile")
+    if (hidden) s.focus = "player"
+  }
+
+  /** QA r2 H2: Tablet and Mobile show the queue in place of the player (Esc, or Alt+E again, back). */
+  function showQueueTab(on: boolean): void {
+    s.view = "home"
+    s.page = null
+    s.tabletTab = on ? "queue" : "now"
+    if (on) s.homeTab = "queue"
+    s.focus = on ? "list" : "player"
+    s.search.focused = false
+    if (on) fixCursor(currentId())
+  }
+
   function cycleFocus(d: number): void {
     const order: Focus[] = []
     if (layout === "desktop" || layout === "laptop") {
@@ -1717,7 +1764,10 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         s.view = "home"
         s.page = null
         s.tabletTab = "now"
-      } else if (s.view === "home" && s.tabletTab === "now") s.tabletTab = "queue"
+      } else if (s.view === "home" && s.tabletTab === "now") {
+        s.tabletTab = "queue"
+        s.homeTab = "queue"
+      }
     }
     if (s.focus === "list") fixCursor(currentId())
   }
@@ -2421,7 +2471,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     H = f.rect.rows
     const row = pickLayout(W, H)
     layout = row.name
-    if (s.focus === "nav" && !(layout === "desktop" || layout === "laptop")) s.focus = "player"
+    fixFocus()
     const panels = s.panels[layout]
     const panel = (p: Panel) => panelOn(layout, p, panels)
     // Fewer colors (Terminal.app, xterm, a forced depth): the roles quantized apart (§3.2 kept).

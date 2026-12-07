@@ -91,10 +91,13 @@ export function drawScreen(v: VM): void {
  * first row with a rule under it; what's inside starts at row 3, a column in from each side. The
  * area left for the panels.
  */
+/** Where the status bar's right part starts on this frame (the toast stays left of it). */
+let statusRight = 0
+
 function shell(v: VM, bottomRows: number, surface = false): { x: number; y: number; w: number; h: number } {
   const { W, H } = v
   shellFrame(v.ctx, { x: 0, y: 0, w: W, h: H }, surface)
-  status(v, 1, 2, W - 4)
+  statusRight = status(v, 1, 2, W - 4)
   separator(v.ctx, 1, 2, W - 2, v.ctx.tk.bg)
   return { x: 2, y: 3, w: W - 4, h: H - 4 - bottomRows }
 }
@@ -235,7 +238,8 @@ function mobile(v: VM): void {
   const area = shell(v, 0, true)
   const navH = 4
   const body = { x: area.x, y: area.y, w: area.w, h: area.h - navH }
-  if (s.view !== "home") contentPanel(v, body, { tabs: "short" })
+  // QA r2 H2: the queue (Tab, ], Alt+E) in place of the player; Esc goes back.
+  if (s.view !== "home" || s.tabletTab !== "now") contentPanel(v, body, { tabs: "short" })
   else mobileCard(v, body)
   bottomNav(
     v.ctx,
@@ -473,9 +477,12 @@ function helpOverlay(v: VM): void {
 }
 
 /**
- * §6.11 the toast, never on a frame's border (M2): Desktop/Laptop in the hint bar's row (on the
- * status bar without hints), Tablet/Mobile on the status bar, Mini on its time row; Micro/Nano as
- * a whole line of its own (row 2 when there is one), and never over a fault's line (M3).
+ * §6.11 the toast, never on a frame's border (M2) and never over `/ Buscar`, `? Ayuda` or the clock
+ * (§11.3; QA r2 core M3, Now Playing M5): Desktop/Laptop on the last content row above the hint
+ * bar's frame, right-aligned; without a hint bar, and in Tablet/Mobile, on the status bar left of
+ * its right part (rate, clock, `? Ayuda`), the toast truncated, not them. Mini under its frame when
+ * there's a row (else its time row); Micro/Nano as a whole line of its own (row 2 when there is
+ * one), and never over a fault's line (M3).
  */
 function toastLine(v: VM): void {
   const tt = v.s.toast
@@ -484,20 +491,27 @@ function toastLine(v: VM): void {
   if (!toastAlive(age, tt.ttl)) return
   const p = { text: tt.text, kind: tt.kind, age, ttl: tt.ttl }
   const { W, H } = v
+  // The status bar: from after the logo and "ytm" (col 10) to 2 cells before its right part.
+  const onStatus = () => {
+    const xr = statusRight - 3
+    if (xr - 10 >= 8) toast(v.ctx, xr, 1, xr - 10, p)
+  }
   switch (v.layout) {
     case "desktop":
     case "laptop":
-      if (v.panel("hints")) toast(v.ctx, W - 3, H - 2, Math.min(W - 6, 70), p)
-      else toast(v.ctx, W - 2, 0, Math.min(W - 4, 70), p)
+      if (v.panel("hints") && !v.arcade) {
+        const hintH = H >= 40 ? 5 : 3
+        toast(v.ctx, W - 5, H - 3 - hintH, Math.min(W - 10, 70), p)
+      } else onStatus()
       return
     case "tablet":
     case "mobile":
-      toast(v.ctx, W - 1, 0, W, p)
+      onStatus()
       return
     case "mini": {
-      // The time row, right of the cover (x 10…W-3), inside the frame.
-      const y = Math.min(H, 7) >= 5 ? 3 : 0
-      toast(v.ctx, W - 3, y, Math.max(1, W - 12), p)
+      // Under the frame when there's a row; else the time row, right of the cover (x 10…W-3).
+      if (H >= 8) toast(v.ctx, W - 2, 7, Math.max(1, W - 4), p)
+      else toast(v.ctx, W - 3, Math.min(H, 7) >= 5 ? 3 : 0, Math.max(1, W - 12), p)
       return
     }
     case "micro":
@@ -510,5 +524,6 @@ function toastLine(v: VM): void {
     }
   }
 }
+
 
 export type { Ctx }

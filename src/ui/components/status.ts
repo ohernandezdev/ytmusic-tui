@@ -155,7 +155,8 @@ export function logo(ctx: Ctx, x: number, y: number, play: string, bg?: number):
   return cx - x
 }
 
-export function statusBar(ctx: Ctx, x: number, y: number, w: number, p: StatusProps): void {
+/** Draws the bar; returns where its right part (rate, clock, `? Ayuda`) starts: a toast stays left of it. */
+export function statusBar(ctx: Ctx, x: number, y: number, w: number, p: StatusProps): number {
   const { cv, tk } = ctx
   const bg = tk.bg
   // Its color a cell past each end too (judging #6: the shell's panel showed by the clock).
@@ -212,7 +213,7 @@ export function statusBar(ctx: Ctx, x: number, y: number, w: number, p: StatusPr
   // Left side.
   let cx = x + ((p.tallLogo && logoTall(ctx, x, y, p.tallLogo)) || (p.bigLogo ? logoBig(ctx, x, y, bg) : logo(ctx, x, y, p.icons.play, bg)))
   const room = () => rightStart - 2 - cx
-  if (room() < 4) return
+  if (room() < 4) return rightStart
   cx = cv.put(cx + 1, y, "ytm", tk.accent, bg, BOLD)
   const sep = p.variant === "desktop" ? "  " : " "
   if ((p.variant === "desktop" || p.variant === "laptop") && room() > width(p.version) + 2) cx = cv.put(cx + sep.length, y, p.version, tk.text, bg)
@@ -221,4 +222,5 @@ export function statusBar(ctx: Ctx, x: number, y: number, w: number, p: StatusPr
     const t = p.variant === "desktop" ? p.title : p.titleShort
     cv.put(cx + sep.length, y, ellipsize(t, room() - sep.length), tk.text, bg)
   }
+  return rightStart
 }

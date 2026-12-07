@@ -127,6 +127,7 @@ export const es: Record<StringId, string> = {
   "toast.nothingToUndo": "Nada que deshacer",
   "toast.panelOn": "{name} visible",
   "toast.panelOff": "{name} oculto",
+  "toast.panelNoRoom": "{name}: no cabe a este tamaño",
 
   "search.placeholder": "Busca canciones, álbumes y artistas",
   "search.placeholderKey": "/ para buscar",
