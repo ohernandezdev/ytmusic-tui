@@ -534,7 +534,12 @@ export const ACTIONS: ActionDef[] = [
     description: "Set a mood: ytm builds 12 songs from the user's taste after the current one; the user's own picks stay.",
     // §18: the user's mood plays at once (a fitting song in ~1.5 s); an agent's waits for the song.
     run: (ctx, a) => ctx.call("mood.set", { mood: a.mood, reason: a.reason ?? "", when: a.when ?? (ctx.source === "user" ? "now" : "next"), ...statusArgs(a) }),
-    format: (r) => [`Mood ${r.mood}: ${r.added} tracks up next${r.reason ? ` (${r.reason})` : ""}`, ...r.tracks.map((t: Track) => `  ${line(t)}${t.reason ? `   ← ${t.reason}` : ""}`)].join("\n"),
+    // A user's mood (`when: now`) answers with the song it plays at once and refines the rest in
+    // the background; an agent's answers with the songs it queued.
+    format: (r) =>
+      r.when === "now" && !r.tracks
+        ? [`Mood ${r.mood}: playing ${line(r.current)}${r.current?.reason ? `   ← ${r.current.reason}` : ""}${r.reason ? ` (${r.reason})` : ""}`, r.refining ? "  more songs on the way" : `  ${r.added} track${r.added === 1 ? "" : "s"} in the mood`].join("\n")
+        : [`Mood ${r.mood}: ${r.added} tracks up next${r.reason ? ` (${r.reason})` : ""}`, ...(r.tracks ?? []).map((t: Track) => `  ${line(t)}${t.reason ? `   ← ${t.reason}` : ""}`)].join("\n"),
   },
   {
     id: "moods",
