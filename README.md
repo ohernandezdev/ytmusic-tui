@@ -25,8 +25,35 @@ exact command for any missing system package (it asks before anything that needs
 
 ## Install by hand
 
+ytm needs Node.js ≥ 24, mpv, ffmpeg and yt-dlp (with `yt-dlp-ejs`). It runs on Linux and macOS;
+on Windows it runs inside WSL.
+
+### Linux
+
 ```console
+$ sudo apt install mpv ffmpeg                                        # Debian / Ubuntu (table below for Fedora, Arch)
+$ uv tool install yt-dlp --with yt-dlp-ejs --with secretstorage
 $ npm i -g @ohernandezdev/ytm
+```
+
+### macOS
+
+```console
+$ brew install node mpv ffmpeg uv
+$ uv tool install yt-dlp --with yt-dlp-ejs
+$ npm i -g @ohernandezdev/ytm
+```
+
+### Windows
+
+Native Windows isn't supported yet (npm refuses to install ytm there). Use WSL 2: in PowerShell,
+`wsl --install -d Ubuntu`, restart, open Ubuntu and follow the Linux steps (install Node.js 24 in
+it first, from [nodejs.org](https://nodejs.org) or with `fnm install 24`). The player runs in
+Windows Terminal; sound goes through WSLg.
+
+### First run
+
+```console
 $ ytm doctor
 ok  node 24.11.0
 ok  mpv 0.41.0
@@ -35,6 +62,8 @@ ok  yt-dlp 2026.11.23
 ok  yt-dlp-ejs 0.8.0
 ok  secretstorage (reads Chrome's cookies)
 --  account signed out — sign in: ytm login (or try YTM_DEMO=1 ytm)
+ok  terminal Ghostty · Bigger text: Ctrl+= now, or font-size = 14 in ~/.config/ghostty/config
+ok  images kitty graphics (Ghostty detected)
 ok  tier signed out
 $ ytm login
 $ ytm
@@ -43,8 +72,8 @@ $ ytm
 `ytm doctor` prints the install command for anything missing on your system, and repairs what it
 can: cookies that stopped working (it signs in again with the browser you used last), sockets and
 pidfiles left by a daemon that's gone, a second daemon on the same runtime dir. A terminal asks
-first; `ytm doctor --fix` repairs without asking. `ytm help <command>` lists a command's flags.
-The requirements:
+first; `ytm doctor --fix` repairs without asking. `ytm help <command>` lists a command's flags;
+`ytm --version` prints the version. The requirements, per system:
 
 | | Debian / Ubuntu | Fedora | Arch | macOS |
 |---|---|---|---|---|
@@ -55,8 +84,9 @@ The requirements:
 (`pipx install yt-dlp && pipx inject yt-dlp yt-dlp-ejs secretstorage` works too.) yt-dlp needs
 `yt-dlp-ejs` to solve YouTube's JavaScript challenges (without it there are no audio formats) and,
 on Linux, `secretstorage` to decrypt Chrome's cookies. Distribution packages of yt-dlp are often
-too old. Linux is tested; macOS is audited but not yet tested on a Mac ([docs/PLATFORMS.md](docs/PLATFORMS.md));
-on Windows, use WSL.
+too old. Linux is tested; macOS is audited but not yet tested on a Mac ([docs/PLATFORMS.md](docs/PLATFORMS.md)).
+`npm i -g` failing with `EACCES` means npm's global prefix needs root: don't use `sudo npm`, run
+`npm config set prefix ~/.local` (with `~/.local/bin` on your PATH) and install again.
 
 Try it without an account: `YTM_DEMO=1 ytm` shows a made-up library (invented playlists of
 well-known songs) and plays without signing in.
@@ -254,8 +284,21 @@ $ ytm agent install
 adds the `ytm` MCP server to Claude Code (`claude mcp add --scope user ytm -- <ytm> mcp`) and
 links the `ytm-dj` skill into `~/.claude/skills/` unless `npx skills add` already put it there.
 For other agents it prints the MCP command (`ytm mcp`, stdio) and an AGENTS.md snippet.
-`ytm agent uninstall` reverses it. Then ask your agent for music ("put on something for
-debugging", "skip this", "louder"), or let it set a mood when work starts and ends.
+`ytm agent uninstall` reverses it. By hand, Claude Code:
+
+```console
+$ claude mcp add --scope user ytm -- ytm mcp
+```
+
+Any other MCP client takes the same stdio server in its MCP settings (Cursor's `mcp.json` and most
+others use this shape):
+
+```json
+{ "mcpServers": { "ytm": { "command": "ytm", "args": ["mcp"] } } }
+```
+
+Then ask your agent for music ("put on something for debugging", "skip this", "louder"), or let
+it set a mood when work starts and ends.
 
 The MCP server has one tool per player action (`ytm_play`, `ytm_next`, `ytm_queue_add`,
 `ytm_set_mood`, `ytm_queue_undo`, `ytm_open_artist`…), the same list as the keys and the CLI; the
