@@ -10,6 +10,8 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { gunzipSync } from "node:zlib"
 import { loadPatterns } from "./audit-public.ts"
+import { sizedUrl } from "../src/art.ts"
+import { installFixtures } from "../src/fixtures.ts"
 import { FIXTURES } from "../test/helpers.ts"
 
 const root = join(import.meta.dirname, "..")
@@ -39,6 +41,25 @@ if (!files.length) {
 // A test that failed while recording still recorded what it asked: the replay below says more.
 rmSync(old, { recursive: true, force: true })
 
+// Which songs a mood plays depends on the machine's load: a cold mood plays whichever of its first
+// songs is measured within the cap first (src/moods.ts firstWithinCap, by design), and a mood's
+// queue holds the songs measured within its time budget. The screen fetches the covers of what it
+// shows: the 64 px covers of every song a recorded search answered are recorded too.
+installFixtures({ ...process.env, YTM_FIXTURES: "record", YTM_FIXTURES_DIR: FIXTURES })
+const covers = new Set<string>()
+for (const f of readdirSync(FIXTURES).filter((n) => n.endsWith(".json"))) {
+  const meta = JSON.parse(readFileSync(join(FIXTURES, f), "utf8")) as { key: string }
+  if (!/^POST \S+\/search \{/.test(meta.key)) continue
+  const text = gunzipSync(readFileSync(join(FIXTURES, f.replace(/\.json$/, ".gz")))).toString("utf8")
+  for (const m of text.matchAll(/"url":"(https:\/\/(?:yt3|lh3)\.googleusercontent\.com\/[^"]+)"/g)) covers.add(sizedUrl(m[1]!, 64))
+}
+// Eight at a time.
+const queue = [...covers]
+await Promise.all(Array.from({ length: 8 }, async () => {
+  for (let url = queue.shift(); url; url = queue.shift()) await fetch(url).then((r) => r.arrayBuffer()).catch(() => undefined)
+}))
+process.stdout.write(`recorded the covers of the songs the searches answered: ${covers.size}\n`)
+
 // The recordings are gzipped: release:check's text scan can't read them. Their text, here: what only
 // an account's answer holds (refused while recording too), and the private list's patterns (hits
 // named by number, never the text: a public credit can match a private word; look before ignoring).
@@ -56,7 +77,16 @@ for (const f of readdirSync(FIXTURES).filter((n) => n.endsWith(".gz"))) {
 process.stdout.write(`scanned the recordings' text: ${flagged.length ? flagged.join("\n") : "nothing account-shaped or on the private list"}\n`)
 if (flagged.some((f) => f.endsWith("account data"))) process.exit(1)
 const bwrap = spawnSync("bwrap", ["--version"]).status === 0
-const replayed = run("replay", bwrap)
-const missed = existsSync(misses) ? readFileSync(misses, "utf8").trim().split("\n").filter(Boolean) : []
-process.stdout.write(`replay${bwrap ? " (network blocked)" : ""}: exited ${replayed}, ${missed.length} requests without a recording\n${missed.slice(0, 20).join("\n")}\n`)
-process.exit(replayed === 0 && missed.length === 0 ? 0 : 1)
+// Belt and braces for the covers above: a replay that asked for covers it lacked records them
+// (image hosts only: an unrecorded YouTube Music request fails the recording) and replays again,
+// three times at most.
+const IMAGE = /^GET (yt3\.googleusercontent\.com|lh3\.googleusercontent\.com|i\.ytimg\.com|yt3\.ggpht\.com)\/\S+$/
+for (let pass = 1; ; pass++) {
+  const replayed = run("replay", bwrap)
+  const missed = existsSync(misses) ? readFileSync(misses, "utf8").trim().split("\n").filter(Boolean) : []
+  process.stdout.write(`replay ${pass}${bwrap ? " (network blocked)" : ""}: exited ${replayed}, ${missed.length} requests without a recording\n${missed.slice(0, 20).join("\n")}\n`)
+  if (replayed === 0 && missed.length === 0) process.exit(0)
+  if (replayed !== 0 || pass === 3 || !missed.every((m) => IMAGE.test(m))) process.exit(1)
+  for (const key of new Set(missed)) await fetch(`https://${key.slice(4)}`).then((r) => r.arrayBuffer())
+  process.stdout.write(`recorded the ${new Set(missed).size} covers it asked for\n`)
+}
