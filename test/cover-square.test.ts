@@ -2,6 +2,7 @@
  * QA r2 Now Playing M9: covers are square (§9.3). At 1:2 cells a square is 2 cols a row; the art
  * inside a cover's outline was the inset (w−2)×(h−2), 24×11 for 26×13: about 10 % wide.
  */
+import "./guard.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { coverImageRect } from "../src/ui/components/cover.ts"

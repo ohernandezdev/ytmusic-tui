@@ -3,6 +3,7 @@
  * SHA-256: refused, nothing left), and ytm's own copy refused once it changes or sits behind a
  * symlink. Every manifest entry (all platforms) downloaded and verified: test/deps-manifest.test.ts.
  */
+import "./guard.ts"
 import assert from "node:assert/strict"
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"

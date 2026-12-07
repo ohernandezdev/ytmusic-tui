@@ -49,7 +49,7 @@
   "scripts": {
     "start": "node src/main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-concurrency=1 --test-force-exit test/*.test.ts",
+    "test": "node --test --import ./test/guard.ts --test-concurrency=1 --test-force-exit test/*.test.ts",
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "shots": "node scripts/shots.ts docs/screens",
     "bench": "node scripts/bench.ts",

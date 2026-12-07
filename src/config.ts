@@ -1,10 +1,11 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
+import { guardRoot } from "./paths.ts"
 
 export function configDir(): string {
   const base = process.env.XDG_CONFIG_HOME || join(homedir(), ".config")
-  return join(base, "ytm")
+  return guardRoot(join(base, "ytm"))
 }
 
 export function cookiesPath(): string {

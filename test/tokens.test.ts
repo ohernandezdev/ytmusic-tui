@@ -1,4 +1,5 @@
 /** §3.2 contrast rules over every background × accent preset, the C13 collision rules, §9.4 and C19. */
+import "./guard.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { en } from "../src/i18n/en.ts"

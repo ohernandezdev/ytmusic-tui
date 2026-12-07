@@ -1,5 +1,5 @@
 /**
- * What a new user meets: doctor and the account tier signed out and signed in, the demo library
+ * What a new user meets: doctor and the account tier signed out (no test signs in: test/guard.ts), the demo library
  * (YTM_DEMO=1) and signed-out playback, and nothing that offers downloads.
  */
 import assert from "node:assert/strict"
@@ -17,7 +17,7 @@ function temp(name: string): string {
   return dir
 }
 
-/** An environment with its own daemon; `signedOut` hides the real cookies. */
+/** An environment with its own daemon (every test is signed out: test/guard.ts). */
 function envFor(name: string, extra: Record<string, string> = {}, signedOut = false): NodeJS.ProcessEnv {
   return {
     ...process.env,
@@ -72,25 +72,6 @@ test("doctor with a missing requirement: exits 1 with the install command", () =
   assert.equal(r.code, 1)
   assert.match(r.stdout, /^missing {2}mpv — /m)
   assert.match(r.stdout, /^missing {2}yt-dlp — install: uv tool install yt-dlp --with yt-dlp-ejs/m)
-})
-
-test("tier signed in (the real account, whatever it is): premium or free, cached 24 h, in status and doctor", async () => {
-  const env = envFor("tier-in")
-  started.push(env)
-  const d = json(["doctor", "--refresh"], env)
-  console.log(`signed-in tier: ${d.tier}`)
-  assert.ok(d.tier === "premium" || d.tier === "free", JSON.stringify(d))
-  const cache = JSON.parse(readFileSync(join(env.XDG_STATE_HOME!, "ytm", "tier.json"), "utf8"))
-  assert.equal(cache.tier, d.tier)
-  assert.ok(Date.now() - Date.parse(cache.checked) < 60_000)
-  // The daemon reads the same cache: status.tier, `ytm now --json`, the MCP status (same RPC).
-  run(["daemon", "--detach"], env)
-  const status = await waitFor(() => {
-    const s = json(["now"], env)
-    return s.tier && s.tier !== "unknown" ? s : null
-  }, 20_000, "status.tier")
-  assert.equal(status.tier, d.tier)
-  assert.match(run(["now"], env).stdout, d.tier === "premium" ? / · Premium$/m : / · Free$/m)
 })
 
 test("tier signed out: the daemon says signed-out", async () => {

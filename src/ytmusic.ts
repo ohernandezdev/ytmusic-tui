@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto"
 import { mkdirSync } from "node:fs"
-import { homedir } from "node:os"
 import { join } from "node:path"
 import { Innertube, Log, Parser, Platform, UniversalCache } from "youtubei.js"
 import { rememberArtists } from "./artists.ts"
+import { cacheDir } from "./paths.ts"
 
 // youtubei.js prints parser warnings to the console, which would draw over the screen.
 Log.setLevel(Log.Level.NONE)
@@ -166,7 +166,7 @@ function innertubeCache(cookie: string): UniversalCache | undefined {
   // out session never stands in for a signed-in one (search ranks differently). The name is a
   // one-way hash of the cookie, never the cookie.
   const who = cookie ? createHash("sha256").update(cookie).digest("hex").slice(0, 12) : "anon"
-  const dir = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "ytm", "innertube", who)
+  const dir = join(cacheDir(), "innertube", who)
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     return new UniversalCache(true, dir)

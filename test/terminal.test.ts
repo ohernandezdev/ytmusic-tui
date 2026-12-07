@@ -1,4 +1,5 @@
 /** Terminal profiles (odd/tasks/terminal-profiles.md): detection, frames, color depth, XTVERSION. */
+import "./guard.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { colorDepth, detectTerminal, frameStyle, parseXtversion, PROFILES } from "../src/ui/terminal.ts"

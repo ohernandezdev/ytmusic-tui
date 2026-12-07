@@ -3,6 +3,7 @@
  * session cookies in it. The daemon gives it a private copy, so a stream lookup never signs the
  * account out (the owner's cookies.txt lost SID/SAPISID/__Secure-1PSID this way, 2026-12-06).
  */
+import "./guard.ts"
 import assert from "node:assert/strict"
 import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"

@@ -6,6 +6,7 @@
  * Running a build is left to the install on its own system (Linux here: test/deps.test.ts and the
  * Docker acceptance in docs/PROVISIONING.md).
  */
+import "./guard.ts"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs"

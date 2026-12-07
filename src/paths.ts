@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
-import { join } from "node:path"
+import { delimiter, join, resolve, sep } from "node:path"
 
 /**
  * The longest path a Unix socket takes, in bytes: `sun_path` is 108 bytes on Linux and 104 on macOS
@@ -11,6 +11,39 @@ export const SOCKET_PATH_MAX = process.platform === "linux" ? 107 : 103
 /** Whether a Unix socket can live at `path`. */
 export function socketFits(path: string, max = SOCKET_PATH_MAX): boolean {
   return Buffer.byteLength(path) <= max
+}
+
+/**
+ * Tests (test/guard.ts) name the owner's real roots in `YTM_TEST_FORBID` (config, state, cache,
+ * runtime): a path inside one stops the process (exit 70) before anything there is read or written,
+ * so no test can sign in with his cookies, read his settings or reach his daemon and its mpv. Under
+ * `node --test` without that guard, any ytm path stops the process too.
+ */
+export function guardRoot(dir: string, env: NodeJS.ProcessEnv = process.env): string {
+  const forbid = env.YTM_TEST_FORBID
+  if (!forbid) {
+    // Fail closed: under `node --test` (and what a test starts) without the guard, nothing runs.
+    if (env.NODE_TEST_CONTEXT) {
+      process.stderr.write(`ytm test isolation: ${dir} from a test that didn't load test/guard.ts\n`)
+      process.exit(70)
+    }
+    return dir
+  }
+  const path = resolve(dir)
+  for (const root of forbid.split(delimiter)) {
+    if (!root) continue
+    const r = resolve(root)
+    if (path === r || path.startsWith(r + sep)) {
+      process.stderr.write(`ytm test isolation: ${path} is inside the user's own ${r}; a test must use its own roots (test/guard.ts)\n`)
+      process.exit(70)
+    }
+  }
+  return dir
+}
+
+/** `${XDG_CACHE_HOME:-~/.cache}/ytm`: art, icons, YouTube's session and probes (not created here). */
+export function cacheDir(): string {
+  return guardRoot(join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "ytm"))
 }
 
 const uid = () => process.getuid?.() ?? "user"
@@ -42,7 +75,7 @@ export function pickRuntimeDir(candidates: string[], max = SOCKET_PATH_MAX): str
 
 /** The daemon's runtime dir (see runtimeCandidates), mode 0700. */
 export function runtimeDir(): string {
-  const dir = pickRuntimeDir(runtimeCandidates())
+  const dir = guardRoot(pickRuntimeDir(runtimeCandidates()))
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   chmodSync(dir, 0o700)
   return dir
@@ -63,15 +96,15 @@ export function pidPath(): string {
  * `/tmp` when the socket name wouldn't fit.
  */
 export function ipcDir(name: string, env: NodeJS.ProcessEnv = process.env): string {
-  if (env.YTM_RUNTIME_DIR && socketFits(join(env.YTM_RUNTIME_DIR, name))) return env.YTM_RUNTIME_DIR
+  if (env.YTM_RUNTIME_DIR && socketFits(join(env.YTM_RUNTIME_DIR, name))) return guardRoot(env.YTM_RUNTIME_DIR, env)
   const dir = env.XDG_RUNTIME_DIR || tmpdir()
-  if (socketFits(join(dir, name)) || process.platform === "win32") return dir
-  return "/tmp"
+  if (socketFits(join(dir, name)) || process.platform === "win32") return guardRoot(dir, env)
+  return guardRoot("/tmp", env)
 }
 
 /** `${XDG_STATE_HOME:-~/.local/state}/ytm`: history and taste. */
 export function stateDir(): string {
-  const dir = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "ytm")
+  const dir = guardRoot(join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "ytm"))
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   return dir
 }

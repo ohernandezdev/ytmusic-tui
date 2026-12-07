@@ -4,6 +4,7 @@
  * measurements that need yt-dlp's URL signed out (~3 s each), and the queue after it had no
  * candidates without taste artists. Offline: made-up search results and measurements.
  */
+import "./guard.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { FeatureStore } from "../src/features.ts"

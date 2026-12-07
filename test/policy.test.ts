@@ -3,6 +3,7 @@
  * Each action's handler runs against a recording daemon; every call it makes is judged by the
  * daemon's own policy (src/policy.ts), exactly as daemon.handle() does.
  */
+import "./guard.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { ACTIONS } from "../src/actions/registry.ts"

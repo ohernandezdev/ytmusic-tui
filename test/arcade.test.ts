@@ -3,6 +3,7 @@
  * times) gives a deterministic chart; presses at exact times give known grades and a known score;
  * the bests file; the calibration's median.
  */
+import "./guard.ts"
 import assert from "node:assert/strict"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"

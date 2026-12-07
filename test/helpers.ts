@@ -1,3 +1,5 @@
+// The owner's config, state, cache and runtime dir are off limits (test/guard.ts): first.
+import "./guard.ts"
 import { spawnSync } from "node:child_process"
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -13,7 +15,8 @@ export const YTM = join(ROOT, "bin", "ytm")
 /**
  * Runs the tests against a daemon of their own: its socket in a fresh runtime dir, its history
  * and taste in a fresh state dir, volume 0, state.json read-only, and the etiquette clock movable.
- * Cookies come from the real config (ytm login).
+ * Never the user's cookies: test/guard.ts gave the process an empty config (signed out; the demo
+ * account, YTM_DEMO=1, is the signed-in one).
  */
 export function isolate(name: string): { cleanup: () => Promise<void> } {
   const runtime = mkdtempSync(join(tmpdir(), `ytm-${name}-`))

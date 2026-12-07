@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
 import { join } from "node:path"
 import type { Image } from "tui"
 import { toolEnv, toolPath } from "./deps.ts"
+import { cacheDir as ytmCache } from "./paths.ts"
 
 const PARALLEL = 4
 /** Art in memory is capped by bytes (≤ 8 MB in all); what's evicted reloads from the disk cache. */
@@ -51,7 +51,7 @@ export class ByteLru<V> {
 }
 
 export function cacheDir(): string {
-  return join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "ytm", "art")
+  return join(ytmCache(), "art")
 }
 
 /** A thumbnail URL asking for `size`×`size` pixels where the host allows it (Google image URLs). */

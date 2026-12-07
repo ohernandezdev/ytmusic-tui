@@ -1,7 +1,8 @@
 /**
  * Queue truth against the real daemon, YouTube Music and mpv (volume 0): the new queue shows at
  * once (A2), your picks land after your picks and survive Enter and moods (A3), move (A18), undo,
- * radio (A17), like/unlike (A6), artist and album pages, grouped search (A32).
+ * radio (A17), artist and album pages, grouped search (A32). Signed out (test/guard.ts): like and
+ * unlike run against the demo account in test/likes.test.ts, never a real one.
  */
 import assert from "node:assert/strict"
 import { after, before, test } from "node:test"
@@ -82,19 +83,6 @@ test("A17: radio from a song replaces autoplay with its automix", async () => {
   assert.ok(r.queued > 5, JSON.stringify(r))
   const l = await q()
   assert.equal(l.tracks[l.current]!.id, "dm4tkSNKfFI")
-})
-
-test("A6: like then unlike a song that wasn't liked", async (t) => {
-  const s = await c.call("status")
-  if (s.tier === "signed-out") return t.skip("signed out")
-  // A well-known public song the test likes and then unlikes, leaving the account as it was.
-  const id = "dm4tkSNKfFI"
-  const status = await c.call("status")
-  if (status.liked) return t.skip("already liked by the account: left alone")
-  const on = await c.call("like", { videoId: id, on: true })
-  assert.equal(on.liked, true)
-  const off = await c.call("like", { videoId: id, on: false })
-  assert.equal(off.liked, false)
 })
 
 test("artist and album pages; grouped search", async () => {

@@ -7,18 +7,18 @@
 import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
-import { homedir } from "node:os"
 import { join } from "node:path"
 import type { Image } from "tui"
 import { ByteLru } from "../../art.ts"
 import { resolveTool } from "../../deps.ts"
 import { FILLED, LUCIDE } from "./lucide.ts"
 import { rasterIcon } from "./svg-raster.ts"
+import { cacheDir as ytmCache } from "../../paths.ts"
 
 const PARALLEL = 6
 
 function cacheDir(): string {
-  return join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "ytm", "icons")
+  return join(ytmCache(), "icons")
 }
 
 const hex = (c: number) => `#${(c & 0xffffff).toString(16).padStart(6, "0")}`

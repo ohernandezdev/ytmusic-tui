@@ -2,6 +2,7 @@
  * One test per §6 component × state (src/ui/components/catalog.ts): each draws the component on a
  * fresh canvas with the default tokens and checks glyphs, colors and weight against DESIGN.md.
  */
+import "./guard.ts"
 import assert from "node:assert/strict"
 import { describe, test } from "node:test"
 import { setLang } from "../src/i18n/index.ts"

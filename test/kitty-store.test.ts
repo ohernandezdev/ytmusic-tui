@@ -3,6 +3,7 @@
  * (src/ui/kitty-store.ts; the owner's empty squares). The real-Ghostty check, with Ghostty's own
  * storage limited to 3 MB: scripts/resize-ghostty.ts (npm run check:images).
  */
+import "./guard.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createImage } from "tui"

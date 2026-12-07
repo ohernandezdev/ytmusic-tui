@@ -13,6 +13,7 @@ import { rootCertificates } from "node:tls"
 import { crc32, gunzipSync, inflateRawSync } from "node:zlib"
 import { findExecutable, installHint } from "./doctor.ts"
 import { type Asset, MANIFEST, type Platform, PROBES, type Tool } from "./deps-manifest.ts"
+import { cacheDir } from "./paths.ts"
 
 export type { Tool } from "./deps-manifest.ts"
 export const TOOLS: Tool[] = ["mpv", "yt-dlp", "ffmpeg"]
@@ -77,7 +78,7 @@ interface Probe {
 }
 
 function cacheFile(): string {
-  return join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "ytm", "probes.json")
+  return join(cacheDir(), "probes.json")
 }
 
 let probeCache: Record<string, Probe> | null = null

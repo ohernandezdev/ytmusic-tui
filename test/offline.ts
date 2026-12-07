@@ -3,6 +3,7 @@
  * (`YTM_OFFLINE=1`, src/demo.ts) and every song streamed from a local file (`YTM_TEST_STREAM_URL`).
  * Deterministic: the same queue, search hits and pages on every run.
  */
+import "./guard.ts"
 import { spawnSync } from "node:child_process"
 import { createReadStream, statSync } from "node:fs"
 import { createServer, type Server } from "node:http"
