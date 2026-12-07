@@ -497,9 +497,19 @@ function terrainImage(ctx: Ctx, r: Rect, s: Surface, motion: TerrainMotion): voi
   const W = s.w
   const H = s.h
   const ink = inkOf(W, H)
-  const sky = terrainMesh(W, H, motion, { colMin: Math.max(9, W / 48), rowMin: Math.max(6, H / 20), rows: Math.max(6, Math.min(24, Math.round(H / 8))), flatDepth: false, top: H * 0.18, horizon: 0.46 }, (x0, y0, x1, y1, level, sk) => ink.wu(x0, y0, x1, y1, Math.min(1, level), sk))
+  // Judging #6: about 1.5× the lines where the image is near the screen's size; a big panel's image
+  // is scaled up by the terminal (its lines spread anyway), so it keeps the coarser mesh (frame budget).
+  const fine = W / r.w >= 6
+  const density = fine
+    ? { colMin: Math.max(6, W / 72), rowMin: Math.max(4, H / 30), rows: Math.max(9, Math.min(30, Math.round(H / 5.3))) }
+    : { colMin: Math.max(9, W / 48), rowMin: Math.max(6, H / 20), rows: Math.max(6, Math.min(24, Math.round(H / 8))) }
+  const sky = terrainMesh(W, H, motion, { ...density, flatDepth: false, top: H * 0.08, horizon: 0.46 }, (x0, y0, x1, y1, level, sk) => ink.wu(x0, y0, x1, y1, Math.min(1, level), sk))
   // The crest: the final skyline, brighter and a touch heavier.
-  for (let x = 1; x < W; x++) if (sky[x]! < H - 1 && sky[x - 1]! < H - 1) ink.wu(x - 1, sky[x - 1]!, x, sky[x]!, -1, undefined, 1.7)
+  // Judging #6: the crest a bright glowing ridge line (two passes, half a pixel apart).
+  for (let x = 1; x < W; x++) if (sky[x]! < H - 1 && sky[x - 1]! < H - 1) {
+    ink.wu(x - 1, sky[x - 1]!, x, sky[x]!, -1, undefined, 2.2)
+    ink.wu(x - 1, sky[x - 1]! + 0.6, x, sky[x]! + 0.6, -1, undefined, 1.4)
+  }
   ink.compose(s.rgba, ctx.tk, 0.45, 2)
   s.commit(place)
 }

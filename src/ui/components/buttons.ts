@@ -291,6 +291,27 @@ export function pill(ctx: Ctx, x: number, y: number, p: PillProps): number {
   return cx - x
 }
 
+/**
+ * A hover tint over a row (judging #6: hovers read as Normal): `fill` from x to x + w - 1 with
+ * rounded ends where images show; the caller draws its content over the cells between them.
+ */
+export function roundedRow(ctx: Ctx, x: number, y: number, w: number, fill: number, bg: number): void {
+  const { cv } = ctx
+  cv.fill(x, y, w, 1, 0x20, ctx.tk.text, fill)
+  if (!ctx.pixImage || w < 3) return
+  for (const [side, cx] of [["l", x], ["r", x + w - 1]] as const) {
+    if (!cv.inClip({ x: cx, y, w: 1, h: 1 })) continue
+    const image = ctx.pixImage(`pillcap|${side}|${fill}|${bg}`, 1, 1, (pw, ph) => capPixels(pw, ph, fill, bg, side))
+    if (image) {
+      cv.fill(cx, y, 1, 1, 0x20, fill, bg)
+      cv.images.push({ x: cx, y, w: 1, h: 1, image })
+    }
+  }
+}
+
+/** The hover tint: between the raised fill and the active one (visible, never the playing row's). */
+export const hoverFill = (tk: Ctx["tk"]) => mix(tk.raise, tk.activeFill, 0.6)
+
 /** A pill's rounded end in one cell: the fill with its outer corners rounded, anti-aliased. */
 function capPixels(w: number, h: number, fill: number, bg: number, side: "l" | "r"): Uint8Array {
   const out = new Uint8Array(w * h * 4)
@@ -339,8 +360,9 @@ export function buttonPixels(w: number, h: number, o: { line: number; fill: numb
     for (let px = 0; px < w; px++) {
       const x = px + 0.5
       const y = py + 0.5
-      // Signed distance to the rounded rectangle inset by half the line.
-      const half = lw / 2 + 0.5 + inset
+      // Signed distance to the rounded rectangle inset by half the line, and 2 px more (judging #6:
+      // at the image's very edge, the terminal's scaling halved the top line).
+      const half = lw / 2 + 2.5 + inset
       const qx = Math.abs(x - w / 2) - (w / 2 - r - half)
       const qy = Math.abs(y - h / 2) - (h / 2 - r - half)
       const d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r

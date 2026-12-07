@@ -166,14 +166,14 @@ export function sidebar(v: VM, r: Rect): void {
   // The footer uses the frame's whole inside (1 col of padding): the pill fits beside the name.
   const fx = r.x + 2
   const fw = r.w - 4
-  // Judging #5: "YT Music" and its state in a pale accent (the reference's), not white and grey.
+  // "YT Music" in a pale accent; its state (judging #6) in pale near-white text, as the reference.
   const pale = mix(v.ctx.tk.text, v.ctx.tk.accent, 0.3)
   connectionDot(v.ctx, fx, by + 2, { status: conn, label: t("status.connected"), fg: conn === "connected" ? pale : undefined })
   const tierLabel = t(`tier.${tierOf(v)}` as StringId)
   const bw = width(tierLabel) + 2
   if (bw <= fw - width(t("status.connected")) - 3) outlinedBadge(v.ctx, fx + fw - bw, by + 2, { tier: tierOf(v), label: tierLabel, on: tierOf(v) === "none" ? v.on.act("login") : undefined })
   // E3: the state in plain text (not bold).
-  label(v.ctx, fx + 2, by + 3, { level: conn === "connected" ? "body" : "caption", fg: conn === "connected" ? mix(v.ctx.tk.accent, v.ctx.tk.text, 0.45) : undefined, text: t(conn === "connected" ? "status.online" : conn === "offline" ? "fault.offline.short" : "fault.daemon.short"), w: inner.w - 2 })
+  label(v.ctx, fx + 2, by + 3, { level: conn === "connected" ? "body" : "caption", fg: conn === "connected" ? mix(v.ctx.tk.text, v.ctx.tk.accent, 0.12) : undefined, text: t(conn === "connected" ? "status.online" : conn === "offline" ? "fault.offline.short" : "fault.daemon.short"), w: inner.w - 2 })
 }
 
 /** A sidebar mood's label: its name, and a spinner while its queue is being refined (§18 instant moods). */
@@ -303,7 +303,7 @@ export function faultHelp(v: VM): string {
  * 7×4 action buttons; otherwise the 7×3 primary (3 rows) and 5×3 buttons. `wave` rows: 2, or 1 when
  * tight (§17: the waveform drops to 1 row before anything else goes).
  */
-export type CardSize = { cover: [number, number]; waveform: boolean; album: boolean; buttons: "boxed" | "bare"; transport: boolean; gaps?: boolean; big?: boolean; wave?: 1 | 2 | 4; mid?: boolean }
+export type CardSize = { cover: [number, number]; waveform: boolean; album: boolean; buttons: "boxed" | "bare"; transport: boolean; gaps?: boolean; big?: boolean; wave?: 1 | 2 | 4; mid?: boolean; packed?: boolean }
 
 /** Rows the transport takes. */
 export const transportRows = (big: boolean) => (big ? 4 : 3)
@@ -311,7 +311,7 @@ export const transportRows = (big: boolean) => (big ? 4 : 3)
 /** The rows a Now Playing card takes for a size (layouts budget with it). */
 export function cardRows(size: CardSize): number {
   const gaps = size.gaps !== false
-  return size.cover[1] + (gaps ? 1 : 0) + (size.waveform ? (size.wave ?? 2) + 1 : 0) + 2 + (gaps ? 1 : 0) + (size.transport ? transportRows(!!size.big) : 0)
+  return size.cover[1] + (gaps ? 1 : 0) + (size.waveform ? (size.wave ?? 2) + 1 : 0) + 2 + (gaps && !size.packed ? 1 : 0) + (size.transport ? transportRows(!!size.big) : 0)
 }
 
 /**
@@ -373,7 +373,9 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize, pad = 0): void {
     const spaced = ch - (boxed ? bh : 1) >= 6
     const tOpts = { album: size.album, room: ch - (boxed ? bh + 1 : 2), spaced }
     const need = titleBlock(v, tx, y, tw, { ...tOpts, measure: true })
-    const by = Math.max(y + need, y + ch - (boxed ? bh : 1))
+    // E19 packed (Laptop, judging #6): the buttons right under the album line, as the reference's.
+    const under = y + need + 1
+    const by = size.packed && boxed && under + bh <= y + ch ? under : Math.max(y + need, y + ch - (boxed ? bh : 1))
     // E19 (judging #3): the text top-aligned with the cover, the buttons at its bottom (the reference's).
     const ty = y
     titleBlock(v, tx, ty, tw, tOpts)
@@ -396,18 +398,23 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize, pad = 0): void {
   } else emptyBlock(v, tx, y, tw)
   // Spare rows (E19): spread over the gaps under the cover, under the waveform and over the
   // transport (judging #5: half of them over the transport read as an empty band).
+  // Packed (Laptop, judging #6): no blank row over the transport (its outline keeps the margin),
+  // at most 1 spare row a gap, the rest to the waveform's height.
   const gapsN = size.waveform ? 3 : 2
-  const share = (i: number) => Math.floor(pad / gapsN) + (i < pad % gapsN ? 1 : 0)
+  const packed = !!size.packed
+  const spread = packed ? Math.min(pad, gapsN) : pad
+  const share = (i: number) => Math.floor(spread / gapsN) + (i < spread % gapsN ? 1 : 0)
+  const waveExtra = packed && size.waveform ? Math.min(3, pad - spread) : 0
   y += ch + (gaps ? 1 : 0) + share(0)
   const fullW = inner.w
   if (size.waveform) {
-    const wr = size.wave ?? 2
+    const wr = (size.wave ?? 2) + waveExtra
     waveform(v.ctx, inner.x, y, fullW, wr, { levels: v.vis.history, series: true, image: "wave-np", state: showTrack ? "normal" : "disabled" })
     mark(v.ctx, "E8", { x: inner.x, y, w: fullW, h: wr })
     y += wr + 1 + share(2)
   }
   progressBlock(v, inner.x, y, fullW)
-  y += 2 + (gaps ? 1 : 0) + share(1)
+  y += 2 + (gaps && !packed ? 1 : 0) + share(1)
   if (size.transport) transport(v, inner.x, y, fullW, size.big ? "lg" : size.mid ? "md" : "sm")
 }
 

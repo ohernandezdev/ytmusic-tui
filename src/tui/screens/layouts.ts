@@ -129,7 +129,7 @@ const VIZ_MIN = 11
 const EQ_MIN = 8
 
 /** The center column: Now Playing over the visualizer and/or EQ frames. */
-function center(v: VM, r: { x: number; y: number; w: number; h: number }, coverSize: [number, number]): void {
+function center(v: VM, r: { x: number; y: number; w: number; h: number }, coverSize: [number, number], packed = false): void {
   const vizOn = v.panel("visualizer")
   const eqOn = v.panel("eq")
   const below = (vizOn ? VIZ_MIN : 0) + (eqOn ? EQ_MIN : 0)
@@ -138,7 +138,7 @@ function center(v: VM, r: { x: number; y: number; w: number; h: number }, coverS
   // column when they're off.
   const want = Math.max(28, cardRows(fitCard(Infinity, coversFor(coverSize, r.w - 2), true)) + 3)
   const npH = below ? Math.max(Math.min(want, r.h - below), Math.min(r.h, 13)) : r.h
-  npFrame(v, { x: r.x, y: r.y, w: r.w, h: npH }, coverSize)
+  npFrame(v, { x: r.x, y: r.y, w: r.w, h: npH }, coverSize, packed)
   const y = r.y + npH
   const rest = r.h - npH
   if (rest < 5) return
@@ -156,7 +156,7 @@ function coversFor(coverSize: [number, number], w: number): [number, number][] {
   return all.filter((c, i) => c[1] <= coverSize[1] && (c[0] <= w - 20 || i === all.length - 1))
 }
 
-function npFrame(v: VM, r: { x: number; y: number; w: number; h: number }, coverSize: [number, number]): void {
+function npFrame(v: VM, r: { x: number; y: number; w: number; h: number }, coverSize: [number, number], packed = false): void {
   mark(v.ctx, "E4", { x: r.x, y: r.y, w: r.w, h: 3 })
   const inner = frame(v.ctx, r, { state: v.focused("player") ? "hover" : "normal" })
   // E4 (the reference's): the header inside the panel, its icon and name in accent, a rule under it.
@@ -165,7 +165,7 @@ function npFrame(v: VM, r: { x: number; y: number; w: number; h: number }, cover
   // degrades (§15.2) to the rows there are, then sits in the middle of the spare ones (M8).
   const covers = coversFor(coverSize, inner.w)
   const avail = inner.h - 2
-  const size = fitCard(avail, covers, true)
+  const size = { ...fitCard(avail, covers, true), packed }
   const rows = cardRows(size)
   // E19 (judging #3): the card right under the header, not floating in the middle.
   const lead = Math.min(1, Math.max(0, avail - rows))
@@ -192,7 +192,7 @@ function laptop(v: VM): void {
   // Judging #5: the cover about 42 % of the panel (the reference's), so the title, the artist, the
   // album and the buttons fill its height instead of leaving a band between them.
   const cw = Math.max(12, Math.min(36, Math.round((centerW * 0.42) / 2) * 2))
-  center(v, { x, y: top, w: centerW, h: area.h }, [cw, cw / 2])
+  center(v, { x, y: top, w: centerW, h: area.h }, [cw, cw / 2], true)
   if (queueOn) contentPanel(v, { x: x + centerW + 1, y: top, w: right - (x + centerW + 1), h: area.h }, { tabs: "short" })
   if (hintsOn) hintFrame(v, { x: area.x, y: H - 1 - hintH, w: area.w, h: hintH })
 }

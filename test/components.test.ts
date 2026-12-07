@@ -272,7 +272,8 @@ const CHECKS: Record<string, Check> = {
     } else {
       assert.ok(p.row(2).startsWith("────"), "the rule right under the row")
       color(p.at(5, 2).fg, tk.rule, "rule")
-      color(p.at(t.x, 1).bg, { normal: tk.panel, hover: tk.raise, active: 0, disabled: tk.panel }[s], "fill")
+      // Judging #6: hover a visible tint (between raise and active-fill).
+      color(p.at(t.x, 1).bg, { normal: tk.panel, hover: mix(tk.raise, tk.activeFill, 0.6), active: 0, disabled: tk.panel }[s], "fill")
       color(p.at(t.x, 1).fg, s === "disabled" ? tk.disabled : tk.text, "title")
       const artist = p.find("T")!
       color(p.at(artist.x, 1).fg, s === "disabled" ? tk.disabled : tk.text, "artist text (E14)")
@@ -284,7 +285,7 @@ const CHECKS: Record<string, Check> = {
     assert.notEqual(p.row(1).slice(0, 3), "───", "no rule row")
     const heart = p.find("♥")!
     color(p.at(heart.x, 0).fg, s === "disabled" ? tk.disabled : tk.accent, "liked heart")
-    color(p.at(p.find("S")!.x, 0).bg, s === "hover" || s === "active" ? tk.raise : tk.panel, "fill")
+    color(p.at(p.find("S")!.x, 0).bg, s === "hover" ? mix(tk.raise, tk.activeFill, 0.6) : s === "active" ? tk.raise : tk.panel, "fill")
   },
   listHeader: (p) => {
     assert.match(p.row(0), /#\s+Título\s+Artista\s+Duración/)

@@ -1,5 +1,6 @@
 /** §6.4 tabs: tall (3 rows), compact (1 row pill), underline (visualizer tabs). */
 import { BOLD, type Ctx, ellipsize, hit, hline, hov, type IconName, type OnHit, type State, width } from "./core.ts"
+import { hoverFill } from "./buttons.ts"
 import { pixelIcon } from "./pixel.ts"
 import { shapeBox } from "./shape.ts"
 
@@ -24,20 +25,22 @@ export function tallTabs(ctx: Ctx, x: number, y: number, w: number, tabs: Tab[],
   const bg = tk.panel
   let cx = x
   // E20 `spread`: the row cut into equal segments, each tab centered in its own (the active pill
-  // 4 cols wider than its label), as the reference's Tablet tabs.
+  // wider than its label), as the reference's Tablet tabs.
   const seg = w / Math.max(1, tabs.length)
   // E12: the rule under the whole tab row (the active pill draws over it).
   hline(ctx, x, y + 2, w, 0x2500, tk.frame, bg)
   for (const tab of tabs) {
     const iconText = tab.big ? "   " : tab.icon ? `${tab.icon} ` : ""
     const label = iconText + tab.label
-    const pad = spread && tab.state === "active" ? 4 : 2
+    // E20 (judging #6): the active pill about the reference's width (it was ~60 % of it).
+    const pad = spread && tab.state === "active" ? 8 : 2
     const tw = width(label) + 2 * pad
     if (spread) cx = Math.round(x + seg * tabs.indexOf(tab) + (seg - tw) / 2)
     const s = hov(ctx, { x: cx, y, w: tw, h: 3 }, tab.state)
     if (cx + tw > x + w) break
     // E12: inactive icons and labels in text (the reference's white).
-    const big = () => tab.big && pixelIcon(ctx, cx + pad, y + 1, { name: tab.big, size: "sm", fg: s === "active" ? tk.onAccent : s === "disabled" ? tk.disabled : s === "hover" ? tk.accent : tk.text, bg: s === "active" ? tk.accent : bg })
+    const iconBg = s === "active" ? tk.accent : s === "hover" && ctx.pixImage ? hoverFill(tk) : bg
+    const big = () => tab.big && pixelIcon(ctx, cx + pad, y + 1, { name: tab.big, size: "sm", fg: s === "active" ? tk.onAccent : s === "disabled" ? tk.disabled : s === "hover" ? tk.accent : tk.text, bg: iconBg })
     if (s === "active" && ctx.pixImage && shapeBox(ctx, { x: cx, y, w: tw, h: 3 }, { line: tk.accent, fill: tk.accent, outer: bg, insetY: 0.5, round: 0.28, under: tk.frame })) {
       // E12: a rounded pill about 1.5 rows tall (image slices), the label on its middle row.
       cv.put(cx + pad, y + 1, label, tk.onAccent, tk.accent, BOLD)
@@ -52,6 +55,9 @@ export function tallTabs(ctx: Ctx, x: number, y: number, w: number, tabs: Tab[],
       cv.cell(cx, y + 2, 0x259d, tk.accent, bg)
       hline(ctx, cx + 1, y + 2, tw - 2, 0x2580, tk.accent, bg)
       cv.cell(cx + tw - 1, y + 2, 0x2598, tk.accent, bg)
+    } else if (s === "hover" && ctx.pixImage && shapeBox(ctx, { x: cx, y, w: tw, h: 3 }, { line: hoverFill(tk), fill: hoverFill(tk), outer: bg, insetY: 0.5, round: 0.28, under: tk.frame })) {
+      // Judging #6: hover shows the pill's shape in a tint (it only recoloured the text).
+      cv.put(cx + pad, y + 1, label, tk.accent, hoverFill(tk))
     } else {
       cv.put(cx + pad, y + 1, label, s === "normal" ? tk.text : s === "hover" ? tk.accent : fgOf(ctx, s), bg)
     }

@@ -176,7 +176,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   const cells = new CellCache()
   const iconImages = new IconImages(redraw, createImage)
   // In-process images (the progress bar…): drawn on demand, cached by look and cell size.
-  const pixImages = new ByteLru<Image>(4 << 20)
+  // Room for every image on screen at once (judging #6: a 250×80 cover alone is ~2.6 MB; an evicted
+  // visible one was made again every frame).
+  const pixImages = new ByteLru<Image>(12 << 20)
   // YTM_KITTY_BUDGET (MB): a smaller budget for the long-session check (scripts/resize-ghostty.ts).
   // Animated images (terrain, waveforms): one id each, redrawn in place, sent compressed.
   const surfaces = new Surfaces()

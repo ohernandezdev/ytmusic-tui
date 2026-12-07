@@ -6,7 +6,8 @@
 import type { Image } from "tui"
 import type { CellImage } from "../image.ts"
 import { BOLD, box, type Ctx, edges, ellipsize, hit, hline, hov, type IconName, type OnHit, padTo, type State, width } from "./core.ts"
-import { cover } from "./cover.ts"
+import { composeArt, cover } from "./cover.ts"
+import { hoverFill, roundedRow } from "./buttons.ts"
 import { pixelIcon } from "./pixel.ts"
 import { shapeBox, shapeCrop, type ShapeStyle } from "./shape.ts"
 
@@ -58,6 +59,9 @@ export interface Columns {
   ind: number
 }
 
+/** Columns between the title and the artist. */
+const GUTTER = 3
+
 /** Column widths for a row `w` cells wide. */
 export function columns(w: number, tall: boolean): Columns {
   const num = 4
@@ -68,7 +72,8 @@ export function columns(w: number, tall: boolean): Columns {
   const dur = 6
   const ind = 3
   const artist = w >= 48 ? Math.floor(w * 0.28) : 0
-  const title = Math.max(4, w - num - thumb - artist - heart - dur - ind - (artist ? 1 : 0))
+  // Judging #6: a 3-col gutter between the title and the artist (they read as one string).
+  const title = Math.max(4, w - num - thumb - artist - heart - dur - ind - (artist ? GUTTER : 0))
   return { num, thumb, title, artist, heart, dur, ind }
 }
 
@@ -104,12 +109,15 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
   const c = columns(w - 1, p.tall)
   const disabled = state === "disabled"
   let fill = tk.panel
-  if (state === "hover" || state === "active" || p.selected === "focused") fill = tk.raise
+  if (state === "active" || p.selected === "focused") fill = tk.raise
+  // Judging #6: a visible hover tint, rounded at the ends (it was a barely-raised strip).
+  if (state === "hover" && !p.playing) fill = hoverFill(tk)
   if (p.flash && p.flash > 0) fill = mixFlash(tk.panel, tk.accent, 0.35 * p.flash)
   // E14: one content row, then the rule (2 rows a song); E15: the playing row on active-fill.
   if (p.playing && p.tall && state !== "disabled") fill = tk.activeFill
   const rows = 1
-  cv.fill(x, y, w, rows, 0x20, tk.text, fill)
+  if (state === "hover" && !p.playing) roundedRow(ctx, x, y, w - 1, fill, tk.panel)
+  else cv.fill(x, y, w, rows, 0x20, tk.text, fill)
   // E14 (judging #3): 2 rows a song, as the reference's 12 in the queue: the content row and the
   // rule row (a light line through its middle).
   if (p.tall) hline(ctx, x, y + 1, w, 0x2500, tk.rule, tk.panel)
@@ -185,7 +193,7 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
   // An agent's reason follows the title in text-3 (the reference has one line a song).
   const titleW = cv.put(cx, y, ellipsize(p.title, c.title), disabled ? tk.disabled : tk.text, fill, titleBold ? BOLD : 0) - cx
   if (p.agent && p.reason && c.title - titleW > 6) cv.put(cx + titleW, y, ellipsize(` · ${p.reason}`, c.title - titleW), disabled ? tk.disabled : tk.text3, fill)
-  cx += c.title + (c.artist ? 1 : 0)
+  cx += c.title + (c.artist ? GUTTER : 0)
   if (c.artist) {
     cv.put(cx, y, padTo(p.artist, c.artist), disabled ? tk.disabled : tk.text, fill)
     hit(ctx, { x: cx, y, w: Math.min(c.artist, width(p.artist)), h: 1 }, disabled ? undefined : p.onArtist)
@@ -251,47 +259,6 @@ function solid(w: number, h: number, fill: number, panel: number, rule: number, 
   return out
 }
 
-/**
- * Draws `art` (square) as a `side` px square with slightly rounded corners, centered across, at
- * `top`; only its rows inside `clip` [first, last] px.
- */
-export function composeArt(out: Uint8Array, w: number, h: number, art: Image, side: number, top: number, clip: [number, number] = [0, h - 1]): void {
-  const x0 = Math.round((w - side) / 2)
-  const y0 = top
-  const rad = side * 0.08
-  const src = art.pixels
-  for (let j = 0; j < side; j++) {
-    for (let i = 0; i < side; i++) {
-      // Area average of the source pixels this one covers.
-      const sx0 = Math.floor((i * art.width) / side)
-      const sx1 = Math.max(sx0 + 1, Math.floor(((i + 1) * art.width) / side))
-      const sy0 = Math.floor((j * art.height) / side)
-      const sy1 = Math.max(sy0 + 1, Math.floor(((j + 1) * art.height) / side))
-      let r = 0
-      let g = 0
-      let b = 0
-      let n = 0
-      for (let sy = sy0; sy < sy1; sy++) for (let sx = sx0; sx < sx1; sx++) {
-        const k = (sy * art.width + sx) * 4
-        r += src[k]!
-        g += src[k + 1]!
-        b += src[k + 2]!
-        n++
-      }
-      // Corner rounding: coverage by the distance to the corner circle.
-      const qx = Math.max(0, Math.abs(i + 0.5 - side / 2) - (side / 2 - rad))
-      const qy = Math.max(0, Math.abs(j + 0.5 - side / 2) - (side / 2 - rad))
-      const a = Math.max(0, Math.min(1, rad + 0.5 - Math.hypot(qx, qy)))
-      if (y0 + j < clip[0] || y0 + j > clip[1]) continue
-      const o = ((y0 + j) * w + x0 + i) * 4
-      if (o < 0 || o + 3 >= out.length) continue
-      out[o] = out[o]! + (r / n - out[o]!) * a
-      out[o + 1] = out[o + 1]! + (g / n - out[o + 1]!) * a
-      out[o + 2] = out[o + 2]! + (b / n - out[o + 2]!) * a
-    }
-  }
-}
-
 function mixFlash(a: number, b: number, t: number): number {
   const ch = (s: number) => Math.round(((a >> s) & 255) + (((b >> s) & 255) - ((a >> s) & 255)) * t) & 255
   return (ch(16) << 16) | (ch(8) << 8) | ch(0)
@@ -305,7 +272,7 @@ export function listHeader(ctx: Ctx, x: number, y: number, w: number, tall: bool
   cv.put(x + 1, y, padTo(labels.num, c.num - 1, "right"), tk.text3, tk.panel)
   let cx = x + c.num + c.thumb
   cv.put(cx, y, padTo(labels.title, c.title), tk.text3, tk.panel)
-  cx += c.title + (c.artist ? 1 : 0)
+  cx += c.title + (c.artist ? GUTTER : 0)
   if (c.artist) cv.put(cx, y, padTo(labels.artist, c.artist), tk.text3, tk.panel)
   cx += c.artist + c.heart
   cv.put(cx, y, padTo(labels.duration, c.dur + c.ind - 1, "left"), tk.text3, tk.panel)

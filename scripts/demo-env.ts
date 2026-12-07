@@ -16,10 +16,10 @@ export async function demoEnv(opts: { song?: string } = {}): Promise<{ env: Reco
   const audio = mkdtempSync(join(tmpdir(), "ytm-gh-audio-"))
   // A song of the caller's (Arcade's beat track), else the made-up one.
   const song = opts.song ?? join(audio, "song.webm")
-  // Music-like dynamics (the waveform draws the song's loudness over time): pink noise that swells
-  // and falls in phrases of uneven height (two slow swells that never line up), never silent (as
-  // a song), with a faster pulse inside them.
-  if (!opts.song) execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "anoisesrc=color=pink:amplitude=0.3:duration=600", "-af", "volume='0.08+0.92*pow(abs(sin(PI*t/1.9)),1.5)*(0.35+0.65*abs(sin(PI*t/5.3+0.6)))*(0.85+0.15*abs(sin(PI*t/0.37)))':eval=frame", "-c:a", "libopus", "-b:a", "128k", song])
+  // Music-like dynamics (the waveform draws the song's loudness over time): pink noise in phrases
+  // that hit fast and fade slowly, of uneven height (a slow swell over them), with quiet stretches
+  // between, never silent (as a song), and a faster pulse inside them (ragged, not smooth hills).
+  if (!opts.song) execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "anoisesrc=color=pink:amplitude=0.3:duration=600", "-af", "volume='0.14+0.86*min(1,mod(t,2.3)/0.3)*exp(-max(0,mod(t,2.3)-0.3)/0.9)*(0.3+0.7*abs(sin(PI*t/6.1+0.6)))*(0.6+0.4*abs(sin(PI*t/0.29)))':eval=frame", "-c:a", "libopus", "-b:a", "128k", song])
   const size = statSync(song).size
   const server = createServer((req, res) => {
     const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? "")

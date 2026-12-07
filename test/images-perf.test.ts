@@ -91,10 +91,19 @@ for (const [cols, rows] of [[160, 48], [250, 80]] as const) {
 test("paused: no frames, nothing sent", async () => {
   await ytm.run("pause", {})
   await waitFor(() => ytm.state.remote.paused, 5000, "paused")
-  await sleep(800)
-  app.advance(16)
-  // The last frame's image is compressed off the frame: let it land before measuring.
-  await sleep(300)
+  // The visualizer's bars fall for about a second after a pause: wait until the screen has drawn
+  // nothing for 500 ms (the last image is compressed off the frame: it lands meanwhile).
+  const settleBy = Date.now() + 5000
+  let quietSince = Date.now()
+  let seen = ytm.frameTimes.length
+  while (Date.now() - quietSince < 500 && Date.now() < settleBy) {
+    await sleep(16)
+    app.advance(16)
+    if (ytm.frameTimes.length !== seen) {
+      seen = ytm.frameTimes.length
+      quietSince = Date.now()
+    }
+  }
   const r = await run(1500)
   assert.equal(r.frames, 0, "frames while paused")
   assert.equal(r.bytes, 0, "image data while paused")

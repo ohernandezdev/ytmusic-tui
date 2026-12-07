@@ -1,5 +1,6 @@
 /** §6.5 nav item (sidebar), rail item (Laptop), bottom nav (Tablet with labels, Mobile icons only). */
 import { BOLD, box, type Ctx, ellipsize, hit, hline, hov, type IconName, type OnHit, type State, width } from "./core.ts"
+import { hoverFill, roundedRow } from "./buttons.ts"
 import { pixelIcon } from "./pixel.ts"
 import { shapeBox } from "./shape.ts"
 
@@ -35,8 +36,8 @@ export function navItem(ctx: Ctx, x: number, y: number, w: number, p: NavProps):
   // row tinted (raise), as a track row's.
   const iconFg = s === "disabled" ? tk.disabled : tk.accent
   const fg = s === "disabled" ? tk.disabled : tk.text
-  const on = s === "hover" ? tk.raise : bg
-  if (s === "hover") cv.fill(x + 1, y, w - 2, 1, 0x20, fg, on)
+  const on = s === "hover" ? hoverFill(tk) : bg
+  if (s === "hover") roundedRow(ctx, x + 1, y, w - 2, on, bg)
   glyph(x + 2, y, iconFg, false, on)
   cv.put(x + 5, y, ellipsize(p.label, w - 7), fg, on)
   hit(ctx, { x, y, w, h: 1 }, s === "disabled" ? undefined : p.on)

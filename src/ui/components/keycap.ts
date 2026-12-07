@@ -69,13 +69,16 @@ export function hintBar(ctx: Ctx, x: number, y: number, w: number, hints: Hint[]
   }
 }
 
-/** An outlined keycap's width: the key + 2 (its sides), + 2 more for a 1-character key. */
-export const outlinedKeycapWidth = (key: string) => width(key) + (width(key) <= 1 ? 4 : 2)
+/**
+ * An outlined keycap's width: the key + a cell each side (judging #6: a 1-character cap was a
+ * wide pill; the side lines sit near the cells' outer edges, so the key keeps its room).
+ */
+export const outlinedKeycapWidth = (key: string) => width(key) + 2
 
 /**
  * E17 outlined keycap: a light rounded box over three rows (`╭───╮` / `│key│` / `╰───╯`), like the
- * reference's rounded caps; the side lines sit mid-cell, so a word keeps half a cell of room and a
- * single character gets a space on each side. Outline accent-dim (accent on hover/active), key in
+ * reference's rounded caps; the side lines sit near the cells' outer edges, so the key keeps most
+ * of a cell of room each side. Outline accent-dim (accent on hover/active), key in
  * accent. Its width: outlinedKeycapWidth.
  */
 export function outlinedKeycap(ctx: Ctx, x: number, y: number, p: KeycapProps): number {

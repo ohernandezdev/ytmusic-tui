@@ -236,21 +236,20 @@ function waveImage(ctx: Ctx, x: number, y: number, w: number, h: number, p: Wave
   const W = s.w
   const H = s.h
   const ink = inkOf(W, H)
-  // The mini: grey dashes at both ends (the reference's), the bars between.
-  const headW = mini ? Math.round(W * 0.12) : 0
-  const tailW = mini ? Math.round(W * 0.25) : 0
-  // Judging #5: bars half their pitch wide (not a comb), about 45 across the Now Playing panel.
-  const pitch = mini ? 5 : Math.max(6, W / 46)
-  const barW = mini ? 2 : Math.max(3, Math.round(pitch * 0.5))
-  const count = Math.max(1, Math.floor((W - headW - tailW) / pitch))
-  // One sample a bar, lightly smoothed (±1): hills, every bar its own height.
+  // The mini (judging #6): bars from the left edge over ~70 %, grey dashes only on the right.
+  const tailW = mini ? Math.round(W * 0.3) : 0
+  // Judging #6: thin bars, about a third of their pitch (the reference's ~50 across).
+  const pitch = mini ? 5 : Math.max(6, W / 50)
+  const barW = mini ? 2 : Math.max(2, Math.round(pitch / 3))
+  const count = Math.max(1, Math.floor((W - tailW) / pitch))
+  // One sample a bar, barely smoothed: ragged peaks (the reference's), not bells.
   const at = (k: number) => {
     let sum = 0
     let wt = 0
     for (let d = -1; d <= 1; d++) {
       const v = p.levels[k + d]
       if (v === undefined) continue
-      const g = d === 0 ? 2 : 1
+      const g = d === 0 ? 4 : 1
       sum += v * g
       wt += g
     }
@@ -272,25 +271,29 @@ function waveImage(ctx: Ctx, x: number, y: number, w: number, h: number, p: Wave
   const top = known.length ? Math.max(0.02, known[known.length - 1]!) : 1
   const lo = known.length ? known[Math.floor((known.length - 1) * 0.1)]! : 0
   const base = H - 2
-  const maxH = (mini ? 0.42 : 0.94) * (H - 3)
+  const maxH = (mini ? 0.75 : 0.94) * (H - 3)
   const disabled = p.state === "disabled"
-  // The quiet stub: wider than tall, so quiet stretches read as a dotted baseline.
-  const stub = Math.max(2, Math.min(barW * 0.6, maxH * 0.06))
+  // The dotted baseline: a dot (a bar's width, square) under each quiet bar and between quiet ones.
+  const dot = (x: number) => ink.rect(x, base - barW + 0.5, x + barW, base + 0.5, 0.7)
+  let quietBefore = false
   for (let i = 0; i < count; i++) {
     const v = vals[i]!
-    const cx = headW + i * pitch + (pitch - barW) / 2
-    // Only the loudest reaches the top; the rest falls off steeply to the stubs (the reference's
-    // low bars with tall, isolated peaks).
-    const silent = v < 0 || disabled || v < top * 0.04
+    const cx = i * pitch + (pitch - barW) / 2
+    // Only the loudest reaches the top; the rest falls off steeply (low bars, tall peaks).
     const norm = Math.max(0, (v - lo * 0.6) / Math.max(0.01, top - lo * 0.6))
-    const hgt = silent ? stub : Math.max(stub, (0.06 + 0.94 * norm ** 1.3) * maxH)
-    ink.rect(cx, base - hgt, cx + barW, base + 0.5, hgt <= stub ? 0.7 : norm > 0.85 ? -1 : 0)
+    const hgt = v < 0 || disabled ? 0 : (0.04 + 0.96 * norm ** 1.3) * maxH
+    const quiet = hgt < Math.max(barW * 1.5, maxH * 0.07)
+    if (quiet) {
+      dot(cx)
+      if (quietBefore) dot(cx - pitch / 2)
+    } else ink.rect(cx, base - hgt, cx + barW, base + 0.5, norm > 0.85 ? -1 : 0)
+    quietBefore = quiet
   }
-  ink.compose(s.rgba, ctx.tk, disabled ? 0 : 0.4, 2)
+  ink.compose(s.rgba, ctx.tk, disabled ? 0 : 0.45, 2)
   if (mini) {
-    // The dashes in text-3 (grey), over the composed panel.
+    // The tail's dashes in text-3 (grey), over the composed panel.
     const c = ctx.tk.text3
-    const dash = (x0: number) => {
+    for (let x0 = W - tailW + 3; x0 < W - 3; x0 += 7) {
       for (let y = Math.round(base - 1); y <= Math.round(base); y++) for (let x = x0; x < Math.min(W, x0 + 4); x++) {
         const o = (y * W + x) * 4
         s.rgba[o] = (c >> 16) & 255
@@ -298,8 +301,6 @@ function waveImage(ctx: Ctx, x: number, y: number, w: number, h: number, p: Wave
         s.rgba[o + 2] = c & 255
       }
     }
-    for (let x0 = 1; x0 < headW - 4; x0 += 7) dash(x0)
-    for (let x0 = W - tailW + 3; x0 < W - 3; x0 += 7) dash(x0)
   }
   s.commit(place)
 }

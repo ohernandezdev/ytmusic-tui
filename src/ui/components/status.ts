@@ -158,7 +158,8 @@ export function logo(ctx: Ctx, x: number, y: number, play: string, bg?: number):
 export function statusBar(ctx: Ctx, x: number, y: number, w: number, p: StatusProps): void {
   const { cv, tk } = ctx
   const bg = tk.bg
-  cv.fill(x, y, w, 1, 0x20, tk.text, bg)
+  // Its color a cell past each end too (judging #6: the shell's panel showed by the clock).
+  cv.fill(x - (x > 0 ? 1 : 0), y, w + (x > 0 ? 2 : 1), 1, 0x20, tk.text, bg)
   // Right side first: it never drops; the left is cut to what's left.
   const parts: { s: string; fg: number; bold?: boolean; pix?: IconName; bars?: boolean }[] = []
   // §18: status icons as 2×1 pixel icons (2 cells, drawn where their placeholder text goes).
