@@ -49,9 +49,19 @@ export interface MoodContext {
   features: FeatureStore
   /** Progress lines, for logs and tests. */
   log?: (line: string) => void
+  /** How long the resolution may take, in ms (MOOD_BUDGET_MS by default). */
+  budgetMs?: number
 }
 
 const WANT = 12
+/**
+ * An agent's ytm_set_mood waits for the whole resolution, and MCP clients give a request 60 s:
+ * past this budget nothing more is asked of YouTube, the tracks rank on what's measured. A healthy
+ * resolution takes 21–35 s (measured); a stalled request used to hold it until it answered.
+ */
+export const MOOD_BUDGET_MS = 45_000
+/** One request (a page, or a URL plus 20 s of decoded audio): 0.2–2.5 s healthy (measured). */
+const CALL_MS = 10_000
 /** At least this share of a queue is by his artists or artists like them. */
 export const QUALITY = 0.7
 
@@ -144,6 +154,26 @@ async function limited<T, R>(items: T[], n: number, fn: (item: T) => Promise<R>)
 export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]> {
   const { music, taste } = ctx
   const log = ctx.log ?? (() => undefined)
+  const deadline = performance.now() + (ctx.budgetMs ?? MOOD_BUDGET_MS)
+  const left = () => deadline - performance.now()
+  /** `job`'s answer, or `fallback` once it outlasts CALL_MS or the budget (it isn't waited for). */
+  const bounded = <T>(job: () => Promise<T>, fallback: T): Promise<T> => {
+    const wait = Math.min(CALL_MS, left())
+    if (wait <= 0) return Promise.resolve(fallback)
+    return new Promise<T>((resolve) => {
+      const timer = setTimeout(() => resolve(fallback), wait)
+      job().then(
+        (value) => {
+          clearTimeout(timer)
+          resolve(value)
+        },
+        () => {
+          clearTimeout(timer)
+          resolve(fallback)
+        },
+      )
+    })
+  }
   const tasteArtists = (taste?.artists ?? []).filter((a) => !FARM_ARTIST.test(a.name))
   const known = new Set([...(taste?.known ?? []), ...tasteArtists.map((a) => normalizeName(a.name))])
   const tasteNames = new Set(tasteArtists.map((a) => normalizeName(a.name)))
@@ -183,8 +213,8 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
     // Two artist pages at a time: each parsed page is several MB of youtubei.js nodes in the
     // daemon (four at once spiked its heap by ~30 MB, over its memory budget).
     const pages = await limited(seeds, 2, async (name) => {
-      const id = await music.artistId(name).catch(() => null)
-      return id ? await music.artist(id, 25).catch(() => null) : null
+      const id = await bounded(() => music.artistId(name), null)
+      return id ? await bounded(() => music.artist(id, 25), null) : null
     })
     const relatedTodo: { id: string; name: string; seed: string }[] = []
     pages.forEach((page, i) => {
@@ -203,7 +233,7 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
       }
     })
     // Similar artists count only when they're his too, or their own similar artists overlap his.
-    const relatedPages = await limited(relatedTodo.slice(0, 12), 2, async (r) => ({ r, page: await music.artist(r.id, 10).catch(() => null) }))
+    const relatedPages = await limited(relatedTodo.slice(0, 12), 2, async (r) => ({ r, page: await bounded(() => music.artist(r.id, 10), null) }))
     for (const { r, page } of relatedPages) {
       if (!page) continue
       const key = normalizeName(r.name)
@@ -235,7 +265,7 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
     .sort((a, b) => b.k - a.k)
     .slice(0, 2)
   await limited(likedFit, 2, async ({ l }) => {
-    const radio = await music.upNext(l.id).catch(() => [] as Track[])
+    const radio = await bounded(() => music.upNext(l.id), [] as Track[])
     radio.slice(0, 20).forEach((t, rank) => {
       const m = matchOf(t)
       add(t, `radio from ${l.title}`, m, m === "other" ? 0.1 : 0.75, rank)
@@ -259,7 +289,7 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
     }
     // Four at a time: each one a decoder and its PCM in the daemon (the memory budget).
     await limited(shortlist, 4, async (c) => {
-      const f = await ctx.features.audio(c.track.id)
+      const f = await bounded(() => ctx.features.audio(c.track.id), null)
       if (f) c.energy = f.energy
       if (f) {
         if (!c.track.duration) c.track.duration = f.duration
@@ -268,7 +298,9 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
       }
       if (mood.vocals !== "yes") {
         // An "(Instrumental)" title wins over the lyrics YT Music maps from the original song.
-        const vocals = /instrumental/i.test(c.track.title) ? false : await ctx.features.vocals(c.track.id)
+        const vocals = /instrumental/i.test(c.track.title) ? false : await bounded(() => ctx.features.vocals(c.track.id), null)
+        // Unknown (the lyrics didn't come in time): no signal either way.
+        if (vocals === null) return
         c.vocals = vocals === true
         // Lyrics are missing for many songs on YT Music: a weak signal, under the measured energy.
         if (vocals) c.score -= mood.vocals === "no" ? 0.5 : 0.2
@@ -332,7 +364,7 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
     log(`${quiet(chosen)} tracks without vocals: adding instrumental and acoustic versions`)
     const names = [...usedSeeds, ...relatedNames].slice(0, 6)
     await limited(names, 4, async (name) => {
-      const hits = await music.search(`${name} ${mood.vocals === "no" ? "instrumental" : mood.energy <= 0.45 ? "acústico" : "acoustic"}`).catch(() => [] as Track[])
+      const hits = await bounded(() => music.search(`${name} ${mood.vocals === "no" ? "instrumental" : mood.energy <= 0.45 ? "acústico" : "acoustic"}`), [] as Track[])
       hits.slice(0, 6).forEach((t, rank) => {
         const m = matchOf(t)
         const kind = /instrumental/i.test(t.title) ? " (instrumental)" : /ac[uú]stic|unplugged/i.test(t.title) ? " (acoustic)" : ""
@@ -348,7 +380,7 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
   if (mood.name === "celebrate") {
     const one = chosen[0]
     const back = ctx.previous && ctx.previous !== "celebrate" ? findMood(ctx.previous) : undefined
-    const rest = back ? await resolveMood(back, { ...ctx, exclude: new Set([...ctx.exclude, ...(one ? [one.track.id] : [])]) }) : chosen.slice(1).map(toTrack)
+    const rest = back ? await resolveMood(back, { ...ctx, budgetMs: Math.max(0, left()), exclude: new Set([...ctx.exclude, ...(one ? [one.track.id] : [])]) }) : chosen.slice(1).map(toTrack)
     return [...(one ? [toTrack(one)] : []), ...rest].slice(0, WANT)
   }
   log(`queued ${chosen.length}, ${Math.round(goodShare(chosen) * 100)} % his or similar`)

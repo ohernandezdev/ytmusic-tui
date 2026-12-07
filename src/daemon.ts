@@ -12,7 +12,7 @@ import { afOf, MOOD_PRESETS, PRESETS } from "./eq.ts"
 import { daemonAlive } from "./launch.ts"
 import { FeatureStore } from "./features.ts"
 import { callOf, KEY_MESSAGE, keyBindings, mediaKeysEnabled } from "./mediakeys.ts"
-import { findMood, type Mood, MOODS, resolveMood } from "./moods.ts"
+import { findMood, type Mood, MOOD_BUDGET_MS, MOODS, resolveMood } from "./moods.ts"
 import type { MediaHost, MediaState, Mpris } from "./mpris.ts"
 import { pidPath, socketPath, stateDir } from "./paths.ts"
 import { classify, decide } from "./policy.ts"
@@ -1090,8 +1090,12 @@ class Daemon {
     if (playing) exclude.add(playing.id)
     // §18: the user's mood starts at once; an agent's stays "after the current song".
     if (source === "user" && when === "now") return this.startMood(mood, reason, exclude)
+    // The caller waits for the whole answer (an MCP client gives it 60 s): the taste, when it has
+    // to be built first, comes out of the resolution's budget.
+    const started = performance.now()
     const taste = this.taste ?? (await this.refreshTaste().catch(() => null))
-    const tracks = (await resolveMood(mood, { music: this.music, taste, exclude, previous: this.mood, features: this.features, log: (line) => log(`mood ${mood.name}: ${line}`) })).map((t) =>
+    const budgetMs = Math.max(0, MOOD_BUDGET_MS - (performance.now() - started))
+    const tracks = (await resolveMood(mood, { music: this.music, taste, exclude, previous: this.mood, features: this.features, budgetMs, log: (line) => log(`mood ${mood.name}: ${line}`) })).map((t) =>
       source === "agent" ? { ...t, by: "agent" as const } : t,
     )
     if (this.eq.auto && MOOD_PRESETS[mood.name]) {

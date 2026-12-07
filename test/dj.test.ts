@@ -67,3 +67,27 @@ for (const name of ["debugging", "deep-work", "shipping", "late-night"]) {
     assert.equal(new Set(keys).size, keys.length, "duplicate songs")
   })
 }
+
+test("a stalled YouTube request holds a mood no longer than its budget (MCP clients wait 60 s)", { timeout: 60_000 }, async () => {
+  // Real YouTube for the first request of each kind; every later one never answers (a stalled
+  // connection: youtubei.js and ffmpeg had no limit, and one held ytm_set_mood past 60 s).
+  const seen = new Map<string, number>()
+  const stalled = <T extends object>(o: T): T =>
+    new Proxy(o, {
+      get(t, k) {
+        const v = Reflect.get(t, k)
+        if (typeof v !== "function") return v
+        return (...a: unknown[]) => {
+          const n = (seen.get(String(k)) ?? 0) + 1
+          seen.set(String(k), n)
+          return n === 1 || k === "known" || k === "save" ? v.apply(t, a) : new Promise(() => undefined)
+        }
+      },
+    })
+  const budgetMs = 8000
+  const started = performance.now()
+  const tracks = await resolveMood(findMood("focus")!, { music: stalled(music), taste, exclude: new Set(), previous: null, features: stalled(new FeatureStore(music)), budgetMs })
+  const ms = Math.round(performance.now() - started)
+  console.log(`stalled: ${tracks.length} tracks in ${ms} ms (budget ${budgetMs} ms)`)
+  assert.ok(ms <= budgetMs + 1000, `${ms} ms`)
+})
