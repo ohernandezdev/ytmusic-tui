@@ -4,7 +4,7 @@
  * nothing itself: each frame builds a view model and hands it to src/tui/screens.
  */
 import { EventEmitter } from "node:events"
-import { readFileSync, writeFileSync } from "node:fs"
+import { readFileSync, writeFileSync, writeSync } from "node:fs"
 import { join } from "node:path"
 import { type AppOptions, createImage, type Frame, type Image, type Key, runApp } from "tui"
 import { capOf, KeyMap, panelCap } from "../actions/keys.ts"
@@ -1077,9 +1077,13 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   }
 
   function close(): void {
+    // QA r3 M1 (first run): what keeps playing is read before dispose() closes the connection (its
+    // onClose marks the daemon down and empties the state, so the message came out empty).
+    closingMessage = exitMessage()
     dispose()
     options.onQuit?.()
   }
+  let closingMessage: string | null = null
 
   // ── Menus ────────────────────────────────────────────────────────────────
   function openMenu(items: MenuEntry[], x: number, y: number, title?: string): void {
@@ -2860,7 +2864,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       canvas,
       arcade: () => (arcade ? { game: arcade.game, now: position(performance.now()), results: arcade.results, record: arcade.record } : null),
     },
-    exitMessage,
+    exitMessage: () => closingMessage ?? exitMessage(),
     focusChanged,
     sixelSupported: () => {
       if (sixelOk) return
@@ -3024,7 +3028,9 @@ export async function start(opts: { arcade?: boolean; devKeycaps?: boolean } = {
   // A14: signed out (and not the demo), say so before the UI.
   if (!hasCookies() && !DEMO) process.stdout.write(t("exit.signedOut") + "\n")
   let app: ReturnType<typeof runApp> | null = null
-  const ytm = createYtm({ onQuit: () => app?.exit(0), arcade: opts.arcade, devKeycaps: opts.devKeycaps })
+  // QA r3 H4: stop(), not exit(): tui's exit() ends the process at once, so nothing below ran (no
+  // "ytm keeps playing", and focus reporting stayed on in the user's shell).
+  const ytm = createYtm({ onQuit: () => app?.stop(), arcade: opts.arcade, devKeycaps: opts.devKeycaps })
   app = runApp({ ...ytm.options, output: throttledOutput(process.stdout, () => ytm.takeSixel()) as never, input: focusInput(process.stdin, (f) => ytm.focusChanged(f), (w, h) => ytm.cellPixels(w, h), () => ytm.sixelSupported(), (name) => ytm.terminalVersion(name), (w, h) => ytm.graphicsGeometry(w, h)) as never })
   // Focus reporting on (C11: a window in the background draws at ≤ 20 fps).
   // …and ask for the cell's size in pixels (images are decoded to fit it).
@@ -3032,21 +3038,41 @@ export async function start(opts: { arcade?: boolean; devKeycaps?: boolean } = {
   // an image instead of scrolling (8452).
   // …and the terminal's name and version (XTVERSION), which refines its profile.
   // …and the sixel geometry (XTSMGRAPHICS): xterm.js answers its canvas, the exact cell over the grid.
-  if (process.stdout.isTTY) process.stdout.write(`\x1b[?1004h${CELL_QUERIES}\x1b[>q\x1b[c\x1b[?8452h`)
+  const tty = process.stdout.isTTY
+  if (tty) process.stdout.write(`\x1b[?1004h${CELL_QUERIES}\x1b[>q\x1b[c\x1b[?8452h`)
   // A new size (a font zoom changes the cell too): ask again.
   const requery = () => process.stdout.isTTY && process.stdout.write(CELL_QUERIES)
   process.stdout.on("resize", requery)
+  // Focus reporting and sixel scrolling off on every way out (q q, Q, a signal, a crash), once.
+  let restored = !tty
+  const restore = () => {
+    if (restored) return
+    restored = true
+    try {
+      writeSync(1, "\x1b[?1004l\x1b[?8452l")
+    } catch {
+      // The terminal is gone (SIGHUP).
+    }
+  }
+  process.once("exit", restore)
   const end = () => {
     ytm.dispose()
-    app?.exit(0)
+    app?.stop()
   }
   process.once("SIGTERM", end)
   process.once("SIGHUP", end)
   const code = await app.done()
   process.stdout.off("resize", requery)
-  if (process.stdout.isTTY) process.stdout.write("\x1b[?1004l\x1b[?8452l")
+  restore()
   // A15: the music keeps playing; say so after the alternate screen is gone.
   const message = ytm.exitMessage()
-  if (message) process.stdout.write(message + "\n")
-  return code
+  if (message) {
+    try {
+      writeSync(1, message + "\n")
+    } catch {
+      // No terminal to say it to.
+    }
+  }
+  // As tui's exit() did: nothing left open (a timer, a socket) keeps the process.
+  process.exit(code)
 }
