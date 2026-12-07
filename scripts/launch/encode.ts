@@ -2,8 +2,12 @@
  * Encodes a take's lossless master(s) into a deliverable for X: H.264 High (yuv420p, 60 fps) +
  * AAC 48 kHz, faststart, loudness normalized to -14 LUFS (two passes of loudnorm), sized for the
  * 20–60 MB the article asks (two-pass bitrate). A deliverable is a list of parts cut from masters;
- * a part can be sped up (its audio then plays on at normal speed from the part's start: it's the
- * same song, the view shows no visualizer) and carry a label (a time skip, the speed-up).
+ * a part can be sped up and carry a label (a time skip, the speed-up).
+ *
+ * With `audioFile` (the launch videos' music, built by audio.py: cut on downbeats, faded,
+ * already at -14 LUFS / -1 dBTP) the parts give only the picture and that WAV is the sound,
+ * encoded as is (AAC 256 kb/s). Without it each part brings its own master audio (sped-up parts:
+ * normal speed from the part's start) and the whole is loudness-normalized here.
  */
 import { execFileSync, spawnSync } from "node:child_process"
 import { mkdtempSync, rmSync, statSync } from "node:fs"
@@ -26,8 +30,8 @@ const esc = (t: string) => t.replace(/\\/g, "\\\\").replace(/:/g, "\\:").replace
 /** Seconds of a part in the output. */
 export const partLength = (p: Part) => (p.end - p.start) / (p.speed ?? 1)
 
-export function deliver(parts: Part[], out: string, o: { targetMB?: number; audio?: boolean; fadeOut?: number } = {}): void {
-  const audio = o.audio ?? true
+export function deliver(parts: Part[], out: string, o: { targetMB?: number; audio?: boolean; fadeOut?: number; audioFile?: string } = {}): void {
+  const audio = (o.audio ?? true) && !o.audioFile
   const tmp = mkdtempSync(join(tmpdir(), "ytm-launch-enc-"))
   try {
     const inputs: string[] = []
@@ -64,10 +68,11 @@ export function deliver(parts: Part[], out: string, o: { targetMB?: number; audi
     const mb = o.targetMB ?? 30
     const floor = 21 * 1024 * 1024
     const ceil = 58 * 1024 * 1024
-    const aOpts = audio ? [...af, "-c:a", "aac", "-b:a", "192k", "-ar", "48000"] : ["-an"]
+    const aIn = o.audioFile ? ["-i", o.audioFile] : []
+    const aOpts = o.audioFile ? ["-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-shortest"] : audio ? [...af, "-c:a", "aac", "-b:a", "192k", "-ar", "48000"] : ["-an"]
     let crf = Number(process.env.CRF ?? 16)
     for (let i = 0; i < 8; i++) {
-      execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-i", cut, "-c:v", "libx264", "-profile:v", "high", "-preset", "slow", "-crf", String(crf), "-pix_fmt", "yuv420p", "-r", "60", "-g", "120", ...aOpts, "-movflags", "+faststart", out], { stdio: "inherit" })
+      execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-i", cut, ...aIn, "-c:v", "libx264", "-profile:v", "high", "-preset", "slow", "-crf", String(crf), "-pix_fmt", "yuv420p", "-r", "60", "-g", "120", ...aOpts, "-movflags", "+faststart", out], { stdio: "inherit" })
       const size = statSync(out).size
       console.log(`crf ${crf}: ${(size / 1048576).toFixed(1)} MB (want ~${mb})`)
       if (size < floor && crf > 1) crf = Math.max(1, crf - (size < floor / 2 ? 4 : crf > 4 ? 2 : 1))

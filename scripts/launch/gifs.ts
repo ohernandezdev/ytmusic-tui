@@ -21,17 +21,19 @@ interface Gif {
   fps: number
 }
 
-const HERO_VIZ = [4.1, 6.3, 8.4, 10.5, 12.6, 14.7, 16.8, 18.9] // each visualizer's start in 02-hero.mp4 (hero-marks.json)
+// Each visualizer's start in 02-hero.mp4: one per bar from Reset's 33.52 s, then Flower's 49.54 s (hero.ts, edits.py).
+const HERO_VIZ = [4.12, 5.98, 7.84, 9.7, 11.56, 13.42, 15.32, 17.24]
 const GIFS: Gif[] = [
   // Now Playing, then terrain and spectrum (full-screen visualizers change every frame: GIFs of them
   // are big, so it stays short and 960 px wide, about the README column).
-  { name: "hero", src: "02-hero.mp4", parts: [[0.6, 3.8], [4.3, 8.0]], width: 960, fps: 12 },
+  { name: "hero", src: "02-hero.mp4", parts: [[0.6, 3.9], [4.3, 7.8]], width: 960, fps: 12 },
   // The 8 visualizers, a second each.
-  { name: "visualizers", src: "02-hero.mp4", parts: HERO_VIZ.map((t) => [t + 0.5, t + 1.5] as [number, number]), width: 960, fps: 10 },
+  { name: "visualizers", src: "02-hero.mp4", parts: HERO_VIZ.map((t) => [t + 0.4, t + 1.4] as [number, number]), width: 960, fps: 10 },
   // Notes, the combo rising, then the results card.
   { name: "arcade", src: "07-arcade.mp4", parts: [[2, 9], [14.5, 17.5]], width: 1280, fps: 15 },
   { name: "agent-dj", src: "05-agent-dj.mp4", parts: [], width: 1280, fps: 12 },
-  { name: "chat-control", src: "06-chat-control.mp4", parts: [[1.5, 8.9], [10.2, 14.9]], width: 1280, fps: 12 },
+  // The first prompt to the song changing, then "baja a 35" to Claude's answer.
+  { name: "chat-control", src: "06-chat-control.mp4", parts: [[0.6, 10.4], [12.3, 16.6]], width: 1280, fps: 12 },
 ]
 
 export function makeGif(g: Gif): string {

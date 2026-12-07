@@ -9,6 +9,7 @@
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
+import { connect } from "node:net"
 import { delimiter, join, resolve } from "node:path"
 
 export const ROOT = resolve(import.meta.dirname, "..", "..")
@@ -58,6 +59,8 @@ export interface Stage {
   shot: (out: string, crop?: string) => void
   /** Starts recording the display (and the sink, when the stage has one) to a lossless master. */
   record: (out: string) => { stop: () => Promise<void> }
+  /** Records only the sink (48 kHz stereo PCM WAV); the stage needs a volume (a sink). */
+  recordAudio: (out: string) => { stop: () => Promise<void> }
   close: () => Promise<void>
 }
 
@@ -67,7 +70,11 @@ export interface StageOptions {
   tier?: "premium" | "free"
   /** Audio through the null sink at this volume; without it ytm plays at volume 0. */
   volume?: number
-  lang?: "es" | "en"
+  /**
+   * YTM_LANG for the stage; null leaves it unset (the saved setting rules: a TUI's theme change
+   * reloads its settings, and YTM_LANG wins over a language switched live).
+   */
+  lang?: "es" | "en" | null
   /** Extra ytm environment. */
   extra?: Record<string, string>
   /** The display's size (stills can use a bigger one). */
@@ -198,7 +205,7 @@ export async function openStage(name: string, o: StageOptions = {}): Promise<Sta
     YTM_TEST_FORBID: forbidden(),
     YTM_MEDIA_KEYS: "0",
     YTM_VOLUME: String(o.volume ?? 0),
-    YTM_LANG: o.lang ?? "es",
+    ...(o.lang === null ? {} : { YTM_LANG: o.lang ?? "es" }),
     COLORTERM: "truecolor",
     // A clean prompt: no user, no host.
     PS1: "$ ",
@@ -207,6 +214,7 @@ export async function openStage(name: string, o: StageOptions = {}): Promise<Sta
   }
   // Never inherited from the shell that runs this.
   for (const k of ["YTM_TEST_CLOCK", "YTM_TEST_STREAM_URL", "YTM_OFFLINE", "TMUX", "ORCA_SESSION_ID"]) if (!(o.extra && k in o.extra)) delete env[k]
+  if (o.lang === null) delete env.YTM_LANG
   if (!o.demo) {
     delete env.YTM_DEMO
     delete env.YTM_DEMO_TIER
@@ -318,6 +326,21 @@ export async function openStage(name: string, o: StageOptions = {}): Promise<Sta
     }
   }
 
+  const recordAudio: Stage["recordAudio"] = (out) => {
+    if (!sink) throw new Error("recordAudio needs a stage with a sink (a volume)")
+    const ff = spawn("ffmpeg", ["-loglevel", "error", "-y", "-f", "pulse", "-thread_queue_size", "4096", "-i", `${sink}.monitor`, "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le", out], {
+      stdio: ["pipe", "ignore", "inherit"],
+      env: { ...process.env, PULSE_PROP: "application.name=ytm-launch-recorder" },
+    })
+    procs.push(ff)
+    return {
+      stop: async () => {
+        ff.stdin!.write("q")
+        await new Promise((r) => ff.once("exit", r))
+      },
+    }
+  }
+
   const close = async () => {
     if (closing) return
     closing = true
@@ -339,7 +362,7 @@ export async function openStage(name: string, o: StageOptions = {}): Promise<Sta
     if (sink && defaultSink() !== before) console.error(`WARNING: the default sink is ${defaultSink()}, was ${before}`)
   }
 
-  return { display, tmp, env, ytm, ghostty, keys, type, shot, record, close }
+  return { display, tmp, env, ytm, ghostty, keys, type, shot, record, recordAudio, close }
 }
 
 /** Mapped, viewable top-level windows of at least 50×50 px. */
@@ -419,3 +442,107 @@ export async function playNcs(s: Stage, id: string, seek?: number): Promise<void
   for (const [other] of NCS) if (other !== id) s.ytm("queue", "add", "--id", other)
   if (seek !== undefined) s.ytm("seek", String(seek))
 }
+
+/**
+ * The three songs the launch videos play (the owner's picks; YouTube Music ids from a signed-out
+ * search). Excerpts only, a few seconds each (scripts/launch/README.md, CREDITS.md).
+ */
+export const SONGS = {
+  reset: { id: "-sl1D02UGok", name: "MEUTE - Reset" },
+  miami: { id: "Fp22B_1Mct8", name: "Bad Bunny - Otra Noche en Miami" },
+  flower: { id: "JWxoRY7AFSw", name: "Justice, Tame Impala - Flower In A Hurricane" },
+} as const
+export type SongKey = keyof typeof SONGS
+
+/** Plays a song with only the other two queued after it (the radio autoplay cleared). */
+export async function playSong(s: Stage, key: SongKey, seek?: number): Promise<void> {
+  const id = SONGS[key].id
+  s.ytm("play", "--id", id)
+  for (let i = 0; i < 40 && !now(s)?.position; i++) await sleep(500)
+  s.ytm("queue", "clear")
+  for (const k of Object.keys(SONGS) as SongKey[]) if (k !== key) s.ytm("queue", "add", "--id", SONGS[k].id)
+  if (seek !== undefined) s.ytm("seek", String(seek))
+}
+
+/** A song's beat grid (masters/songs/<key>.json, written by scripts/launch/analyze.py). */
+export interface Grid {
+  bpm: number
+  beats: number[]
+  downbeats: number[]
+}
+
+/**
+ * Maps the song's position to the wall clock: asks the daemon's status (over `rpc`) a dozen times
+ * and returns when (Date.now() ms) song position `pos` plays. mpv's time-pos leads the sink by
+ * the output latency: the edit measures the real offset on the recorded audio (audio.py).
+ */
+export async function songClock(r: Awaited<ReturnType<typeof rpc>>): Promise<(pos: number) => number> {
+  // [round trip, wall time of position 0]: the quickest answers place the clock best.
+  const samples: [number, number][] = []
+  for (let i = 0; i < 20; i++) {
+    const t0 = Date.now()
+    const st = await r.call("status")
+    const t1 = Date.now()
+    if (st?.position) samples.push([t1 - t0, (t0 + t1) / 2 - st.position * 1000])
+    await sleep(100)
+  }
+  if (samples.length < 5) throw new Error("no song position")
+  const best = samples.sort((a, b) => a[0] - b[0]).slice(0, 5).map(([, z]) => z).sort((a, b) => a - b)
+  if (samples[4]![0] > 60) console.warn(`songClock: the daemon answers slowly (${samples[4]![0]} ms): is the machine busy?`)
+  const zero = best[2]!
+  return (pos) => zero + pos * 1000
+}
+
+/**
+ * A JSON-RPC connection to the stage's daemon (its socket in the stage's runtime dir): a command
+ * lands in a few ms, where the CLI spends ~200 ms starting node. For what must hit a downbeat.
+ */
+export async function rpc(s: Stage): Promise<{ call: (method: string, params?: Record<string, unknown>) => Promise<any>; ui: (action: string, args?: Record<string, unknown>) => Promise<any>; close: () => void }> {
+  const sock = connect(join(s.env.YTM_RUNTIME_DIR!, "ytm.sock"))
+  await new Promise((r, j) => {
+    sock.once("connect", r)
+    sock.once("error", j)
+  })
+  let id = 1
+  let buf = ""
+  const waiting = new Map<number, (m: any) => void>()
+  sock.setEncoding("utf8")
+  sock.on("data", (chunk: string) => {
+    buf += chunk
+    let at: number
+    while ((at = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, at)
+      buf = buf.slice(at + 1)
+      try {
+        const m = JSON.parse(line)
+        waiting.get(m.id)?.(m)
+        waiting.delete(m.id)
+      } catch {
+        // Not a reply.
+      }
+    }
+  })
+  const call = (method: string, params: Record<string, unknown> = {}) =>
+    new Promise<any>((r) => {
+      const n = id++
+      waiting.set(n, (m) => r(m.error ? { error: m.error } : m.result))
+      sock.write(JSON.stringify({ jsonrpc: "2.0", id: n, method, params }) + "\n")
+    })
+  return { call, ui: (action, args = {}) => call("ui.do", { action, args }), close: () => sock.destroy() }
+}
+
+/** Sleeps until the wall-clock time `at` (ms), then for the last few ms spins (a downbeat cue). */
+export async function until(at: number): Promise<void> {
+  const left = at - Date.now()
+  if (left > 30) await sleep(left - 20)
+  while (Date.now() < at) {
+    // Spin.
+  }
+}
+
+/**
+ * ms a ui action is sent ahead of its downbeat by the song clock. Measured on the hero's take a: the frame
+ * changes within ~5 ms of the send, the recorded audio runs ~175 ms behind mpv's time-pos (output
+ * plus capture latency), so a cue goes ~95 ms after the clock's downbeat (scripts/launch/calib.py).
+ */
+export const LEAD_MS = Number(process.env.LEAD_MS ?? -95)
