@@ -83,6 +83,14 @@ README, daemon): the other worker's.
 - Ondas, the ‹ › tabs, terrain and spectrogram after M8: `r3-viz-waves-160x48.png`, `r3-viz-tabs-160x48.png`, `r3-viz-terrain-250x80.png`, `r3-viz-spectrogram-160x48.png`
 - `npm run check:images` (real Ghostty, resizes, a theme change, a long session): 0 empty images at every step.
 
+## Coordinator review of the captures (1e4fbd3)
+
+- Mobile 56×14: the big transport with its framed primary stays; the nav shrinks to one row first (`r3-mobile-56x14.png`).
+- Modals dim what's behind them, images included as dimmed copies (`r3-quit-menu-160x48.png`, `r3-help-160x48.png`, `r3-settings-160x48.png`).
+- The name prompt is a menu-style modal: framed title, a field box with a caret, keycaps (`r3-new-playlist-160x48.png`, `-56x28`, `-81x22`).
+- Arcade at 160×48: the HUD centered, 2-row score digits, a ×N badge, the song column level with it, judgements centered (`r3-arcade-160x48.png`).
+- Tests: "Now Playing H4 / review", and the three "review" tests in `test/r3-ui.test.ts`; each fails on cb88a3d.
+
 ## Not covered / known
 
 - Live-YouTube tests (`tui.test`, `faults` A16, `dj`) fail signed out on YouTube's bot check here; they are environmental (backlog #48).
