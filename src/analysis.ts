@@ -73,8 +73,12 @@ export class Pcm {
     return this.ring[index % this.ring.length]! / 32768
   }
 
-  /** The playhead moved to `seconds`: decode on from there (resume, or restart after a seek). */
-  follow(seconds: number): void {
+  /**
+   * The playhead moved to `seconds`: decode on from there (resume, or restart after a seek). A
+   * burst starts when less than `low` seconds are decoded ahead (Arcade asks for more: its notes
+   * show 1.6 s before they're due, and ffmpeg can take a second to start on a loaded machine).
+   */
+  follow(seconds: number, low = LOW_SECONDS): void {
     if (this.freed) return
     const want = Math.max(0, Math.floor(seconds * RATE))
     this.clock = want
@@ -86,7 +90,7 @@ export class Pcm {
       return
     }
     // The next burst: carry on from where the ring ends.
-    if (!this.process && !this.done && want + LOW_SECONDS * RATE > this.end) this.start(this.end)
+    if (!this.process && !this.done && want + low * RATE > this.end) this.start(this.end)
   }
 
   /** Whether ffmpeg is running (tests). */

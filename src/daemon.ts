@@ -1267,9 +1267,10 @@ class Daemon {
     const position = p.position(performance.now())
     if (!track) return { id: null, onsets: [], position, decodedTo: 0, playing: false }
     const pcm = this.pcm.get(track.id)
-    // The game keeps the decoder going like a visualizer does (≈13 s ahead).
+    // The game keeps the decoder going like a visualizer does (≈13 s ahead), its next burst
+    // starting 6 s ahead instead of 3 (the chart never runs dry while ffmpeg starts).
     this.lastVisAt = performance.now()
-    pcm?.follow(position)
+    pcm?.follow(position, 6)
     if (!this.arcade || this.arcade.id !== track.id) this.arcade = { id: track.id, builder: new ChartBuilder() }
     const b = this.arcade.builder
     if (pcm) {

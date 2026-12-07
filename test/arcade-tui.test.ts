@@ -101,6 +101,8 @@ test("J opens Arcade; notes from the song; presses on time score Perfecto; p95 �
   const from = ytm.frameTimes.length
   let pausedOnce = false
   let lastAdvance = 0
+  // The chart runs ahead: while bursts remain, the notes are known at least 2 s before they're due.
+  let minLead = Infinity
   const deadline = Date.now() + 40_000
   while (Date.now() < deadline) {
     const a = ytm.debug.arcade()!
@@ -110,6 +112,8 @@ test("J opens Arcade; notes from the song; presses on time score Perfecto; p95 �
       app.advance(16)
       continue
     }
+    const lastNote = a.game.notes.at(-1)?.t ?? 0
+    if (a.now > 1 && a.now < BURSTS.at(-1)!.t - 2.5) minLead = Math.min(minLead, lastNote - a.now)
     for (const n of a.game.notes) if (!n.grade && !pressed.has(n) && n.t - a.now <= 0.004) {
       pressed.add(n)
       app.type(KEYS[n.lane]!)
@@ -144,6 +148,7 @@ test("J opens Arcade; notes from the song; presses on time score Perfecto; p95 �
   }
   const a = ytm.debug.arcade()!
   assert.ok(a.results, "the song ended on the results card")
+  assert.ok(minLead >= 2, `notes known ${minLead.toFixed(2)} s ahead at least`)
   app.advance(16)
   assert.match(screen(), /Resultados|Results/)
   const g = a.game
@@ -196,4 +201,19 @@ test("ytm arcade calibrate: taps to mpv's click (volume 0) give an offset, saved
   assert.equal(loadArcade().offsetMs, shown)
   assert.ok(Math.abs(shown) <= 300, `offset ${shown}`)
   assert.equal(Object.keys(loadArcade().best).length, 1, "the bests kept")
+})
+
+test("ytm arcade keys: four different keys for the lanes, saved; the field shows them; bad ones refused", async () => {
+  const cli = (...a: string[]) => spawnSync(process.execPath, [join(import.meta.dirname, "..", "src", "main.ts"), "arcade", "keys", ...a], { encoding: "utf8", env: process.env })
+  assert.equal(cli("asdf").status, 0)
+  assert.notEqual(cli("aabb").status, 0, "repeated keys refused")
+  const { loadArcade } = await import("../src/arcade/store.ts")
+  assert.equal(loadArcade().keys, "asdf")
+  app.type("J")
+  await waitFor(() => !!ytm.debug.arcade(), 2000, "Arcade open")
+  await sleep(100)
+  app.advance(16)
+  assert.match(screen(), /▐A▌.*▐S▌.*▐D▌.*▐F▌/)
+  app.press("escape")
+  cli("dfjk")
 })

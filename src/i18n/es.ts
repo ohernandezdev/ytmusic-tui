@@ -313,6 +313,7 @@ export const es: Record<StringId, string> = {
   "arcade.again": "Enter otra vez · Esc salir",
   "action.arcade": "Arcade",
   "action.arcadeScores": "Récords del Arcade",
+  "action.arcadeKeys": "Teclas del Arcade",
   "action.playlistCreate": "Nueva playlist",
   "action.playlistAdd": "Añadir a playlist",
   "menu.addToPlaylist": "Añadir a playlist",

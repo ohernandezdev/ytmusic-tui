@@ -21,7 +21,17 @@ export interface Best {
 export interface ArcadeFile {
   offsetMs: number
   difficulty: Difficulty
+  /** The lanes' keys, low to high (Mobile's 3 lanes take the first three). */
+  keys: string
   best: Record<string, Best>
+}
+
+export const DEFAULT_KEYS = "dfjk"
+
+/** Four different printable characters (letters, digits, punctuation), lower-cased. */
+export function validKeys(keys: string): string | null {
+  const k = [...keys.toLowerCase()]
+  return k.length === 4 && new Set(k).size === 4 && k.every((c) => /^[\x21-\x7e]$/.test(c) && c !== " ") ? k.join("") : null
 }
 
 const path = () => join(stateDir(), "arcade.json")
@@ -29,9 +39,9 @@ const path = () => join(stateDir(), "arcade.json")
 export function loadArcade(): ArcadeFile {
   try {
     const raw = JSON.parse(readFileSync(path(), "utf8")) as Partial<ArcadeFile>
-    return { offsetMs: Number(raw.offsetMs) || 0, difficulty: raw.difficulty === "easy" || raw.difficulty === "hard" ? raw.difficulty : "normal", best: raw.best && typeof raw.best === "object" ? raw.best : {} }
+    return { offsetMs: Number(raw.offsetMs) || 0, difficulty: raw.difficulty === "easy" || raw.difficulty === "hard" ? raw.difficulty : "normal", keys: validKeys(String(raw.keys ?? "")) ?? DEFAULT_KEYS, best: raw.best && typeof raw.best === "object" ? raw.best : {} }
   } catch {
-    return { offsetMs: 0, difficulty: "normal", best: {} }
+    return { offsetMs: 0, difficulty: "normal", keys: DEFAULT_KEYS, best: {} }
   }
 }
 
@@ -51,7 +61,7 @@ export function recordResult(id: string, best: Best): boolean {
   return true
 }
 
-export function saveArcadeSettings(patch: Partial<Pick<ArcadeFile, "offsetMs" | "difficulty">>): void {
+export function saveArcadeSettings(patch: Partial<Pick<ArcadeFile, "offsetMs" | "difficulty" | "keys">>): void {
   save({ ...loadArcade(), ...patch })
 }
 

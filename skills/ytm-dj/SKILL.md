@@ -136,6 +136,7 @@ One MCP tool per ytm action (the same actions as the TUI's keys and the CLI). Ag
 | `ytm_windows` | `ytm windows` | — | W | userAsked | Open the Windows menu in the TUI. |
 | `ytm_fullscreen` | `ytm fullscreen` | — | F | userAsked | Make the focused panel fullscreen (again: back). |
 | `ytm_arcade` | `ytm arcade` | — | J, W menu → Arcade | user only | Open Arcade, the rhythm mode on the song that plays. The user plays; agents are refused. |
+| `ytm_arcade_keys` | `ytm arcade keys` | keys? | — | userAsked | Arcade's lane keys, low to high (default dfjk; the arrows always work). |
 | `ytm_arcade_scores` | `ytm arcade scores` | — | — | — | Arcade's best per song (score, max combo, accuracy, grade S/A/B/C, difficulty), highest first. Agents can read these. |
 | `ytm_viz` | `ytm viz` | mode? | V | userAsked | Pick the visualizer. |
 | `ytm_viz_overlay` | `ytm viz-overlay` | — | — | userAsked | Show the visualizer over the screen (layouts without a visualizer frame). |

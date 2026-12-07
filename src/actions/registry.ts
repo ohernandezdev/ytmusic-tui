@@ -795,6 +795,26 @@ export const ACTIONS: ActionDef[] = [
         : "No Arcade scores yet: press J in ytm while a song plays.",
   },
   {
+    id: "arcade.keys",
+    cls: "settings",
+    label: "action.arcadeKeys",
+    group: "view",
+    args: [{ name: "keys", type: "string", optional: true, positional: true, description: "Four different keys for the lanes, low to high (default dfjk); absent: show them." }, USER_ASKED],
+    keys: [],
+    mouse: "none",
+    cli: ["arcade", "keys"],
+    description: "Arcade's lane keys, low to high (the arrows always work too).",
+    run: async (_ctx, a) => {
+      const { loadArcade, saveArcadeSettings, validKeys } = await import("../arcade/store.ts")
+      if (a.keys === undefined) return { keys: loadArcade().keys }
+      const keys = validKeys(String(a.keys))
+      if (!keys) throw new Error("give four different keys, e.g. dfjk")
+      saveArcadeSettings({ keys })
+      return { keys }
+    },
+    format: (r) => `Arcade keys: ${r.keys.toUpperCase().split("").join(" ")} (and the arrows)`,
+  },
+  {
     id: "viz",
     cls: "settings",
     label: "action.viz",

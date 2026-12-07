@@ -1103,7 +1103,6 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   // The rhythm mode (src/arcade): the chart from the daemon (arcade.chart, onsets ahead of the
   // playhead), the rules in ArcadeGame, the screen in ui/components/arcade.ts. It animates only while
   // a song plays; paused, it waits without drawing.
-  const ARCADE_KEYS = ["d", "f", "j", "k"]
   const ARCADE_ARROWS = ["left", "down", "up", "right"]
   type ArcadeRun = {
     game: ArcadeGame
@@ -1119,6 +1118,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     results: ReturnType<ArcadeGame["results"]> | null
     record: boolean
     timer: NodeJS.Timeout | null
+    /** The lanes' keys (arcade.json, `ytm arcade keys`). */
+    keys: string
   }
   let arcade: ArcadeRun | null = null
   const arcadeLanes = () => (layout === "mobile" ? 3 : 4)
@@ -1126,7 +1127,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const file = loadArcade()
     const d = difficulty ?? file.difficulty
     const tr = s.remote.track
-    return { game: new ArcadeGame({ lanes: arcadeLanes(), difficulty: d, offsetMs: file.offsetMs }), difficulty: d, trackId: tr?.id ?? "", title: tr?.title ?? "", artists: tr?.artists ?? "", since: -1, lastPoll: 0, polling: false, flashes: [], pressed: [], results: null, record: false, timer: null }
+    return { game: new ArcadeGame({ lanes: arcadeLanes(), difficulty: d, offsetMs: file.offsetMs }), difficulty: d, trackId: tr?.id ?? "", title: tr?.title ?? "", artists: tr?.artists ?? "", since: -1, lastPoll: 0, polling: false, flashes: [], pressed: [], results: null, record: false, timer: null, keys: file.keys }
   }
   function openArcade(difficulty?: Difficulty): void {
     if (arcade?.timer) clearTimeout(arcade.timer)
@@ -1213,7 +1214,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       return true
     }
     const ch = key.name === "char" ? key.text.toLowerCase() : ""
-    const lane = ch ? ARCADE_KEYS.indexOf(ch) : ARCADE_ARROWS.indexOf(key.name)
+    const lane = ch ? a.keys.indexOf(ch) : ARCADE_ARROWS.indexOf(key.name)
     if (lane >= 0 && !key.ctrl && !key.alt) {
       arcadePress(lane < a.game.lanes ? lane : a.game.lanes - 1)
       return true
@@ -1234,7 +1235,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const a = arcade
     if (!a) return null
     const r = s.remote
-    const keys = a.game.lanes === 3 ? ["D", "F", "J"] : ARCADE_KEYS.map((k) => k.toUpperCase())
+    const keys = [...a.keys.slice(0, a.game.lanes)].map((k) => k.toUpperCase())
     const state: ArcadeView["state"] = a.results ? "results" : !r.track ? "nosong" : r.paused ? "paused" : r.loading || !a.game.notes.length ? "waiting" : "play"
     return { game: a.game, now: position(now) - a.game.offset, difficulty: a.difficulty, keys, flashes: a.flashes, pressed: a.pressed, clock: performance.now(), title: a.title || r.track?.title || "", artists: a.artists || r.track?.artists || "", state, results: a.results, record: a.record }
   }

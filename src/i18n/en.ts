@@ -311,6 +311,7 @@ export const en = {
   "arcade.again": "Enter again · Esc leave",
   "action.arcade": "Arcade",
   "action.arcadeScores": "Arcade bests",
+  "action.arcadeKeys": "Arcade keys",
   "action.playlistCreate": "New playlist",
   "action.playlistAdd": "Add to playlist",
   "menu.addToPlaylist": "Add to playlist",
