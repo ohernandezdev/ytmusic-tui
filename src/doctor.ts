@@ -1,10 +1,10 @@
-import { execFileSync } from "node:child_process"
 import { type StringId, t } from "./i18n/index.ts"
 import { detectTerminal, fontTipOf } from "./ui/terminal.ts"
 import { accessSync, constants, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { delimiter, dirname, join } from "node:path"
 import { cookiesPath, hasCookies } from "./config.ts"
+import { resolveTool, type Tool, TOOLS } from "./deps.ts"
 
 /**
  * Where tools live besides PATH: `uv tool` and `pipx` put yt-dlp in ~/.local/bin, and on macOS
@@ -59,20 +59,6 @@ export function childPath(env: NodeJS.ProcessEnv = process.env, platform = proce
   const have = (path ?? "").split(delimiter).filter(Boolean)
   const add = [...extraBinDirs(env, platform), dirname(node)].filter((d, i, all) => !have.includes(d) && all.indexOf(d) === i)
   return [...have, ...add].join(delimiter)
-}
-
-function run(path: string, args: string[]): string {
-  try {
-    return execFileSync(path, args, { encoding: "utf8", timeout: 10_000, stdio: ["ignore", "pipe", "pipe"] })
-  } catch (error) {
-    // yt-dlp exits 2 on an empty URL after printing what doctor reads.
-    const e = error as { stdout?: string; stderr?: string }
-    return `${e.stdout ?? ""}${e.stderr ?? ""}`
-  }
-}
-
-function versionOf(path: string, args: string[], pattern: RegExp): string {
-  return run(path, args).match(pattern)?.[1] ?? "?"
 }
 
 export type PackageManager = "apt" | "dnf" | "pacman" | "brew" | null
@@ -155,20 +141,20 @@ export function checks(): Check[] {
   const result: Check[] = []
   const major = Number(process.versions.node.split(".")[0])
   result.push(check("node", major >= 24, process.versions.node, major >= 24 ? undefined : nodeHint()))
-  const mpv = findExecutable("mpv")
-  result.push(mpv ? check("mpv", true, versionOf(mpv, ["--version"], /mpv v?(\S+)/)) : check("mpv", false, "", installHint("mpv")))
-  const ffmpeg = findExecutable("ffmpeg")
-  result.push(ffmpeg ? check("ffmpeg", true, versionOf(ffmpeg, ["-version"], /ffmpeg version (\S+)/)) : check("ffmpeg", false, "", installHint("ffmpeg")))
-  const ytdlp = findExecutable("yt-dlp")
-  if (!ytdlp) result.push(check("yt-dlp", false, "", ytdlpHint()))
-  else {
-    // The verbose header lists the optional libraries without any network access.
-    const header = run(ytdlp, ["-v", "--ignore-config", "--simulate", ""])
-    const version = header.match(/yt-dlp version \S*?@?([\d.]+)/)?.[1] ?? versionOf(ytdlp, ["--version"], /(\S+)/)
-    const libraries = header.match(/Optional libraries: (.*)/)?.[1] ?? ""
-    result.push(check("yt-dlp", true, version))
-    const ejs = /yt_dlp_ejs/.test(libraries)
-    result.push(ejs ? check("yt-dlp-ejs", true, libraries.match(/yt_dlp_ejs-(\S+?)(,|$)/)?.[1] ?? "") : check("yt-dlp-ejs", false, "(YouTube's JavaScript challenges: without it there are no audio formats)", ytdlpHint()))
+  // mpv, ffmpeg and yt-dlp: the system's copy when it's recent enough, else ytm's own (src/deps.ts).
+  const hints: Record<Tool, string> = { mpv: installHint("mpv"), ffmpeg: installHint("ffmpeg"), "yt-dlp": ytdlpHint() }
+  for (const tool of TOOLS) {
+    const r = resolveTool(tool)
+    const skipped = r.skipped ? `; not ${r.skipped}` : ""
+    if (!r.path) {
+      result.push(check(tool, false, r.skipped ? `(${r.skipped})` : r.managedProblem ? `(ytm's copy: ${r.managedProblem})` : "", hints[tool]))
+      continue
+    }
+    result.push(check(tool, true, `${r.version ?? "?"}${r.source === "ytm" ? ` (ytm's copy${skipped})` : ""}`))
+    if (tool !== "yt-dlp") continue
+    // ytm's copy bundles yt-dlp-ejs and secretstorage; a system copy without yt-dlp-ejs isn't used.
+    const libraries = r.libraries
+    result.push(check("yt-dlp-ejs", true, libraries.match(/yt_dlp_ejs-(\S+?)(,|$)/)?.[1] ?? (r.source === "ytm" ? "(bundled)" : "")))
     if (process.platform === "linux") {
       const keyring = /secretstorage/.test(libraries)
       result.push(keyring ? check("secretstorage", true, "(reads Chrome's cookies)") : check("secretstorage", false, "(yt-dlp can't decrypt Chrome's cookies without it)", ytdlpHint()))

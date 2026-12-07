@@ -21,48 +21,31 @@ $ npx skills add ohernandezdev/ytmusic-tui
 ```
 
 That installs the `ytm-dj` skill into your coding agents (Claude Code, Codex, Cursor, Amp…).
-Then ask your agent for music: the first time, the skill installs the `ytm` CLI, tells you the
-exact command for any missing system package (it asks before anything that needs `sudo`), runs
-`ytm doctor`, signs you in with `ytm login` and registers the MCP server.
+Then ask your agent for music: the first time, the skill installs the `ytm` CLI (it brings its
+own player: nothing else to install), runs `ytm doctor`, signs you in with `ytm login` and
+registers the MCP server.
 
 ## Install by hand
 
-ytm needs Node.js ≥ 24, mpv, ffmpeg and yt-dlp (with `yt-dlp-ejs`). It runs on Linux and macOS;
-on Windows it runs inside WSL.
-
-### Linux
-
 ```console
-$ sudo apt install mpv ffmpeg                                        # Debian / Ubuntu (table below for Fedora, Arch)
-$ uv tool install yt-dlp --with yt-dlp-ejs --with secretstorage
 $ npm i -g @ohernandezdev/ytm
+$ ytm doctor
 ```
 
-### macOS
-
-```console
-$ brew install node mpv ffmpeg uv
-$ uv tool install yt-dlp --with yt-dlp-ejs
-$ npm i -g @ohernandezdev/ytm
-```
-
-### Windows
-
-Native Windows isn't supported yet (npm refuses to install ytm there). Use WSL 2: in PowerShell,
-`wsl --install -d Ubuntu`, restart, open Ubuntu and follow the Linux steps (install Node.js 24 in
-it first, from [nodejs.org](https://nodejs.org) or with `fnm install 24`). The player runs in
-Windows Terminal; sound goes through WSLg.
-
-### First run
+That's all: ytm needs Node.js ≥ 24 and nothing else. The first time it runs (`ytm`, `ytm doctor`,
+or any command that starts the player), it fetches the programs it plays with (mpv, yt-dlp and
+ffmpeg: about 107 MB, once), with one progress line:
 
 ```console
 $ ytm doctor
-ok  node 24.11.0
-ok  mpv 0.41.0
-ok  ffmpeg 8.0.1
-ok  yt-dlp 2026.11.23
-ok  yt-dlp-ejs 0.8.0
+ytm: downloading mpv 0.42.0, yt-dlp 2026.12.06, ffmpeg 9.1 (106.6 MB)… 45%
+ytm: mpv 0.42.0, yt-dlp 2026.12.06, ffmpeg 9.1 ready (106.6 MB in 6.4 s)
+ok  node 24.23.0
+ok  mpv 0.42.0 (ytm's copy)
+ok  yt-dlp 2026.12.06 (ytm's copy)
+ok  yt-dlp-ejs (bundled)
 ok  secretstorage (reads Chrome's cookies)
+ok  ffmpeg 9.1 (ytm's copy)
 --  account signed out — sign in: ytm login (or try YTM_DEMO=1 ytm)
 ok  terminal Ghostty · Bigger text: Ctrl+= now, or font-size = 14 in ~/.config/ghostty/config
 ok  images kitty graphics (Ghostty detected)
@@ -71,24 +54,53 @@ $ ytm login
 $ ytm
 ```
 
-`ytm doctor` prints the install command for anything missing on your system, and repairs what it
-can: cookies that stopped working (it signs in again with the browser you used last), sockets and
-pidfiles left by a daemon that's gone, a second daemon on the same runtime dir. A terminal asks
-first; `ytm doctor --fix` repairs without asking. `ytm help <command>` lists a command's flags;
-`ytm --version` prints the version. The requirements, per system:
+It runs on Linux (x64 and arm64) and macOS (15 or later for ytm's own mpv); on Windows it runs
+inside WSL: in PowerShell, `wsl --install -d Ubuntu`, restart, open Ubuntu, install Node.js 24 in
+it ([nodejs.org](https://nodejs.org) or `fnm install 24`) and the line above. The player runs in
+Windows Terminal; sound goes through WSLg.
+
+`npm i -g` failing with `EACCES` means npm's global prefix needs root: don't use `sudo npm`, run
+`npm config set prefix ~/.local` (with `~/.local/bin` on your PATH) and install again.
+
+### Where mpv, yt-dlp and ffmpeg come from
+
+For each one, ytm uses your system's copy when it's recent enough (mpv ≥ 0.34, ffmpeg ≥ 5,
+yt-dlp ≥ 2025.11.12 with `yt-dlp-ejs`), and otherwise its own copy in
+`~/.local/share/ytm/bin`. Its own copies are pinned in the package by version, URL, size and
+SHA-256, fetched over HTTPS only, and nothing runs unless the hash matches; a system copy is
+never touched. `ytm deps` shows where each one comes from; `ytm deps update` re-verifies ytm's
+copies and fetches again any that changed. Without a network, ytm says which of mpv, yt-dlp or
+ffmpeg is missing and how to install it by hand. `YTM_NO_DOWNLOAD=1` turns the fetching off.
+Details: [docs/PROVISIONING.md](docs/PROVISIONING.md).
+
+**Optional: use your system's copies.** If you'd rather have your package manager keep them up to
+date, install them and ytm picks them up instead:
 
 | | Debian / Ubuntu | Fedora | Arch | macOS |
 |---|---|---|---|---|
-| Node.js ≥ 24 | [nodejs.org](https://nodejs.org) or `fnm install 24` | [nodejs.org](https://nodejs.org) or `fnm install 24` | `sudo pacman -S nodejs npm` | `brew install node` |
 | mpv, ffmpeg | `sudo apt install mpv ffmpeg` | `sudo dnf install mpv ffmpeg-free` | `sudo pacman -S mpv ffmpeg` | `brew install mpv ffmpeg` |
 | yt-dlp | `uv tool install yt-dlp --with yt-dlp-ejs --with secretstorage` | same | same | `uv tool install yt-dlp --with yt-dlp-ejs` |
 
-(`pipx install yt-dlp && pipx inject yt-dlp yt-dlp-ejs secretstorage` works too.) yt-dlp needs
-`yt-dlp-ejs` to solve YouTube's JavaScript challenges (without it there are no audio formats) and,
-on Linux, `secretstorage` to decrypt Chrome's cookies. Distribution packages of yt-dlp are often
-too old. Linux is tested; macOS is audited but not yet tested on a Mac ([docs/PLATFORMS.md](docs/PLATFORMS.md)).
-`npm i -g` failing with `EACCES` means npm's global prefix needs root: don't use `sudo npm`, run
-`npm config set prefix ~/.local` (with `~/.local/bin` on your PATH) and install again.
+(`pipx install yt-dlp && pipx inject yt-dlp yt-dlp-ejs secretstorage` works too.) Distribution
+packages of yt-dlp are often too old or lack `yt-dlp-ejs`: ytm then keeps using its own.
+
+**Licenses of mpv, yt-dlp and ffmpeg.** ytm fetches these programs from their publishers onto
+your machine; it doesn't redistribute them, and each keeps its own license: mpv (GPL-2.0-or-later; on
+Linux the [pkgforge-dev/mpv-AppImage](https://github.com/pkgforge-dev/mpv-AppImage) build, on
+macOS and Windows [mpv.io](https://mpv.io)'s official builds), yt-dlp (Unlicense; the official
+[standalone builds](https://github.com/yt-dlp/yt-dlp/releases), which bundle Python and their
+dependencies under their own licenses) and ffmpeg (these builds are GPL-3.0-or-later;
+[ffmpeg.martin-riedl.de](https://ffmpeg.martin-riedl.de) on Linux and macOS,
+[eugeneware/ffmpeg-static](https://github.com/eugeneware/ffmpeg-static) on Windows).
+
+### Repairs
+
+`ytm doctor` repairs what it can: cookies that stopped working (it signs in again with the browser
+you used last), sockets and pidfiles left by a daemon that's gone, a second daemon on the same
+runtime dir, and a copy of mpv, yt-dlp or ffmpeg whose files changed. A terminal asks first;
+`ytm doctor --fix` repairs without asking (installing a system package always asks). `ytm help
+<command>` lists a command's flags; `ytm --version` prints the version. Linux is tested; macOS is
+audited but not yet tested on a Mac ([docs/PLATFORMS.md](docs/PLATFORMS.md)).
 
 Try it without an account: `YTM_DEMO=1 ytm` shows a made-up library (invented playlists of
 well-known songs) and plays without signing in.

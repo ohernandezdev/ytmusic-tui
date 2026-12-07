@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { findExecutable } from "./doctor.ts"
+import { toolEnv, toolPath } from "./deps.ts"
 import { stateDir } from "./paths.ts"
 import type { YTMusic } from "./ytmusic.ts"
 
@@ -32,7 +32,7 @@ export class FeatureStore {
   private music: YTMusic
   private cache: Record<string, Features>
   private pending = new Map<string, Promise<Features | null>>()
-  private ffmpeg = findExecutable("ffmpeg")
+  private ffmpeg = toolPath("ffmpeg")
   private dirty = false
 
   private resolve: ((id: string) => Promise<{ url: string; duration: number }>) | null
@@ -99,6 +99,7 @@ export class FeatureStore {
     const pcm = await new Promise<Int16Array>((resolve, reject) => {
       const child = spawn(this.ffmpeg!, ["-loglevel", "error", "-t", String(SECONDS), "-i", url, "-ac", "1", "-ar", String(RATE), "-f", "s16le", "-"], {
         stdio: ["ignore", "pipe", "ignore"],
+        env: toolEnv("ffmpeg", this.ffmpeg),
       })
       // One buffer of the clip's size, filled in place (the daemon's memory budget: six decodes'
       // chunks plus their concatenated copies made a ~35 MB spike during a DJ mood).

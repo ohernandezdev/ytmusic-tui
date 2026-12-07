@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import type { Image } from "tui"
-import { findExecutable } from "./doctor.ts"
+import { toolEnv, toolPath } from "./deps.ts"
 
 const PARALLEL = 4
 /** Art in memory is capped by bytes (≤ 8 MB in all); what's evicted reloads from the disk cache. */
@@ -85,7 +85,7 @@ export class Art {
   private failed = new Set<string>()
   private queue: Job[] = []
   private running = 0
-  private ffmpeg = findExecutable("ffmpeg")
+  private ffmpeg = toolPath("ffmpeg")
   private sources = new Map<string, Promise<string>>()
 
   private onReady: () => void
@@ -194,7 +194,7 @@ export class Art {
           "-frames:v", "1",
           "-f", "rawvideo", "-pix_fmt", "rgba", "-",
         ],
-        { stdio: ["ignore", "pipe", "ignore"] },
+        { stdio: ["ignore", "pipe", "ignore"], env: toolEnv("ffmpeg", this.ffmpeg) },
       )
       const chunks: Buffer[] = []
       const timer = setTimeout(() => child.kill("SIGKILL"), 20_000)

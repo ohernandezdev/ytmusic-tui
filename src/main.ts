@@ -6,12 +6,48 @@ import type { Tier, TierInfo } from "./tier.ts"
 
 const DEMO = /^(1|true|yes)$/i.test(process.env.YTM_DEMO ?? "")
 
+/**
+ * The player's first run: mpv, yt-dlp and ffmpeg before the screen opens (one progress line). What
+ * can't come stays on screen for a moment: the player then shows the mpv fault itself.
+ */
+async function toolsBeforeScreen(): Promise<void> {
+  const { prepareTools } = await import("./deps.ts")
+  const result = await prepareTools(process.stdout)
+  if (result.missing.some((m) => m.kind !== "disabled") && process.stdout.isTTY) await new Promise((r) => setTimeout(r, 2500))
+}
+
+/** `ytm deps`: where each tool comes from; `ytm deps update`: re-verify, repair, drop old copies. */
+async function deps(args: string[]): Promise<number> {
+  const d = await import("./deps.ts")
+  if (args[0] === "update") {
+    const { lines, ok } = await d.updateTools({ progress: d.progressPrinter(process.stdout) })
+    for (const line of lines) process.stdout.write(line + "\n")
+    return ok ? 0 : 1
+  }
+  if (args.length && !(args.length === 1 && args[0] === "--json")) {
+    process.stderr.write("Usage: ytm deps [update] [--json]\n")
+    return 2
+  }
+  const list = d.TOOLS.map((tool) => d.resolveTool(tool))
+  if (args.includes("--json")) {
+    process.stdout.write(JSON.stringify({ bin: d.binDir(), fetch: !d.fetchOff(), tools: list }, null, 2) + "\n")
+    return list.every((r) => r.path) ? 0 : 1
+  }
+  for (const r of list) {
+    if (r.path) process.stdout.write(`ok       ${r.tool.padEnd(7)} ${(r.version ?? "?").padEnd(11)} ${r.source === "ytm" ? "ytm's copy" : "system    "}  ${r.path}\n`)
+    else process.stdout.write(`missing  ${r.tool.padEnd(7)} ${"".padEnd(11)} ${r.skipped ? `not ${r.skipped}; ` : ""}ytm fetches it on first use (or: ytm deps update)\n`)
+  }
+  process.stdout.write(`ytm's copies live in ${d.binDir()}${d.fetchOff() ? " (YTM_NO_DOWNLOAD=1: fetching off)" : ""}\n`)
+  return list.every((r) => r.path) ? 0 : 1
+}
+
 async function login(args: string[]): Promise<number> {
   const { cookieHeader, exportCookies, loginNotice, notSignedInHelp } = await import("./auth.ts")
   const { detectTier } = await import("./tier.ts")
   const { YTMusic } = await import("./ytmusic.ts")
   const at = args.indexOf("--browser")
   const browser = at >= 0 ? (args[at + 1] ?? "chrome") : "chrome"
+  await (await import("./deps.ts")).prepareTools(process.stdout, ["yt-dlp"])
   process.stdout.write(`Reading your YouTube cookies from ${browser} (stays on this machine: ${cookiesPath()}, mode 0600)…\n${loginNotice(browser)}`)
   try {
     await exportCookies(browser)
@@ -43,6 +79,10 @@ async function doctor(args: string[]): Promise<number> {
   const { checks, passes } = await import("./doctor.ts")
   const { detectTier } = await import("./tier.ts")
   const { YTMusic } = await import("./ytmusic.ts")
+  // A first run fetches mpv, yt-dlp and ffmpeg here (the checks then see them).
+  const deps = await import("./deps.ts")
+  const ensured = await deps.ensureTools(deps.TOOLS, { progress: args.includes("--json") ? undefined : deps.progressPrinter(process.stdout) })
+  if (!args.includes("--json")) deps.reportMissing(ensured, process.stdout)
   const list = checks()
   let tier: (TierInfo & { error?: string }) | null = null
   if (DEMO) tier = await detectTier(new YTMusic(""), { demo: true })
@@ -61,7 +101,7 @@ async function doctor(args: string[]): Promise<number> {
   // cookies that exist but don't work (a signed-in request and a short stream request).
   const repair = await import("./repair.ts")
   const { lastBrowser } = await import("./auth.ts")
-  const findings = [...repair.orphans(), ...repair.daemonFindings()]
+  const findings = [...repair.orphans(), ...repair.daemonFindings(), ...repair.depsFindings(ensured.missing)]
   if (!DEMO) {
     const browser = lastBrowser()
     const music = new YTMusic(cookieHeader())
@@ -89,7 +129,8 @@ async function doctor(args: string[]): Promise<number> {
   const repairAll = async (): Promise<void> => {
     for (const f of findings) {
       if (!args.includes("--json")) process.stdout.write(`!!  ${f.text} — ${f.fix}\n`)
-      if (!f.apply || !(fix || (await ask(`    ${f.fix}?`)))) continue
+      // A system package (sudo) is always asked first, --fix or not.
+      if (!f.apply || !((fix && !f.confirm) || (await ask(`    ${f.fix}?`)))) continue
       try {
         await f.apply()
         fixed.set(f, "fixed")
@@ -123,6 +164,7 @@ async function doctor(args: string[]): Promise<number> {
 const USAGE = `Usage:
   ytm                         open the player
   ytm login [--browser chrome|chrome:"Profile 2"|firefox|safari|brave|edge] | logout | doctor [--fix] [--json]
+  ytm deps [update]           where mpv, yt-dlp and ffmpeg come from; update re-verifies ytm's copies
   ytm now | search "<q>" | play ["<q>"|--id <videoId>|--playlist <id|name>] [--next|--queue] | shuffle-play <id|name>
   ytm queue [list|add "<q>"|next "<q>"|rm <n>|mv <n> <to>|jump <n>|clear] | undo
   ytm pause | resume | toggle | next | prev | seek <s|+s|-s> | vol [<n>|+n|-n] | stop
@@ -157,7 +199,7 @@ async function main(): Promise<number> {
       return 0
     }
     process.stdout.write(USAGE)
-    return words[0] && !["login", "logout", "doctor", "daemon", "mcp", "agent", "dev", "keys", "fonts", "arcade"].includes(words[0]) ? 2 : 0
+    return words[0] && !["login", "logout", "doctor", "deps", "daemon", "mcp", "agent", "dev", "keys", "fonts", "arcade"].includes(words[0]) ? 2 : 0
   }
   // macOS: Homebrew's bin for mpv, ffmpeg and yt-dlp, and for the daemon this process may start.
   const { childPath } = await import("./doctor.ts")
@@ -166,6 +208,7 @@ async function main(): Promise<number> {
   switch (command) {
     case undefined: {
       ;(await import("./launch.ts")).capTui()
+      await toolsBeforeScreen()
       const { start } = await import("./tui/app.ts")
       return start()
     }
@@ -175,6 +218,7 @@ async function main(): Promise<number> {
       if (rest[0] === "calibrate" && rest.length === 1) return (await import("./arcade/calibrate.ts")).calibrate()
       if (!rest.length && process.stdin.isTTY && process.stdout.isTTY) {
         ;(await import("./launch.ts")).capTui()
+        await toolsBeforeScreen()
         const { start } = await import("./tui/app.ts")
         return start({ arcade: true })
       }
@@ -189,6 +233,8 @@ async function main(): Promise<number> {
       return 0
     case "doctor":
       return doctor(rest)
+    case "deps":
+      return deps(rest)
     case "daemon": {
       const { runDaemon } = await import("./daemon.ts")
       const { startDetached } = await import("./launch.ts")
@@ -196,6 +242,8 @@ async function main(): Promise<number> {
         await startDetached()
         return 0
       }
+      // Run by hand (startDetached already did this): the tools first, progress on stderr.
+      await (await import("./deps.ts")).prepareTools(process.stderr)
       return runDaemon()
     }
     case "mcp": {

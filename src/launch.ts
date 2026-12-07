@@ -50,6 +50,10 @@ export function isNode(execPath: string): boolean {
 /** Starts the daemon in the background and waits until it answers. */
 export async function startDetached(): Promise<void> {
   if (await daemonAlive()) return
+  // mpv, yt-dlp and ffmpeg before the daemon (it must answer within 8 s): a first run downloads
+  // them here, with one progress line on stderr (stdout may be the MCP protocol).
+  const { prepareTools } = await import("./deps.ts")
+  await prepareTools(process.stderr)
   // main.ts from a checkout, main.js from the npm package's dist/.
   const main = join(import.meta.dirname, import.meta.filename.endsWith(".ts") ? "main.ts" : "main.js")
   // From a native build, process.execPath is the build itself: the daemon runs on Node.

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process"
 import { toolCookies } from "./config.ts"
-import { findExecutable } from "./doctor.ts"
+import { jsRuntimes, toolPath } from "./deps.ts"
 import { runtimeDir } from "./paths.ts"
 
 const PREFETCH_PARALLEL = 2
@@ -25,7 +25,7 @@ export class Streams {
   private known = new Map<string, { url: Promise<string>; expires: number }>()
   private waiting: string[] = []
   private running = 0
-  private ytdlp = findExecutable("yt-dlp")
+  private ytdlp = toolPath("yt-dlp")
   private cookies: string | null
   private fast: ((id: string) => Promise<string>) | null
 
@@ -111,7 +111,7 @@ export class Streams {
   private run(id: string, extra: string[]): Promise<string> {
     const ytdlp = this.ytdlp
     if (!ytdlp) return Promise.reject(new Error("yt-dlp not found"))
-    const args = ["-f", this.format(), "-g", "--js-runtimes", "node", "--no-warnings", "--no-playlist", ...extra]
+    const args = ["-f", this.format(), "-g", "--js-runtimes", jsRuntimes(), "--no-warnings", "--no-playlist", ...extra]
     // A copy: yt-dlp rewrites the file it's given (config.ts toolCookies).
     if (this.cookies) args.push("--cookies", toolCookies(this.cookies, runtimeDir()))
     args.push(`https://music.youtube.com/watch?v=${id}`)

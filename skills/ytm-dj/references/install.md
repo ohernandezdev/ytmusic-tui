@@ -4,8 +4,8 @@ Follow these steps in order on the user's machine. ytm runs on Linux (tested) an
 (untested). Windows isn't supported: suggest WSL.
 
 **Never run `sudo` without asking.** Show the exact command, say what it installs, and run it
-only after the user agrees (or let them run it). Commands without `sudo` (npm, uv, pipx, brew)
-can run directly.
+only after the user agrees (or let them run it). Commands without `sudo` (npm, brew) can run
+directly. Normally none is needed: `npm i -g @ohernandezdev/ytm` brings everything else.
 
 ## 1. The CLI
 
@@ -19,49 +19,28 @@ command -v ytm || npm i -g @ohernandezdev/ytm
   with `npx -y @ohernandezdev/ytm` instead of `ytm`). Install it for daily use and for the MCP
   server.
 
-## 2. System requirements
+## 2. Requirements (ytm brings them)
 
 ```sh
 ytm doctor
 ```
 
-It prints one line per requirement (`ok` or `missing` with the install command for this system)
-and exits 1 when one is missing. `ytm doctor --json` gives the same as JSON (`checks[].fix`). It
-needs:
+The first run fetches what ytm plays with (mpv, yt-dlp with yt-dlp-ejs, ffmpeg: about 107 MB,
+once, into `~/.local/share/ytm/bin`, each pinned by SHA-256), unless the system already has a
+recent-enough copy, which it uses instead. It prints one progress line, then one line per
+requirement (`ok` or `missing`) and exits 1 when one is missing. `ytm doctor --json` gives the
+same as JSON (`checks[].fix`). Only Node.js ≥ 24 must be there already: `node -v`; if older, from
+[nodejs.org](https://nodejs.org), `fnm install 24`, `sudo pacman -S nodejs npm` (Arch) or
+`brew install node` (macOS).
 
-| Requirement | Why |
-|---|---|
-| Node.js ≥ 24 | runs ytm |
-| mpv | plays the audio |
-| ffmpeg | decodes the stream for the visualizers and the DJ's energy measure |
-| yt-dlp with `yt-dlp-ejs` | resolves streams; without `yt-dlp-ejs` YouTube offers no audio formats |
-| `secretstorage` (Linux) | lets yt-dlp decrypt Chrome's cookies for `ytm login` |
+When a line still says `missing`:
 
-The commands, per system (`ytm doctor` picks the right one):
-
-| System | Node.js ≥ 24 | mpv + ffmpeg |
-|---|---|---|
-| Debian, Ubuntu (apt) | `node -v`; if older, from [nodejs.org](https://nodejs.org) or `fnm install 24` | `sudo apt install mpv ffmpeg` |
-| Fedora (dnf) | same as above | `sudo dnf install mpv ffmpeg-free` |
-| Arch (pacman) | `sudo pacman -S nodejs npm` | `sudo pacman -S mpv ffmpeg` |
-| macOS (Homebrew) | `brew install node` | `brew install mpv ffmpeg` |
-
-yt-dlp: distribution packages are often too old and lack the challenge solver. Install it per
-user with uv or pipx (no sudo):
-
-```sh
-# Linux
-uv tool install yt-dlp --with yt-dlp-ejs --with secretstorage
-# or
-pipx install yt-dlp && pipx inject yt-dlp yt-dlp-ejs secretstorage
-
-# macOS
-uv tool install yt-dlp --with yt-dlp-ejs
-```
-
-No uv or pipx? `curl -LsSf https://astral.sh/uv/install.sh | sh` (uv, no sudo), or the
-package: `sudo apt install pipx` / `sudo dnf install pipx` / `sudo pacman -S python-pipx` /
-`brew install uv`.
+- **No network, or a blocked one**: ytm says which of mpv, yt-dlp or ffmpeg it couldn't fetch. Run `ytm doctor` again once
+  the network is back, or install the system's copy (the line's command).
+- **No ytm build for this system** (ffmpeg on Alpine, mpv on macOS older than 15, a Linux older
+  than glibc 2.35 for ffmpeg): `ytm doctor --fix` offers the system's package in one prompt
+  (it needs `sudo`: ask the user first, as always).
+- `ytm deps` shows where each tool comes from; `ytm deps update` re-verifies ytm's copies.
 
 Run `ytm doctor` again until every line is `ok` (the `account` line may say `signed out`: that's
 the next step, not a failure).

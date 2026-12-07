@@ -9,7 +9,7 @@ import { connect, type Socket } from "node:net"
 import { rmSync } from "node:fs"
 import { join } from "node:path"
 import { runtimeDir } from "../paths.ts"
-import { findExecutable } from "../doctor.ts"
+import { toolPath } from "../deps.ts"
 import { offsetFromTaps } from "./game.ts"
 import { saveArcadeSettings } from "./store.ts"
 
@@ -33,7 +33,7 @@ export interface CalibrateIo {
 /** Runs the calibration; the exit code (0 saved, 1 too few taps or no mpv, 130 aborted). */
 export async function calibrate(io: CalibrateIo = { input: process.stdin, output: process.stdout }): Promise<number> {
   const out = (s: string) => void io.output.write(s)
-  const mpv = findExecutable("mpv")
+  const mpv = toolPath("mpv")
   if (!mpv) {
     out("mpv not found: ytm doctor says how to install it.\n")
     return 1

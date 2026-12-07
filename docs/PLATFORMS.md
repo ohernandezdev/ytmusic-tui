@@ -52,7 +52,7 @@ Line numbers are on this branch (feat/macos); "was" points at main before it.
 | T2 | src/doctor.ts:54, src/main.ts:93 | children inherit the session PATH | mpv runs yt-dlp, yt-dlp runs `node` (`--js-runtimes node`), and none of them search Homebrew's dir. | **Fixed.** `childPath()`: on macOS PATH gets the missing extra dirs and this Node's directory appended, once, at startup (so the daemon, mpv and yt-dlp inherit it). Linux PATH unchanged. |
 | T3 | src/doctor.ts:24 | — | — | **Fixed** for Windows: `findExecutable` tries PATHEXT (`mpv.exe`). |
 | T4 | src/launch.ts:32 (was :35) | `/(^|\/)node$/` on execPath | Same. Windows: `node.exe` and `\` failed it, so the daemon would run on a PATH lookup. | **Fixed.** `isNode()` on the basename; `windowsHide: true` on the detached daemon (no console window on Windows, ignored elsewhere). |
-| T5 | src/launch.ts:16 | glibc `MALLOC_*` for the daemon | libmalloc ignores them. | Fine as is. Memory on macOS: the owner's run of `ytm now` / Activity Monitor (§5 step 9). |
+| T5 | src/launch.ts:16 | glibc `MALLOC_*` for the daemon | libmalloc ignores them. | Fine as is. Memory on macOS: the owner's run of `ytm now` / Activity Monitor (§5 step 10). |
 
 ### D: `ytm doctor`
 
@@ -80,7 +80,7 @@ Line numbers are on this branch (feat/macos); "was" points at main before it.
 | S1 | src/daemon.ts:47, src/tui/app.ts:2463 | SIGTERM/SIGINT/SIGHUP: same on macOS. Windows can't deliver SIGTERM to Node (`kill` there terminates): §4 W3. |
 | S2 | src/player.ts:97, :307 | mpv is SIGKILLed when the daemon exits, SIGTERM then SIGKILL on quit: same on macOS. |
 | S3 | src/launch.ts:45 | `detached: true` makes the daemon a process group leader on macOS too (test/helpers.ts kills `-pid`). |
-| S4 | — | No `open` / `xdg-open` anywhere in runtime code (grep): nothing to branch. Needs the Mac: whether mpv (`--no-video --idle`) shows a Dock icon (§5 step 6). |
+| S4 | — | No `open` / `xdg-open` anywhere in runtime code (grep): nothing to branch. Needs the Mac: whether mpv (`--no-video --idle`) shows a Dock icon (§5 step 7). |
 
 ### F: fonts (src/fonts.ts belongs to feat/fidelity: report only, §3)
 
@@ -173,27 +173,41 @@ window (keeps the window's own frame). Put them in `docs/screens/macos/` with th
 
 1. **Install.**
    ```sh
-   brew install node mpv ffmpeg uv
-   uv tool install yt-dlp --with yt-dlp-ejs
    npm i -g @ohernandezdev/ytm      # or, from a checkout: npm link
    ```
-   (Node must be ≥ 24: `node -v`.)
-2. **Doctor.** `ytm doctor` → every requirement `ok`, no `secretstorage` line, a `--  keys` line
-   naming your terminal's Option setting. Screenshot `doctor.png`. Then also from a minimal PATH,
-   the way an app from the Dock starts it: `env -i HOME="$HOME" PATH=/usr/bin:/bin "$(which node)" "$(which ytm)" doctor` → still `ok` for mpv, ffmpeg and yt-dlp.
-3. **Login with Chrome.** `ytm login` → it warns about the Keychain; macOS asks for "Chrome Safe
+   (Node must be ≥ 24: `node -v`.) Nothing else: ytm brings mpv, yt-dlp and ffmpeg
+   (docs/PROVISIONING.md).
+2. **ytm's own tools** (the macOS builds in src/deps-manifest.ts: mpv.io's `macos-15-arm` /
+   `macos-15-intel` app, `yt-dlp_macos`, martin-riedl.de's ffmpeg 9.1). In a fresh HOME with
+   Homebrew off PATH, so ytm can't use a brew copy:
+   ```sh
+   H=$(mktemp -d); N=$(dirname "$(which node)")
+   env -i HOME="$H" PATH="/usr/bin:/bin:$N" TERM="$TERM" "$(which ytm)" doctor
+   ```
+   → `ytm: downloading mpv 0.42.0, yt-dlp 2026.12.06, ffmpeg 9.1 (…)`, then `ready`, then `ok`
+   for mpv, yt-dlp, yt-dlp-ejs and ffmpeg, each `(ytm's copy)`. Screenshot `deps-doctor.png`.
+   Write down: any Gatekeeper dialog ("can't be opened", "unidentified developer": a finding),
+   and the time it took. Then, same `env -i …`: `"$(which ytm)" deps` (paths under
+   `$H/.local/share/ytm/bin`), `YTM_DEMO=1 "$(which ytm)" play "daft punk get lucky"` → sound
+   through the Mac's output (mpv from the .app), `"$(which ytm)" now`, `"$(which ytm)" seek 60`,
+   `"$(which ytm)" eq "Full Bass"`, then `"$(which ytm)" stop` and `rm -rf "$H"`.
+3. **Doctor with your own setup.** `ytm doctor` → every requirement `ok`, no `secretstorage` line, a `--  keys` line
+   naming your terminal's Option setting. Screenshot `doctor.png`. If Homebrew has mpv, ffmpeg or
+   yt-dlp (with yt-dlp-ejs) recent enough, those lines name no "(ytm's copy)": ytm uses yours.
+   Then also from a minimal PATH, the way an app from the Dock starts it: `env -i HOME="$HOME" PATH=/usr/bin:/bin "$(which node)" "$(which ytm)" doctor` → still `ok` for mpv, ffmpeg and yt-dlp.
+4. **Login with Chrome.** `ytm login` → it warns about the Keychain; macOS asks for "Chrome Safe
    Storage": choose Always Allow → "Signed in as … (Premium)". Screenshot the prompt (`keychain.png`).
    Then `ytm logout`, run `ytm login` again and choose **Deny** once: the message must say to
    choose Allow. Finish signed in.
-4. **Login with Safari.** `ytm login --browser safari` without Full Disk Access → the error says how
+5. **Login with Safari.** `ytm login --browser safari` without Full Disk Access → the error says how
    to grant it (`safari-fda.png`). Grant it to the terminal (System Settings › Privacy & Security ›
    Full Disk Access), quit and reopen the terminal, run it again → signed in.
-5. **Play from the CLI.** `ytm play "daft punk get lucky"`, `ytm now`, `ytm pause`, `ytm resume`,
+6. **Play from the CLI.** `ytm play "daft punk get lucky"`, `ytm now`, `ytm pause`, `ytm resume`,
    `ytm next`, `ytm vol 30`. Audio plays through the Mac's output.
-6. **Daemon and mpv.** `ls ~/.local/state/ytm/run/` → `ytm.sock` and `ytm.pid` (not in $TMPDIR).
+7. **Daemon and mpv.** `ls ~/.local/state/ytm/run/` → `ytm.sock` and `ytm.pid` (not in $TMPDIR).
    Check the Dock while music plays: an mpv icon there is a finding (`dock.png` if so). `ytm quit`
    → `pgrep -l mpv` prints nothing.
-7. **The TUI, per terminal**, at 160×48 or larger (Desktop layout) and once at 100×30 (Laptop):
+8. **The TUI, per terminal**, at 160×48 or larger (Desktop layout) and once at 100×30 (Laptop):
    `ytm`, play something, open the visualizer (Alt+V), the queue (Alt+E), Settings › Images.
    - **Terminal.app**: first `echo $COLORTERM $TERM_PROGRAM_VERSION` (write it down). Screenshot
      `terminal-desktop.png`, `terminal-laptop.png`. Look at: the cover (sextants or tofu?), colors
@@ -203,16 +217,16 @@ window (keeps the window's own frame). Put them in `docs/screens/macos/` with th
      (sixel): placed right, or offset/scrolling? Then Images `sextant` for comparison.
    - **Ghostty**: `ghostty-desktop.png`, `ghostty-laptop.png`: should match Linux Ghostty (kitty
      covers). Alt keys with `macos-option-as-alt = left`.
-8. **Fonts.** `ytm fonts install` in Terminal.app, reopen, Settings › Icons `nerd`: icons drawn?
+9. **Fonts.** `ytm fonts install` in Terminal.app, reopen, Settings › Icons `nerd`: icons drawn?
    (Expected to fail until §3.1 lands; screenshot `fonts-terminal.png` either way.)
-9. **Agent.** `ytm agent install` → `~/.claude/skills/ytm-dj` links to the package's skill and
+10. **Agent.** `ytm agent install` → `~/.claude/skills/ytm-dj` links to the package's skill and
    `claude mcp list` shows `ytm`. In Claude Code: "put some focus music on". For Claude Desktop
    (a GUI app with a minimal PATH), register `"command": "/opt/homebrew/bin/node", "args":
    ["/opt/homebrew/bin/ytm", "mcp"]` (Intel: /usr/local/bin) and ask for music there too.
-10. **Tests.** In a checkout: `npm ci && npm test` (the 9 account tests need your login) and
+11. **Tests.** In a checkout: `npm ci && npm test` (the 9 account tests need your login) and
     `npm run check:macos`. Send the summary lines (`ℹ pass`, `ℹ fail`) and any failure. Memory
     budgets (test/memory.test.ts) are calibrated on Linux: send the numbers it prints even if green.
-11. **Media keys** (§6). Music playing, TUI closed: the keyboard's play/pause, next, previous
+12. **Media keys** (§6). Music playing, TUI closed: the keyboard's play/pause, next, previous
     (F7–F9 on a Mac keyboard; the Keychron's own keys) act on ytm (`ytm now` says so). Control
     Center › Now Playing shows "Title — Artist" (`now-playing.png`). Play something in Music.app
     for a second, then come back to ytm and press play: who gets the key? Then

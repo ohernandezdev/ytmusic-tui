@@ -2,7 +2,8 @@ import { type ChildProcess, spawn } from "node:child_process"
 import { existsSync, rmSync } from "node:fs"
 import { connect, type Socket } from "node:net"
 import { join } from "node:path"
-import { findExecutable, installHint } from "./doctor.ts"
+import { caFile, jsRuntimes, toolPath } from "./deps.ts"
+import { installHint } from "./doctor.ts"
 import { toolCookies } from "./config.ts"
 import { ipcDir, runtimeDir } from "./paths.ts"
 import { HLS_FORMAT } from "./stream.ts"
@@ -64,7 +65,7 @@ export class Player {
     this.cookies = cookies
     this.events = events
     this.volume = volume
-    this.available = findExecutable("mpv") !== null
+    this.available = toolPath("mpv") !== null
     instances++
     const name = instances === 1 ? `ytm-${process.pid}.sock` : `ytm-${process.pid}-${instances}.sock`
     this.socketPath = join(ipcDir(name), name)
@@ -74,11 +75,11 @@ export class Player {
   start(): Promise<void> {
     if (this.ready) return this.ready
     this.ready = new Promise<void>((resolve, reject) => {
-      const mpv = findExecutable("mpv")
+      const mpv = toolPath("mpv")
       if (!mpv) return reject(new Error(`mpv not found: ${installHint("mpv")}`))
       rmSync(this.socketPath, { force: true })
-      const ytdlp = findExecutable("yt-dlp")
-      const raw = ["js-runtimes=node"]
+      const ytdlp = toolPath("yt-dlp")
+      const raw = [`js-runtimes=${jsRuntimes()}`]
       // A copy: yt-dlp rewrites the file it's given (config.ts toolCookies).
       if (this.cookies) raw.unshift(`cookies=${toolCookies(this.cookies, runtimeDir())}`)
       const args = [
@@ -98,6 +99,9 @@ export class Player {
         `--ytdl-raw-options=${raw.join(",")}`,
       ]
       if (ytdlp) args.push(`--script-opts=ytdl_hook-ytdl_path=${ytdlp}`)
+      // ytm's own mpv (src/deps.ts): its curl checks HTTPS against a CA file in its build's path.
+      const ca = caFile("mpv", mpv)
+      if (ca) args.push(`--tls-ca-file=${ca}`)
       if (this.af) args.push(`--af=${this.af}`)
       // macOS and Windows: mpv takes the media keys unless told not to (Linux: the session bus does).
       if (!this.mediaKeys && process.platform !== "linux") args.push("--input-media-keys=no")

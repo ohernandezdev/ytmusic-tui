@@ -61,7 +61,8 @@
     "check:xtermjs": "node scripts/hover-xtermjs.ts",
     "guard:isolation": "node scripts/isolation-guard.ts",
     "check:images": "node scripts/resize-ghostty.ts",
-    "release:check": "node scripts/release-check.ts"
+    "release:check": "node scripts/release-check.ts",
+    "deps:check": "node --test test/deps-manifest.test.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

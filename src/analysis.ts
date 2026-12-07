@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process"
-import { findExecutable } from "./doctor.ts"
+import { toolEnv, toolPath } from "./deps.ts"
 
 export const RATE = 22050
 export const FFT_SIZE = 2048
@@ -109,6 +109,7 @@ export class Pcm {
     const http = /^https?:/.test(this.url) ? ["-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "4"] : []
     const child = spawn(this.ffmpeg, ["-loglevel", "error", ...http, ...seek, "-i", this.url, "-ac", "1", "-ar", String(RATE), "-f", "s16le", "-"], {
       stdio: ["ignore", "pipe", "pipe"],
+      env: toolEnv("ffmpeg", this.ffmpeg),
     })
     this.process = child
     child.stdout!.on("data", (chunk: Buffer) => {
@@ -171,7 +172,7 @@ export class Pcm {
 /** The PCM of the tracks around the current one: current, previous and next. */
 export class PcmStore {
   private map = new Map<string, Pcm>()
-  private ffmpeg = findExecutable("ffmpeg")
+  private ffmpeg = toolPath("ffmpeg")
 
   /** Called when a decode fails: (id, failure) → a fresh URL to retry once, or null. */
   onFail: ((id: string, failure: { code: number | null; stderr: string }) => Promise<string | null>) | null = null

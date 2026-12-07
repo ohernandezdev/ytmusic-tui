@@ -4,6 +4,10 @@ import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 
 export const ROOT = resolve(import.meta.dirname, "..")
+
+// The tests never download mpv, yt-dlp or ffmpeg (docs/PROVISIONING.md): the machine's own copies,
+// or a tool missing on purpose (test/faults.test.ts), stay that way.
+process.env.YTM_NO_DOWNLOAD ??= "1"
 export const YTM = join(ROOT, "bin", "ytm")
 
 /**

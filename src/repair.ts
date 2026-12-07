@@ -4,15 +4,18 @@
  * runtime dir, and test or dev daemons from another checkout using the user's runtime dir.
  * Each finding carries its fix; `ytm doctor --fix` applies them, a terminal asks first.
  */
-import { execFile } from "node:child_process"
+import { execFile, spawnSync } from "node:child_process"
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { hasCookies, toolCookies } from "./config.ts"
-import { findExecutable } from "./doctor.ts"
+import { binDir, DepsError, systemHint, type Tool, ensureTools, forgetResolved, installDir, installTool, jsRuntimes, progressPrinter, resolveTool, TOOLS, toolPath, verifyManaged } from "./deps.ts"
+import { packageManager } from "./doctor.ts"
 import { ipcDir, pickRuntimeDir, runtimeCandidates, runtimeDir } from "./paths.ts"
 
 export interface Finding {
-  id: "cookies" | "orphan" | "extra-daemon" | "foreign-daemon"
+  id: "cookies" | "orphan" | "extra-daemon" | "foreign-daemon" | "deps" | "deps-system"
+  /** Asked even with --fix (it runs the system's package manager). */
+  confirm?: boolean
   /** What's wrong, in plain words. */
   text: string
   /** What the fix does ("" when there's nothing to run). */
@@ -142,10 +145,10 @@ export async function cookieFinding(probe: () => Promise<string>, stream: () => 
 
 /** A short stream request with the saved cookies (a private copy): the HLS manifest's HTTP status. */
 export function streamStatus(cookies: string, id = "4D7u5KF7SP8"): Promise<number> {
-  const ytdlp = findExecutable("yt-dlp")
+  const ytdlp = toolPath("yt-dlp")
   if (!ytdlp) return Promise.resolve(0)
   return new Promise((done) => {
-    execFile(ytdlp, ["-f", "234/bestaudio[protocol^=m3u8]/bestaudio", "-g", "--js-runtimes", "node", "--no-warnings", "--cookies", toolCookies(cookies, runtimeDir()), `https://music.youtube.com/watch?v=${id}`], { timeout: 45_000 }, (error, stdout, stderr) => {
+    execFile(ytdlp, ["-f", "234/bestaudio[protocol^=m3u8]/bestaudio", "-g", "--js-runtimes", jsRuntimes(), "--no-warnings", "--cookies", toolCookies(cookies, runtimeDir()), `https://music.youtube.com/watch?v=${id}`], { timeout: 45_000 }, (error, stdout, stderr) => {
       const url = String(stdout).split("\n").find((l) => l.startsWith("http"))
       if (!url) return done(/403|forbidden/i.test(String(stderr)) ? 403 : /401|sign in/i.test(String(stderr)) ? 401 : 0)
       fetch(url, { headers: { Range: "bytes=0-1023" } })
@@ -157,4 +160,66 @@ export function streamStatus(cookies: string, id = "4D7u5KF7SP8"): Promise<numbe
       void error
     })
   })
+}
+
+/** The system's install command for a tool, as `ytm doctor --fix` runs it (no second prompt). */
+export function systemInstall(tool: string, pm = packageManager()): string | null {
+  if (tool === "yt-dlp") return pm === "brew" ? "brew install yt-dlp" : null
+  const pkg = tool === "ffmpeg" && pm === "dnf" ? "ffmpeg-free" : tool
+  if (pm === "apt") return `sudo apt-get install -y ${pkg}`
+  if (pm === "dnf") return `sudo dnf install -y ${pkg}`
+  if (pm === "pacman") return `sudo pacman -S --noconfirm ${pkg}`
+  if (pm === "brew") return `brew install ${pkg}`
+  return null
+}
+
+/**
+ * ytm's copies of mpv, yt-dlp and ffmpeg: one whose files changed since ytm verified them is
+ * downloaded again; a tool still missing (no build for this system, or one that doesn't run here)
+ * is offered through the system's package manager, asked first even with --fix.
+ */
+export function depsFindings(missing: { tool: Tool; kind: DepsError["kind"] }[] = [], root = binDir()): Finding[] {
+  const out: Finding[] = []
+  for (const tool of TOOLS) {
+    const r = resolveTool(tool)
+    if (r.source === "system") continue
+    // Offline or a refused download: the line above says to connect and run it again.
+    if (missing.some((m) => m.tool === tool && (m.kind === "offline" || m.kind === "checksum"))) continue
+    const dir = installDir(tool, undefined, root)
+    if (r.source === "ytm" || (dir && existsSync(dir))) {
+      const check = verifyManaged(tool, root)
+      if (check.ok) continue
+      out.push({
+        id: "deps",
+        text: `ytm's copy of ${tool}: ${check.problem}`,
+        fix: "download it again",
+        apply: async () => {
+          if (dir) rmSync(dir, { recursive: true, force: true })
+          forgetResolved()
+          await installTool(tool, { root })
+        },
+      })
+      continue
+    }
+    const command = systemInstall(tool)
+    out.push({
+      id: "deps-system",
+      text: `${tool} is missing${r.skipped ? ` (not ${r.skipped})` : ""}`,
+      fix: command ? `install it: ${command}` : `install it: ${systemHint(tool)}`,
+      confirm: true,
+      ...(command
+        ? {
+            apply: async () => {
+              // ytm's own copy first (a network that came back); the system's package if that fails.
+              const got = await ensureTools([tool], { root, progress: progressPrinter(process.stdout) })
+              if (!got.missing.length) return
+              const run = spawnSync(command, { shell: true, stdio: "inherit" })
+              forgetResolved()
+              if (run.status !== 0) throw new DepsError(`${command} exited ${run.status}`, tool, "broken")
+            },
+          }
+        : {}),
+    })
+  }
+  return out
 }

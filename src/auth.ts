@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { configDir, cookiesPath, hasCookies, writePrivate } from "./config.ts"
-import { findExecutable } from "./doctor.ts"
+import { jsRuntimes, systemHint, toolPath } from "./deps.ts"
 
 const KEEP = ["youtube.com", "google.com"]
 
@@ -110,8 +110,8 @@ export function notSignedInHelp(browser: string, platform = process.platform): s
 /** Exports the browser's cookies with yt-dlp and saves the YouTube/Google ones. */
 export async function exportCookies(browser: string): Promise<void> {
   browser = resolveBrowser(browser)
-  const ytdlp = findExecutable("yt-dlp")
-  if (!ytdlp) throw new Error("yt-dlp not found: install it (pipx install yt-dlp)")
+  const ytdlp = toolPath("yt-dlp")
+  if (!ytdlp) throw new Error(`yt-dlp not found: run ytm doctor (or install it: ${systemHint("yt-dlp")})`)
   const dir = mkdtempSync(join(tmpdir(), "ytm-login-"))
   const tmp = join(dir, "cookies.txt")
   try {
@@ -122,7 +122,7 @@ export async function exportCookies(browser: string): Promise<void> {
           "--cookies-from-browser", browser,
           "--cookies", tmp,
           "--skip-download", "--simulate", "--no-warnings",
-          "--js-runtimes", "node",
+          "--js-runtimes", jsRuntimes(),
           "https://music.youtube.com/",
         ],
         { timeout: 120_000 },

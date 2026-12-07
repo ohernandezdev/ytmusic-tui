@@ -11,7 +11,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import type { Image } from "tui"
 import { ByteLru } from "../../art.ts"
-import { findExecutable } from "../../doctor.ts"
+import { resolveTool } from "../../deps.ts"
 import { FILLED, LUCIDE } from "./lucide.ts"
 
 const PARALLEL = 6
@@ -43,7 +43,8 @@ export class IconImages {
   private failed = new Map<string, { n: number; at: number }>()
   private queue: (() => Promise<void>)[] = []
   private running = 0
-  private ffmpeg = findExecutable("ffmpeg")
+  // SVG needs ffmpeg's librsvg: ytm's own ffmpeg has none (docs/PROVISIONING.md), so the glyphs stay.
+  private ffmpeg = ((r) => (r.source === "system" ? r.path : null))(resolveTool("ffmpeg"))
   private onReady: () => void
   private makeImage: (pixels: Uint8Array, width: number, height: number) => Image
 

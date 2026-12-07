@@ -130,6 +130,8 @@ const runEnv: Record<string, string> = {
   YTM_VOLUME: "0",
   YTM_DEMO: "1",
   YTM_LANG: "en",
+  // The machine's own tools (linked above): release:check never downloads anything.
+  YTM_NO_DOWNLOAD: "1",
 }
 function ytm(args: string[], timeout = 60_000): { code: number | null; out: string } {
   const r = spawnSync(ytmBin, args, { cwd: work, env: runEnv, encoding: "utf8", timeout })

@@ -160,10 +160,11 @@ test("no download or offline feature is offered anywhere", () => {
   ]
   for (const file of files) {
     const text = readFileSync(join(ROOT, file), "utf8")
-    // "download" may appear only to say there is none, or in yt-dlp's own flag names.
+    // "download" may appear only to say there is none, in yt-dlp's own flag names, or for the
+    // player's own programs ytm fetches on first run (docs/PROVISIONING.md: "downloading mpv …").
     for (const line of text.split("\n")) {
       if (!/\b(download|offline)/i.test(line)) continue
-      assert.match(line, /no download|doesn't download|does not download|never download|--skip-download|downloaded once|no offline/i, `${file}: ${line}`)
+      assert.match(line, /no download|doesn't download|does not download|never download|--skip-download|downloaded once|no offline|downloading (mpv|yt-dlp|ffmpeg) \d|YTM_NO_DOWNLOAD/i, `${file}: ${line}`)
     }
   }
 })
