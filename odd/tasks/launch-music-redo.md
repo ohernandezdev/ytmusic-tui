@@ -29,7 +29,17 @@ bar boundary, outside vocals, with 300–500 ms fades / equal-power crossfades, 
 5. Deliver, credits, GIFs, commit, fast-forward main.
 
 ## Evidence
-(filled in as it lands)
+- Songs analyzed: Reset 130.4 bpm, Otra Noche en Miami 90.9 bpm, Flower 125 bpm. Flower's chorus
+  has singing (or its tail/breath, -12 dB rel.) at every downbeat but its start: Flower plays
+  from its drop (49.54 → 64.78). Miami's clean chorus downbeats: 82.68, 88.00, 93.34.
+- Cue timing (calib.py): recorded audio ~175 ms behind mpv's clock; LEAD_MS = -95 → visualizer
+  changes within -6..+74 ms of the downbeat (hero a, b).
+- QA (qa.py): all four at -14.0 LUFS, TP -1.2..-4.3 dBTP, no silence, every cut 0 ms from a
+  downbeat (beat_this grid, 20 ms resolution), no singing in any fade window.
+- Found: a TUI theme change reloads the settings and YTM_LANG wins over a language switched
+  live (src/ui/settings.ts loadUi): the stage leaves YTM_LANG unset for hero b.
+- Machine noise: another session's 16-process CPU stress delayed the Now Playing repaint by
+  1.2 s; YouTube then started asking signed-out requests to sign in (bot check).
 
 ## Next step
-Task 1.
+Done: four videos delivered and QA'd; commits kept local until the coordinator says how to land them.

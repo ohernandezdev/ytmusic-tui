@@ -1,6 +1,6 @@
 # ytm
 
-![ytm in Ghostty playing an NCS song: Now Playing with the cover art, then the terrain and spectrum visualizers full screen](docs/media/hero.gif)
+![ytm in Ghostty playing MEUTE's Reset: Now Playing with the cover art, then the terrain and spectrum visualizers full screen](docs/media/hero.gif)
 
 YouTube Music in the terminal: an amber-on-black player that adapts from a 160×48 desktop down to one line,
 a CLI, and an MCP server so your coding agent can DJ for you. It plays through `mpv`, with
@@ -372,7 +372,7 @@ others use this shape):
 Then ask your agent for music ("put on something for debugging", "skip this", "louder"), or let
 it set a mood when work starts and ends.
 
-![Claude Code beside ytm: "ponme Heroes Tonight de Janji" plays it, then "baja a 35" lowers the volume](docs/media/chat-control.gif)
+![Claude Code beside ytm: "ponme Otra Noche en Miami de Bad Bunny desde el 1:22" plays it from there, then "baja a 35" lowers the volume](docs/media/chat-control.gif)
 
 The MCP server has one tool per player action (`ytm_play`, `ytm_next`, `ytm_queue_add`,
 `ytm_set_mood`, `ytm_queue_undo`, `ytm_open_artist`…), the same list as the keys and the CLI; the

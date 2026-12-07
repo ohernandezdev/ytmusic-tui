@@ -70,8 +70,8 @@ for (const k of which) {
   const take = TAKES[k]
   const grid = readJson<Grid>(master(`songs/${take.song}.json`))
   const bars = grid.downbeats.filter((d) => d >= take.from - 0.01)
-  // Take b switches the language live, then the theme: with YTM_LANG set, the theme change
-  // reloads the settings and the language goes back to it. Spanish is saved instead.
+  // Take b switches the language live, then the theme: the theme change reloads the settings,
+  // where YTM_LANG wins over the saved language. Spanish is saved instead.
   const s = await openStage(`hero-${k}`, { demo: true, tier: "premium", volume: 70, lang: k === "b" ? null : "es" })
   const marks: Record<string, number | string> = { song: take.song, from: take.from, to: take.to, leadMs: LEAD_MS }
   try {
@@ -79,7 +79,9 @@ for (const k of which) {
     s.ytm("daemon", "--detach")
     // 16 s before the first downbeat: the TUI opens, the pre-roll runs, the song plays on.
     await playSong(s, take.song, take.from - 16)
-    await s.ghostty([process.execPath, MAIN], { cols: 120, rows: 33 })
+    // Ghostty runs with XDG_CONFIG_HOME on its own config dir: the TUI gets the stage's back, or
+    // a theme change reloads settings the CLI never wrote (the language fell back to Spanish).
+    await s.ghostty(["env", `XDG_CONFIG_HOME=${s.env.XDG_CONFIG_HOME}`, process.execPath, MAIN], { cols: 120, rows: 33 })
     const r = await rpc(s)
     await sleep(3000)
     for (const [a, args] of take.setup) {
