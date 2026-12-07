@@ -3,7 +3,8 @@
  * volume 0, songs from a local HTTP server): the daemon is an MPRIS2 player, and `busctl` (what
  * GNOME and KDE send for a media key, as playerctl does) drives play/pause, next, previous, stop,
  * seek and the settings; Metadata, Position and PropertiesChanged say what the daemon does; a
- * media key counts as the user (the agent lock starts). Then mpv's own media keys (macOS and
+ * media key is the user's (an agent doesn't resume a paused song on its own; Next changes the music, which
+ * starts the agent lock, a pause doesn't: QA r2 Now Playing M2). Then mpv's own media keys (macOS and
  * Windows): a PLAYPAUSE key pressed in mpv toggles the daemon through the IPC binding.
  *
  * Skipped without a D-Bus session bus or busctl (SSH, CI containers).
@@ -122,12 +123,16 @@ test("media keys: MPRIS on the session bus drives the daemon as the user; mpv's 
   assert.equal(prop("CanGoNext"), true)
   assert.equal(prop("Volume"), 0, "volume 0 (tests)")
 
-  // A media key is the user's: 21 min after the play, an agent may queue; after the key, not.
+  // A media key is the user's. QA r3 motion M11 / r2 Now Playing M2: only changing the music locks
+  // agents out for 20 min; a pause doesn't, but an agent can't resume what the user paused.
   await c.call("debug.advance", { ms: 21 * 60_000 })
   press("PlayPause")
   await waitFor(async () => (await c.call("status")).paused === true, 5000, "paused by PlayPause")
   assert.equal(prop("PlaybackStatus"), "Paused")
-  await assert.rejects(c.call("queue.add", { tracks: [track(9, "Agent pick", "X")], source: "agent", reason: "focus music" }), (e: Error & { code?: number; data?: { error?: string } }) => e.data?.error === "user-picked", "the key started the agent lock")
+  await assert.rejects(c.call("resume", { source: "agent" }), /only when the user asked/, "the user paused: an agent doesn't resume on its own")
+  const added = await c.call("queue.add", { tracks: [track(9, "Agent pick", "X")], source: "agent", reason: "focus music" })
+  assert.equal(added.queued, 1, "a pause doesn't lock the agent out")
+  await c.call("queue.undo")
 
   press("PlayPause")
   await waitFor(async () => (await c.call("status")).paused === false, 5000, "playing again")
@@ -136,6 +141,8 @@ test("media keys: MPRIS on the session bus drives the daemon as the user; mpv's 
   press("Next")
   await playing("mediakey-2")
   await waitFor(() => prop("Metadata")["xesam:title"].data === "Song Two", 5000, "Metadata of Song Two")
+  // Next changed the music: that starts the lock.
+  await assert.rejects(c.call("queue.add", { tracks: [track(9, "Agent pick", "X")], source: "agent", reason: "focus music" }), (e: Error & { data?: { error?: string } }) => e.data?.error === "user-picked", "the Next key started the agent lock")
   press("Previous")
   await playing("mediakey-1")
 
