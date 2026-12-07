@@ -36,6 +36,7 @@ const READ = new Set([
   "artist",
   "album",
   "vis.frame",
+  "vis.loudness",
   "prefetch",
   "debug.mpv",
   "debug.memory",

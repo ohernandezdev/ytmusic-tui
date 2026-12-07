@@ -682,6 +682,8 @@ class Daemon {
       }
       case "vis.frame":
         return this.visFrame(params)
+      case "vis.loudness":
+        return this.loudness(params)
       case "arcade.chart":
         return this.arcadeChart(params)
       case "arcade.keys":
@@ -1458,6 +1460,40 @@ class Daemon {
       duration: p.duration || track.duration || 0,
       playing: !p.paused && !p.idle && !p.loading,
     }
+  }
+
+  /**
+   * QA r3 Now Playing M7: the song's loudness up to the playhead, from the decoded samples it still
+   * holds (the last RING_SECONDS), a value every `step` seconds, oldest first: the waveform's hills
+   * for a player opened while the music is paused (its own history only grows while it plays).
+   * Each value is the window's RMS level on a 60 dB scale (0…1).
+   */
+  private loudness(params: Params): { id: string | null; levels: number[] } {
+    const track = this.current >= 0 ? this.queue[this.current] : undefined
+    const pcm = track ? this.pcm.get(track.id) : undefined
+    if (!track || !pcm) return { id: track?.id ?? null, levels: [] }
+    const step = Math.max(0.05, Math.min(1, Number(params.step ?? 0.25)))
+    const win = Math.round(step * RATE)
+    const position = this.player.position(performance.now())
+    const end = Math.floor(position * RATE)
+    const from = Math.max(0, end - (RING_SECONDS - 1) * RATE)
+    // Not decoded (no UI followed the playhead while it played): decode those seconds again; the
+    // player asks once more in a moment.
+    if (!pcm.holds(Math.max(0, end - 2 * RATE), end)) {
+      pcm.backfill(from / RATE, position)
+      return { id: track.id, levels: [] }
+    }
+    const levels: number[] = []
+    for (let a = end - Math.floor((end - from) / win) * win; a + win <= end; a += win) {
+      let sum = 0
+      // Every 4th sample: plenty for a level, a quarter of the work.
+      for (let i = a; i < a + win; i += 4) sum += pcm.at(i) ** 2
+      const rms = Math.sqrt(sum / (win / 4))
+      levels.push(rms > 0 ? Math.round(Math.max(0, Math.min(1, (20 * Math.log10(rms) + 60) / 60)) * 1000) / 1000 : 0)
+    }
+    // Leading silence of samples it no longer holds (`at` answers 0) isn't the song's.
+    while (levels.length && levels[0] === 0) levels.shift()
+    return { id: track.id, levels }
   }
 
   private visFrame(params: Params): Record<string, unknown> {

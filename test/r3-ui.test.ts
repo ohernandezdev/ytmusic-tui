@@ -718,6 +718,27 @@ test("QA r3 Now Playing M5: Arcade on Mobile shows its HUD (score, combo, accura
   await tick()
 })
 
+test("QA r3 Now Playing M7: a player opened while the music is paused shows the song's loudness, not a flat line", async () => {
+  await playing()
+  // Six seconds of the song decoded (from its start), then paused.
+  await daemon.call("seek", { seconds: 0 })
+  await waitFor(() => ytm.state.remote.position > 0 && ytm.state.remote.position < 2, 5000, "back at the start")
+  await waitFor(() => ytm.state.remote.position > 6, 15_000, "6 s in")
+  await daemon.call("pause")
+  await waitFor(() => ytm.state.remote.paused, 5000, "paused")
+  const fresh = createYtm({ onQuit: () => undefined })
+  const app2 = createTestApp({ ...fresh.options, columns: 160, rows: 48 })
+  try {
+    await waitFor(() => {
+      app2.advance(16)
+      return fresh.state.connected && fresh.state.remote.paused && ((fresh.debug as { loudness?: () => number }).loudness?.() ?? 0) > 10
+    }, 5000, "the waveform's history seeded while paused")
+  } finally {
+    fresh.dispose()
+    await daemon.call("resume")
+  }
+})
+
 test("QA r3 first run M2: Q Q from the empty search field stops the music and quits", async () => {
   await home()
   ytm.state.view = "search"

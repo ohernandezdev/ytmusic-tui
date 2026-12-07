@@ -130,6 +130,9 @@ SHOTS.push(
   { name: "r3-playlist-picker-160x48", cols: 160, rows: 48, keys: ["P"] },
   { name: "r3-arcade-56x28", cols: 56, rows: 28, ui: ["arcade"], extra: { YTM_ARCADE_AUTOPLAY: "1" } },
   { name: "r3-arcade-160x48", cols: 160, rows: 48, ui: ["arcade"], extra: { YTM_ARCADE_AUTOPLAY: "1" } },
+  // QA r3 Now Playing M7: the next player opens on paused music (the shots after it stay paused).
+  { name: "r3-pause-40x10", cols: 40, rows: 10, before: [["pause"]] },
+  { name: "r3-paused-open-160x48", cols: 160, rows: 48 },
   // QA round 3 core fixes (docs/qa-round/r3-fix-core.md): one queue numbering (▶ 1, then 2), the
   // remove-playing toast's key, Settings › DJ's agent undo (off with no agent change).
   { name: "r3c-queue-160x48", cols: 160, rows: 48, before: [["queue", "add", "tycho awake"], ["view", "queue"]] },

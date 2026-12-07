@@ -80,6 +80,8 @@ export interface Ytm {
     hits: () => Hit[]
     tokens: () => Tokens
     canvas: Canvas
+    /** The waveform's loudness history (samples). */
+    loudness: () => number
     /** Arcade's round (tests): the game, the song's position now, the results once over. */
     arcade: () => { game: ArcadeGame; now: number; results: ReturnType<ArcadeGame["results"]> | null; record: boolean } | null
   }
@@ -2395,6 +2397,29 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   const loud: number[] = []
   let loudAt = 0
   const LOUD_MS = 250
+  /**
+   * QA r3 Now Playing M7: the history before this player saw the song play (opened paused, or
+   * mid-song): the daemon's loudness of what it decoded, asked once a track. Its scale differs from
+   * the live values (a level in dB vs the bands' RMS), so the first live value rescales it.
+   */
+  let loudAsked = ""
+  let loudSeeded = 0
+  function seedLoudness(id: string, tries = 6): void {
+    loudAsked = id
+    call<{ id: string | null; levels: number[] }>("vis.loudness", { step: LOUD_MS / 1000 })
+      .then((r) => {
+        if (r.id !== id || s.remote.track?.id !== id || loud.length) return
+        // Being decoded again: ask once more in a moment.
+        if (!r.levels.length) {
+          if (tries > 1) setTimeout(() => !disposed && !loud.length && s.remote.track?.id === id && seedLoudness(id, tries - 1), 700).unref()
+          return
+        }
+        loud.unshift(...r.levels.slice(-(256 - loud.length)))
+        loudSeeded = Math.min(r.levels.length, 256)
+        redraw()
+      })
+      .catch(() => undefined)
+  }
   let visWanted: { count: number; points: number } | null = null
   let visRunning = false
   let visTimer: NodeJS.Timeout | null = null
@@ -2418,6 +2443,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     shown.peaks.fill(0)
     shown.mini.fill(0)
     loud.length = 0
+    loudSeeded = 0
+    loudAsked = ""
     terrainMotion.reset()
     scopeMotion.reset()
     wavesMotion.reset()
@@ -2704,7 +2731,13 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         // Loudness: the RMS of the bands (the visualizer's own analysis of the PCM).
         let sum = 0
         for (let i = 0; i < src.bands.length; i++) sum += (src.bands[i] ?? 0) ** 2
-        loud.push(Math.sqrt(sum / Math.max(1, src.bands.length)))
+        const v = Math.sqrt(sum / Math.max(1, src.bands.length))
+        // The seeded history, on the live values' scale (its last value meets the first live one).
+        if (loudSeeded && loud.length === loudSeeded) {
+          const last = loud[loud.length - 1]!
+          if (last > 0) for (let i = 0; i < loud.length; i++) loud[i] = (loud[i]! * v) / last
+        }
+        loud.push(v)
         if (loud.length > 256) loud.shift()
         loudAt = now
       }
@@ -2716,6 +2749,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       for (let i = 0; i < 16; i++) shown.mini[i]! *= decay
       for (let i = 0; i < shown.wave.length; i++) shown.wave[i]! *= decay
     }
+    if (r.track && !loud.length && loudAsked !== r.track.id && s.connected) seedLoudness(r.track.id)
     const vizShown = (panel("visualizer") && (layout === "desktop" || layout === "laptop" || layout === "tablet")) || s.fullscreen || s.vizOverlay
     visibleViz = vizShown
     // Terrain shown again (after another view, mode or size): a fresh landscape, not a stale one.
@@ -2929,6 +2963,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       hits: () => canvas.hits,
       tokens: () => quantize(fade.at(performance.now()), depth()),
       canvas,
+      /** The waveform's loudness history (samples). */
+      loudness: () => loud.length,
       arcade: () => (arcade ? { game: arcade.game, now: position(performance.now()), results: arcade.results, record: arcade.record } : null),
     },
     exitMessage: () => closingMessage ?? exitMessage(),

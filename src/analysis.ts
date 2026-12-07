@@ -93,6 +93,26 @@ export class Pcm {
     if (!this.process && !this.done && want + low * RATE > this.end) this.start(this.end)
   }
 
+  /** Whether the ring holds samples [a, b) of this run (decoded, not yet overwritten). */
+  holds(a: number, b: number): boolean {
+    return a >= this.first && a >= this.end - this.ring.length && b <= this.end
+  }
+
+  /**
+   * Decodes `seconds` again from `from` (s) when the ring doesn't hold them (the waveform's history
+   * for a player opened paused: nothing followed the playhead while no UI was open).
+   */
+  backfill(from: number, to: number): void {
+    const a = Math.floor(from * RATE)
+    const b = Math.floor(to * RATE)
+    if (this.freed || this.holds(Math.max(a, b - 2 * RATE), b)) return
+    // Already decoding that stretch (asked a moment ago): let it run.
+    if (this.process && this.first <= a && this.end < b) return
+    this.prefixOnly = false
+    this.clock = Math.floor(to * RATE)
+    this.start(Math.max(0, Math.floor(from * RATE)))
+  }
+
   /** Whether ffmpeg is running (tests). */
   get decoding(): boolean {
     return this.process !== null
