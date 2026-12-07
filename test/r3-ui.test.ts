@@ -459,20 +459,21 @@ test("QA r3 (Amber worker) / visual H1: at 80×20 and 81×22 the transport stays
   }
 })
 
-test("QA r3 Now Playing H4: Mobile under 20 rows keeps the time and a transport, and nothing runs into the nav", async () => {
+test("QA r3 Now Playing H4 / review: Mobile keeps the big transport (framed primary) and shrinks the nav first; nothing overlaps", async () => {
   await playing()
-  for (const [w, h] of [[56, 18], [79, 19], [56, 14], [40, 14], [30, 14], [56, 28]] as const) {
+  for (const [w, h, big] of [[56, 28, true], [56, 20, true], [56, 18, true], [56, 14, true], [79, 19, true], [40, 14, false], [30, 14, false]] as const) {
     await home(w, h)
     draw()
     const lines = app.screen()
-    const navY = h - 5
     const e11 = markOf("E11")
     assert.ok(e11, `${w}×${h}: a transport\n${lines.join("\n")}`)
-    assert.ok(e11.y + e11.h <= navY, `${w}×${h}: transport rows ${e11.y}–${e11.y + e11.h - 1} into the nav (${navY})\n${lines.join("\n")}`)
+    // The big row (5 rows, the 10×4 primary) wherever the width holds it (≥ 40 columns inside).
+    if (big) assert.equal(e11.h, 5, `${w}×${h}: the big transport\n${lines.join("\n")}`)
+    // The nav: its labels or icons on rows of their own, under everything of the player's.
+    const navTop = lines.findIndex((l, y) => y > e11.y && /Home|⌂/.test(l))
+    assert.ok(navTop < 0 || navTop >= e11.y + e11.h, `${w}×${h}: the nav (row ${navTop}) over the transport\n${lines.join("\n")}`)
     const timeRow = lines.findIndex((l) => /\d:\d\d \/ \d:\d\d/.test(l))
-    assert.ok(timeRow >= 0 && timeRow < navY, `${w}×${h}: the time above the nav\n${lines.join("\n")}`)
-    // The nav's labels are on their own rows, nothing of the player between them.
-    assert.ok(!/\d:\d\d/.test(lines.slice(navY).join("\n")), `${w}×${h}: the time in the nav`)
+    assert.ok(timeRow >= 0 && timeRow < e11.y, `${w}×${h}: the time above the transport\n${lines.join("\n")}`)
   }
 })
 
@@ -911,6 +912,98 @@ test("QA r3 lows: panel toasts agree in gender (ES), one-song counts are singula
   await ytm.run("queue.undo")
   await waitFor(() => /restored|Nothing/.test(ytm.state.toast?.text ?? ""), 3000, "the undo toast")
   assert.ok(!(ytm.state.toast?.text ?? "").includes("↶"), ytm.state.toast?.text)
+})
+
+test("QA r3 review: the name prompt is a menu-style modal: dimmed backdrop, framed title, a field box with a caret, keycaps", async () => {
+  await playing()
+  for (const [w, h] of [[160, 48], [56, 28], [81, 22]] as const) {
+    await home(w, h)
+    draw()
+    const before = find("ytm")!
+    const fgBefore = fgAt(before.x, before.y)
+    await ytm.run("playlist.new")
+    app.type("Road")
+    draw()
+    const lines = app.screen()
+    const title = lines.findIndex((l) => l.includes("Road▏")) - 3
+    assert.ok(title >= 0 && lines[title]!.includes("New playlist"), `${w}×${h}: the title in the frame\n${lines.join("\n")}`)
+    // The field box under the title, the typed text and the caret inside it, the keycaps under it.
+    assert.match(lines[title + 2]!, /╭─+╮/, `${w}×${h}: the field's box\n${lines.join("\n")}`)
+    assert.match(lines[title + 3]!, /│ Road▏\s+│/, `${w}×${h}: the field\n${lines.join("\n")}`)
+    assert.match(lines[title + 6] ?? "", /Enter.*creates.*Esc.*cancels/, `${w}×${h}: the keys\n${lines.join("\n")}`)
+    // The keycaps are keycaps (their own fill), not plain text.
+    const kx = [...lines[title + 6]!].indexOf("E", [...lines[title + 6]!].join("").indexOf("Enter"))
+    assert.notEqual(ytm.debug.canvas.bg[(title + 6) * ytm.debug.canvas.cols + kx], ytm.debug.tokens().panel, "Enter on a keycap's fill")
+    // Behind it the screen dims.
+    assert.notEqual(fgAt(before.x, before.y), fgBefore, `${w}×${h}: the status bar dimmed`)
+    app.press("escape")
+    await tick()
+  }
+})
+
+test("QA r3 review: behind a modal the images show as dimmed copies, never dropped", async () => {
+  await asGhostty(async () => {
+    await home()
+    const restore = await withCover()
+    const cover = coverOf(ytm.debug.canvas.images)!
+    await ytm.run("playlist.new")
+    draw()
+    const now = ytm.debug.canvas.images.find((im) => im.x === cover.x && im.y === cover.y && im.w === cover.w && im.h === cover.h)
+    const was = (cover as typeof now)!
+    assert.ok(now, "the cover still placed")
+    assert.notEqual(now.image.id, was.image.id, "a dimmed copy")
+    // Darker: its pixels' mean below the original's.
+    const mean = (px: Uint8Array) => px.reduce((a, v, i) => (i % 4 === 3 ? a : a + v), 0) / px.length
+    assert.ok(mean(now.image.pixels as Uint8Array) < mean(was.image.pixels as Uint8Array) * 0.7)
+    app.press("escape")
+    restore()
+  })
+})
+
+test("QA r3 review: Arcade at 160×48: the HUD centered, the score in 2-row digits, a multiplier badge, the song column level with it; judgements centered in their lane", async () => {
+  await playing()
+  await home(160, 48)
+  await ytm.run("arcade")
+  await tick()
+  draw()
+  const lines = app.screen()
+  const scoreRow = lines.findIndex((l) => l.includes("Score"))
+  assert.ok(scoreRow >= 0, lines.join("\n"))
+  // Centered: about as many rows above the HUD as under it (within the field).
+  const fieldTop = 3
+  const fieldBottom = 48 - 6
+  const hudMid = scoreRow + 6
+  assert.ok(Math.abs(hudMid - (fieldTop + fieldBottom) / 2) <= 3, `HUD at row ${scoreRow}`)
+  // 2-row digits under "Score": half blocks, not one row of text.
+  assert.match(lines[scoreRow + 1]!, /[█▀▄]{3} [█▀▄]{3}/)
+  assert.match(lines[scoreRow + 2]!, /[█▀▄]{3} [█▀▄]{3}/)
+  // The multiplier as a badge beside the combo.
+  const comboRow = lines.findIndex((l) => l.includes("Combo"))
+  assert.match(lines[comboRow + 1]!, /▐ ×\d+ ▌/)
+  // The song, level with the HUD, then the difficulties and the keys as keycaps.
+  assert.ok(lines[scoreRow]!.includes("Get Lucky"), `the song's title on the HUD's first row: ${lines[scoreRow]}`)
+  assert.ok(lines.slice(scoreRow, scoreRow + 10).some((l) => /1 Easy.*2 Normal.*3 Hard/.test(l)))
+  assert.ok(lines.slice(scoreRow, scoreRow + 12).some((l) => /▐?Esc▌? leave.*Space▌? pause/.test(l) || /Esc.*leave.*Space.*pause/.test(l)))
+  app.press("escape")
+  await tick()
+  // A judgement word in the middle of its lane (an even inside: equal room each side).
+  const { arcadeArea } = await import("../src/ui/components/arcade.ts")
+  const { ArcadeGame } = await import("../src/arcade/game.ts")
+  const { Canvas } = await import("../src/ui/canvas.ts")
+  const cv = new Canvas()
+  cv.begin(156, 44)
+  const game = new ArcadeGame({ difficulty: "normal" })
+  arcadeArea({ cv, tk: ytm.debug.tokens(), icons: "unicode", now: 0 }, { x: 0, y: 0, w: 156, h: 44 }, { game, now: 1, difficulty: "normal", keys: ["D", "F", "J", "K"], flashes: [{ lane: 0, grade: "perfect", at: 1000 }], pressed: [], clock: 1100, title: "Song", artists: "Artist", state: "play", results: null, record: false })
+  const rows = Array.from({ length: 44 }, (_, y) => Array.from({ length: 156 }, (_, x) => (cv.ch[y * 156 + x]! > 0 ? String.fromCodePoint(cv.ch[y * 156 + x]!) : " ")).join(""))
+  const wy = rows.findIndex((l) => l.includes("Perfect"))
+  assert.ok(wy >= 0)
+  const wx = rows[wy]!.indexOf("Perfect")
+  // The lane's edges: the box glyphs on that row left and right of the word.
+  const left = rows[wy]!.lastIndexOf("│", wx)
+  const right = rows[wy]!.indexOf("│", wx)
+  const before = wx - left - 1
+  const after = right - (wx + "Perfect".length)
+  assert.ok(Math.abs(before - after) <= 1, `centered in its lane: ${before} | ${after}`)
 })
 
 test("QA r3 first run M2: Q Q from the empty search field stops the music and quits", async () => {

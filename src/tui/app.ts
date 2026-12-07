@@ -2697,6 +2697,29 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   function report(): TerminalReport {
     return { profile: terminal, cellPx: { ...cellPx }, reported: { ...reported }, geometry, sixel: sixelOk, kitty: kitty(), xtversion: xtversionName, images: kitty() ? "kitty" : sixel() ? "sixel" : iterm() ? "iterm" : "cells" }
   }
+  /** Dimmed copies of images (a modal's backdrop), one per image and look, while the image lives. */
+  const dimmedCopies = new WeakMap<Image, { key: string; image: Image }>()
+  function dimmedImage(image: Image, k: number, to: number): Image {
+    const key = `${k},${to}`
+    const found = dimmedCopies.get(image)
+    if (found?.key === key) return found.image
+    const src = image.pixels
+    const out = new Uint8Array(src.length)
+    const tr = (to >> 16) & 255
+    const tg = (to >> 8) & 255
+    const tb = to & 255
+    for (let i = 0; i < src.length; i += 4) {
+      // Over the panel's color where the image is transparent, then faded toward it.
+      const a = src[i + 3]! / 255
+      out[i] = Math.round((src[i]! * a + tr * (1 - a)) * (1 - k) + tr * k)
+      out[i + 1] = Math.round((src[i + 1]! * a + tg * (1 - a)) * (1 - k) + tg * k)
+      out[i + 2] = Math.round((src[i + 2]! * a + tb * (1 - a)) * (1 - k) + tb * k)
+      out[i + 3] = 255
+    }
+    const copy = createImage(out, image.width, image.height)
+    dimmedCopies.set(image, { key, image: copy })
+    return copy
+  }
   let terrainWasOn = false
   let lastView = performance.now()
 
@@ -2879,6 +2902,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     // 16 colors: terminals show bold dark text in its bright variant (black → grey): no bold there.
     if (depth() === "16") canvas.unboldDark(BASIC_16.slice(0, 8))
     // iTerm2's inline images go out the sixel way (after the frame, erased by ytm).
+    // A modal's backdrop: the images behind it as dimmed copies (a placement can't be dimmed).
+    const dim = canvas.dimmed
+    if (dim) canvas.images = canvas.images.map((im, i) => (i < dim.at ? { ...im, image: dimmedImage(im.image, dim.k, dim.to) } : im))
     canvas.imageMode = sixel() || iterm() ? "sixel" : "kitty"
     // Kitty: the deletes that keep the terminal's image storage bounded go out before this
     // frame's images (a placement never outlives its image: kitty-store.ts).

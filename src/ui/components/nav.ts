@@ -123,6 +123,28 @@ export function bottomNav(ctx: Ctx, x: number, y: number, w: number, items: NavP
 }
 
 /**
+ * The nav on one row (Mobile when the player needs the height): each item's glyph and label,
+ * the active one in accent on the active-fill tint.
+ */
+export function navLine(ctx: Ctx, x: number, y: number, w: number, items: NavProps[]): void {
+  const { cv, tk } = ctx
+  const n = items.length
+  if (!n) return
+  const slot = Math.floor(w / n)
+  items.forEach((item, i) => {
+    const sx = x + i * slot
+    const s = hov(ctx, { x: sx, y, w: slot, h: 1 }, item.state)
+    const fg = s === "disabled" ? tk.disabled : s === "active" || s === "hover" ? tk.accent : tk.text2
+    const fill = s === "active" ? tk.activeFill : tk.panel
+    cv.fill(sx, y, slot, 1, 0x20, fg, fill)
+    const label = ellipsize(item.label, Math.max(0, slot - width(item.icon) - 3))
+    const text = label ? `${item.icon} ${label}` : item.icon
+    cv.put(sx + Math.max(0, Math.floor((slot - width(text)) / 2)), y, text, fg, fill, s === "active" ? BOLD : 0)
+    hit(ctx, { x: sx, y, w: slot, h: 1 }, s === "disabled" ? undefined : item.on)
+  })
+}
+
+/**
  * E20 Tablet bottom nav, 4 rows: a `rule` line, then per item a 2×1 icon above its label; the
  * active item on an active-fill tint with an accent `▔` underline.
  */

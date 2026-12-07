@@ -7,7 +7,7 @@
 import { type StringId, t } from "../../i18n/index.ts"
 import type { ArcadeGame, Difficulty, Grade } from "../../arcade/game.ts"
 import { BOLD, box, type Ctx, type Rect, width } from "./core.ts"
-import { outlinedKeycap, outlinedKeycapWidth } from "./keycap.ts"
+import { keycap, keycapWidth, outlinedKeycap, outlinedKeycapWidth } from "./keycap.ts"
 import { shapeBox } from "./shape.ts"
 import { label } from "./text.ts"
 import { mix, ramp } from "../tokens.ts"
@@ -47,7 +47,8 @@ export function arcadeArea(ctx: Ctx, r: Rect, a: ArcadeView): void {
     return
   }
   // The field: lanes about 45 % of the width (a third at Mobile's 3), centered.
-  const laneW = Math.max(5, Math.min(11, Math.floor((r.w * (lanes > 3 ? 0.45 : 0.8)) / lanes) - 1))
+  // Up to 12 wide: an even inside, so a judgement word sits in its middle.
+  const laneW = Math.max(5, Math.min(12, Math.floor((r.w * (lanes > 3 ? 0.45 : 0.8)) / lanes) - 1))
   const fieldW = lanes * laneW + (lanes - 1)
   const fx = r.x + Math.floor((r.w - fieldW) / 2)
   // No room for the score panel beside the field (Mobile): the HUD on one row above it (QA r3 Now
@@ -90,7 +91,8 @@ export function arcadeArea(ctx: Ctx, r: Rect, a: ArcadeView): void {
     const inner = laneW - 2
     const text = width(word) <= inner ? word : word.slice(0, inner)
     const wy = hy - 2 - Math.round(k * 3)
-    if (wy > top) cv.put(lx + 1 + Math.floor((inner - width(text)) / 2), wy, text, mix(fg, tk.panel, k * 0.8), tk.panel, BOLD)
+    // Centered in the lane (its inside), not from its left edge.
+    if (wy > top) cv.put(lx + 1 + Math.round((inner - width(text)) / 2), wy, text, mix(fg, tk.panel, k * 0.8), tk.panel, BOLD)
   }
   // Notes: a bar a row tall at its exact place (eighths of a row), in its lane's color.
   for (const n of a.game.notes) {
@@ -117,39 +119,94 @@ export function arcadeArea(ctx: Ctx, r: Rect, a: ArcadeView): void {
     label(ctx, r.x + 1, r.y, { level: "body", text: line, w: r.w - 2, align: "center", fg: ramp(tk, 1) })
   }
   if (pw >= 14) {
-    let y = top + 1
-    const stat = (name: string, value: string, fg: number) => {
-      label(ctx, px, y, { level: "meta", text: name, w: pw })
-      cv.put(px, y + 1, value, fg, tk.panel, BOLD)
-      y += 3
-    }
-    stat(t("arcade.score"), String(a.game.score).padStart(7, "0"), ramp(tk, 1))
-    stat(t("arcade.combo"), `${a.game.combo}  ×${a.game.multiplier}`, a.game.multiplier > 1 ? tk.accent : tk.text)
-    stat(t("arcade.accuracy"), `${a.game.accuracy.toFixed(1)} %`, tk.text)
-    // The difficulties as pills, the chosen one solid.
-    let dx = px
+    // QA r3 review: the HUD and the song's column at the same height, centered on the field: the
+    // score in 2-row digits, the combo as big with its multiplier as a badge, the accuracy; on the
+    // right the song, the difficulty and the keys.
+    const blockH = 12
+    const by = top + Math.max(0, Math.floor((bottom - top - blockH) / 2))
+    const scoreText = String(a.game.score).padStart(7, "0")
+    const hudW = Math.min(pw, Math.max(bigWidth(scoreText), 18))
+    const hx = Math.max(px, fx - 4 - hudW)
+    let y = by
+    label(ctx, hx, y, { level: "meta", text: t("arcade.score"), w: hudW })
+    bigDigits(ctx, hx, y + 1, scoreText, ramp(tk, 1))
+    y += 4
+    label(ctx, hx, y, { level: "meta", text: t("arcade.combo"), w: hudW })
+    const comboW = bigDigits(ctx, hx, y + 1, String(a.game.combo), a.game.combo > 0 ? tk.accent : tk.text2)
+    multiplierBadge(ctx, hx + comboW + 2, y + 1, a.game.multiplier)
+    y += 4
+    label(ctx, hx, y, { level: "meta", text: t("arcade.accuracy"), w: hudW })
+    cv.put(hx, y + 1, `${a.game.accuracy.toFixed(1)} %`, tk.text, tk.panel, BOLD)
+  }
+  // The song, its difficulty and the keys, right of the field, from the HUD's height.
+  const sx = fx + fieldW + 4
+  const sw = r.x + r.w - 2 - sx
+  if (sw >= 12) {
+    const by = pw >= 14 ? top + Math.max(0, Math.floor((bottom - top - 12) / 2)) : top + 1
+    label(ctx, sx, by, { level: "h1", text: a.title, w: sw })
+    label(ctx, sx, by + 1, { level: "meta", text: a.artists, w: sw })
+    // The difficulties as pills, the chosen one solid, with their keys.
+    let dx = sx
+    let dy = by + 3
     ;(["easy", "normal", "hard"] as Difficulty[]).forEach((d, i) => {
       const text = `${i + 1} ${t(`arcade.${d}` as StringId)}`
       const on = d === a.difficulty
-      if (dx + width(text) + 2 > px + pw + 2) return
-      cv.put(dx, y, ` ${text} `, on ? tk.onAccent : tk.text2, on ? tk.accent : tk.panel, on ? BOLD : 0)
+      if (dx + width(text) + 2 > sx + sw) {
+        dx = sx
+        dy++
+      }
+      cv.put(dx, dy, ` ${text} `, on ? tk.onAccent : tk.text2, on ? tk.accent : tk.panel, on ? BOLD : 0)
       dx += width(text) + 3
     })
-  }
-  // The song, right of the field.
-  const sx = fx + fieldW + 3
-  const sw = r.x + r.w - 2 - sx
-  if (sw >= 12) {
-    label(ctx, sx, top + 1, { level: "h1", text: a.title, w: sw })
-    label(ctx, sx, top + 2, { level: "meta", text: a.artists, w: sw })
     const note = a.state === "paused" ? t("arcade.paused") : a.state === "waiting" ? t("arcade.waiting") : a.state === "nosong" ? t("arcade.noSong") : ""
-    if (note) label(ctx, sx, top + 4, { level: "body", text: note, w: sw, fg: tk.accent })
-    label(ctx, sx, bottom + 1, { level: "caption", text: t("arcade.hint"), w: sw })
+    if (note) label(ctx, sx, dy + 2, { level: "body", text: note, w: sw, fg: tk.accent })
+    // The keys as keycaps: Esc leaves, Space pauses.
+    let kx = sx
+    const ky = dy + 4
+    for (const [key, desc] of [[t("key.esc"), t("arcade.leave")], [t("key.space"), t("arcade.pause")]] as const) {
+      if (kx + keycapWidth(key) + 1 + width(desc) > sx + sw) break
+      kx += keycap(ctx, kx, ky, { key }) + 1
+      kx = cv.put(kx, ky, desc, tk.text2, tk.panel) + 3
+    }
   } else if (a.state !== "play") {
     const note = a.state === "paused" ? t("arcade.paused") : a.state === "waiting" ? t("arcade.waiting") : t("arcade.noSong")
     label(ctx, fx, top + Math.floor((hy - top) / 2), { level: "body", text: note, w: fieldW, align: "center", fg: tk.accent })
   }
   if (a.state === "results" && a.results) resultsCard(ctx, r, a)
+}
+
+/** 2-row digits, 3 cells and a gap each (half blocks): the score and the combo. */
+const BIG: Record<string, [string, string]> = {
+  "0": ["█▀█", "█▄█"],
+  "1": ["▀█ ", "▄█▄"],
+  "2": ["▀▀█", "█▄▄"],
+  "3": ["▀▀█", "▄▄█"],
+  "4": ["█ █", "▀▀█"],
+  "5": ["█▀▀", "▄▄█"],
+  "6": ["█▀▀", "█▄█"],
+  "7": ["▀▀█", "  █"],
+  "8": ["█▀█", "█▀█"],
+  "9": ["█▀█", "▀▀█"],
+}
+const bigWidth = (text: string) => text.length * 4 - 1
+function bigDigits(ctx: Ctx, x: number, y: number, text: string, fg: number): number {
+  ;[...text].forEach((ch, i) => {
+    const g = BIG[ch] ?? ["   ", "   "]
+    ctx.cv.put(x + i * 4, y, g[0], fg, ctx.tk.panel)
+    ctx.cv.put(x + i * 4, y + 1, g[1], fg, ctx.tk.panel)
+  })
+  return bigWidth(text)
+}
+
+/** The combo multiplier as a badge: ×1 quiet, ×2 and up in accent on the active tint. */
+function multiplierBadge(ctx: Ctx, x: number, y: number, m: number): void {
+  const { cv, tk } = ctx
+  const on = m > 1
+  const fill = on ? tk.activeFill : tk.raise
+  const text = ` ×${m} `
+  cv.put(x, y, "▐", fill, tk.panel)
+  cv.put(x + 1, y, text, on ? tk.accent : tk.text2, fill, BOLD)
+  cv.put(x + 1 + width(text), y, "▌", fill, tk.panel)
 }
 
 function resultsCard(ctx: Ctx, r: Rect, a: ArcadeView): void {

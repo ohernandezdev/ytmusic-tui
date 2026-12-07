@@ -984,6 +984,29 @@ export function tabletCard(v: VM, r: Rect): void {
  * E21 Mobile Now Playing: the cover centered with big ‹ › on its sides, the title (bold) and
  * the artist centered, the time and a full-width progress, the transport.
  */
+type MobilePlan = { cover: boolean; t: "lg" | "md" | "line"; blank: boolean; artist: boolean }
+const TRANSPORT_ROWS = { lg: 5, md: 3, line: 1 }
+/** The rows a Mobile card takes for a plan (a cover `ch` rows tall). */
+function mobileRows(v: VM, p: MobilePlan, ch: number): number {
+  const text = v.fault ? 7 : 1 + (p.artist ? 1 : 0) + (p.blank ? 1 : 0) + 2
+  return (p.cover ? ch + 1 : 0) + text + (p.t === "line" ? 1 : 0) + TRANSPORT_ROWS[p.t]
+}
+
+/**
+ * The Mobile card's plan for `w`×`h`: the transport as big as the width allows comes first (the
+ * owner, QA r3 review: the music's controls matter more than the cover, the blank row or the
+ * nav), then the cover, the blank row, the artist; the 7×3 and the one-row glyph transports only
+ * where the big one can't fit.
+ */
+export function mobilePlan(v: VM, w: number, h: number): MobilePlan {
+  // The big row needs ~40 columns (its 10-wide primary between 4-wide icons), the 7×3 one 31.
+  const tiers = (["lg", "md", "line"] as const).filter((t) => (t === "lg" ? w >= 40 : t === "md" ? w >= 31 : true))
+  const plans: MobilePlan[] = []
+  for (const t of tiers) plans.push({ cover: true, t, blank: true, artist: true }, { cover: false, t, blank: true, artist: true }, { cover: false, t, blank: false, artist: true })
+  plans.push({ cover: false, t: "line", blank: false, artist: false })
+  return plans.find((p) => mobileRows(v, p, 3) <= h) ?? plans[plans.length - 1]!
+}
+
 export function mobileCard(v: VM, inner: Rect): void {
   const tr = v.s.remote.track
   const bottom = inner.y + inner.h
@@ -992,20 +1015,9 @@ export function mobileCard(v: VM, inner: Rect): void {
   // its ‹ ›), then the big transport for the 7×3 one, then that for the one-row glyphs (as Mini's),
   // then the blank row and the artist.
   const agent = !!tr && tr.by === "agent" && !!v.s.remote.dj && !v.fault
-  const faultRows = v.fault ? 7 : 0
-  type Plan = { cover: boolean; t: "lg" | "md" | "line"; blank: boolean; artist: boolean }
-  const tRows = { lg: 5, md: 3, line: 1 }
-  const text = (p: Plan) => (v.fault ? faultRows : 1 + (p.artist ? 1 : 0) + (p.blank ? 1 : 0) + 2)
-  const need = (p: Plan, ch: number) => (p.cover ? ch + 1 : 0) + text(p) + (p.t === "line" ? 1 : 0) + tRows[p.t]
-  const plans: Plan[] = [
-    { cover: true, t: "lg", blank: true, artist: true },
-    { cover: true, t: "md", blank: true, artist: true },
-    { cover: false, t: "md", blank: true, artist: true },
-    { cover: false, t: "line", blank: true, artist: true },
-    { cover: false, t: "line", blank: false, artist: true },
-    { cover: false, t: "line", blank: false, artist: false },
-  ]
-  const plan = plans.find((p) => need(p, 3) <= inner.h) ?? plans[plans.length - 1]!
+  const plan = mobilePlan(v, inner.w, inner.h)
+  const need = (p: MobilePlan, ch: number) => mobileRows(v, p, ch)
+  const tRows = TRANSPORT_ROWS
   // The cover takes the rows the rest leaves (3 to 12), as wide as the column allows.
   const ch = plan.cover ? Math.max(3, Math.min(12, inner.h - need(plan, 0) - 1, Math.floor((inner.w - 10) / 2))) : 0
   const tag = agent && plan.cover && need(plan, ch) + 1 <= inner.h ? 1 : 0

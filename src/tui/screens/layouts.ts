@@ -9,6 +9,7 @@ import {
   region,
   scrollbar,
   bottomNav,
+  navLine,
   miniSpectrum,
   toggleIcon,
   type Ctx,
@@ -27,6 +28,7 @@ import {
   menuSize,
   overlayArea,
   promptPanel,
+  backdrop,
   separator,
   settingsPanel,
   shellFrame,
@@ -40,6 +42,7 @@ import {
 import { wrap } from "tui"
 import { coverImageRect } from "../../ui/components/cover.ts"
 import { PRESETS } from "../../eq.ts"
+import { mobilePlan } from "./parts.ts"
 import { cardRows, contentPanel, panelHeader, mobileCard, tabletCard, eqPanel, faultHelp, fitCard, hintFrame, hints, localReason, NAV, nowPlaying, progressBlock, rail, rowList, sidebar, status, transport, vizArea, vizPanel } from "./parts.ts"
 import type { VM } from "./vm.ts"
 import { hintBar } from "../../ui/components/keycap.ts"
@@ -248,19 +251,21 @@ function tablet(v: VM): void {
 function mobile(v: VM): void {
   const s = v.s
   const area = shell(v, 0, true)
-  const navH = 4
+  // QA r3 review: the nav gives way before the transport does: its big icons (4 rows), then its
+  // one-row items under a rule (3), then a bare row (1), then nothing, whichever first lets the
+  // card keep the transport it has with the whole height.
+  const player = s.view === "home" && s.tabletTab === "now"
+  const best = mobilePlan(v, area.w, area.h).t
+  const navH = !player ? 4 : ([4, 3, 1, 0].find((n) => mobilePlan(v, area.w, area.h - n).t === best) ?? 0)
   const body = { x: area.x, y: area.y, w: area.w, h: area.h - navH }
   // QA r2 H2: the queue (Tab, ], Alt+E) in place of the player; Esc goes back.
   if (s.view !== "home" || s.tabletTab !== "now") contentPanel(v, body, { tabs: "short" })
   else mobileCard(v, body)
-  bottomNav(
-    v.ctx,
-    area.x,
-    area.y + area.h - navH,
-    area.w,
-    NAV.map((n) => ({ icon: icon(v.ctx, n.icon), big: n.icon, label: t(n.label), state: (s.view === n.view ? "active" : "normal") as "active" | "normal", on: v.on.view(n.view) })),
-    true,
-  )
+  if (!navH) return
+  const items = NAV.map((n) => ({ icon: icon(v.ctx, n.icon), big: n.icon, label: t(n.label), state: (s.view === n.view ? "active" : "normal") as "active" | "normal", on: v.on.view(n.view) }))
+  const ny = area.y + area.h - navH
+  if (navH === 1) navLine(v.ctx, area.x, ny, area.w, items)
+  else bottomNav(v.ctx, area.x, ny, area.w, items, navH === 4)
 }
 
 /**
@@ -414,6 +419,8 @@ function overlay(v: VM): void {
     const h = Math.min(size.h, v.H)
     const x = o.center ? Math.floor((v.W - w) / 2) : Math.max(0, Math.min(o.x, v.W - w))
     const y = o.center ? Math.floor((v.H - h) / 2) : Math.max(0, Math.min(o.y, v.H - h))
+    // A centered menu is a modal (the quit menu): the screen dims behind it.
+    if (o.center) backdrop(v.ctx, { x, y, w, h })
     menu(v.ctx, { x, y, w, h }, items, { selected: o.selected, title: o.title })
     return
   }
@@ -429,9 +436,18 @@ function overlay(v: VM): void {
 function promptOverlay(v: VM): void {
   const o = v.s.overlay
   if (o?.kind !== "prompt") return
-  const w = Math.min(v.W, 48)
-  const h = Math.min(v.H, 6)
-  promptPanel(v.ctx, { x: Math.floor((v.W - w) / 2), y: Math.floor((v.H - h) / 2), w, h }, { title: o.title, icon: icon(v.ctx, "add"), value: o.value, placeholder: o.placeholder, hint: t("prompt.enterCreates") })
+  const w = Math.min(v.W - 4, 52)
+  const h = Math.min(v.H, 8)
+  promptPanel(v.ctx, { x: Math.floor((v.W - w) / 2), y: Math.floor((v.H - h) / 2), w, h }, {
+    title: o.title,
+    icon: icon(v.ctx, "add"),
+    value: o.value,
+    placeholder: o.placeholder,
+    hints: [
+      { key: t("key.enter"), desc: t("prompt.create") },
+      { key: t("key.esc"), desc: t("prompt.cancel") },
+    ],
+  })
 }
 
 /** §18 Settings: a centered 64×24 frame; the whole screen when smaller or on Mobile/Mini. */
@@ -442,6 +458,7 @@ function settingsOverlay(v: VM): void {
   const w = small ? v.W : 64
   const h = small ? v.H : 24
   const view = v.settings()
+  if (!small) backdrop(v.ctx, { x: Math.floor((v.W - w) / 2), y: Math.floor((v.H - h) / 2), w, h })
   o.top = settingsPanel(v.ctx, { x: Math.floor((v.W - w) / 2), y: Math.floor((v.H - h) / 2), w, h }, {
     title: view.title,
     iconName: "settings",
@@ -467,6 +484,7 @@ function helpOverlay(v: VM): void {
   const w = small ? v.W : 76
   const h = small ? v.H : Math.min(v.H, 22)
   const r = { x: Math.floor((v.W - w) / 2), y: Math.floor((v.H - h) / 2), w, h }
+  if (!small) backdrop(v.ctx, r)
   overlayArea(v.ctx, r)
   const inner = frame(v.ctx, r, { title: t("help.title"), icon: "?", state: "hover" })
   region(v.ctx, r, { wheel: v.on.helpWheel })

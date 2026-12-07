@@ -145,6 +145,30 @@ export class Canvas {
    */
   occluders: { x: number; y: number; w: number; h: number; at: number }[] = []
 
+  /**
+   * A modal's backdrop (QA r3 review): everything drawn so far outside `r` fades `k` of the way to
+   * `to`; the images drawn so far are to be shown as dimmed copies (`dimmed`, the app makes them:
+   * a placement's pixels can't be dimmed in the terminal).
+   */
+  dimmed: { at: number; k: number; to: number } | null = null
+  backdrop(r: { x: number; y: number; w: number; h: number }, to: number, k: number): void {
+    const fade = (c: number) => {
+      const r0 = (c >> 16) & 255
+      const g0 = (c >> 8) & 255
+      const b0 = c & 255
+      return (Math.round(r0 + (((to >> 16) & 255) - r0) * k) << 16) | (Math.round(g0 + (((to >> 8) & 255) - g0) * k) << 8) | Math.round(b0 + ((to & 255) - b0) * k)
+    }
+    for (let y = 0; y < this.rows; y++) {
+      for (let x = 0; x < this.cols; x++) {
+        if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) continue
+        const i = y * this.cols + x
+        this.fg[i] = fade(this.fg[i]!)
+        this.bg[i] = fade(this.bg[i]!)
+      }
+    }
+    this.dimmed = { at: this.images.length, k, to }
+  }
+
   /** An overlay covers `r`: images drawn before it show only outside it; a wholly covered one goes. */
   coverImages(r: { x: number; y: number; w: number; h: number }): void {
     const outside = (im: { x: number; y: number; w: number; h: number }) => im.x + im.w <= r.x || im.x >= r.x + r.w || im.y + im.h <= r.y || im.y >= r.y + r.h
@@ -154,6 +178,7 @@ export class Canvas {
       if (!inside(this.images[i]!)) continue
       this.images.splice(i, 1)
       for (const o of this.occluders) if (o.at > i) o.at--
+      if (this.dimmed && this.dimmed.at > i) this.dimmed.at--
     }
     this.occluders.push({ ...r, at: this.images.length })
     this.iconSlots = this.iconSlots.filter(outside)
@@ -170,6 +195,7 @@ export class Canvas {
     this.resize(cols, rows)
     this.clusters.clear()
     this.images = []
+    this.dimmed = null
     this.occluders = []
     this.iconSlots = []
     this.frames = []

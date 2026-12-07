@@ -178,33 +178,49 @@ export function overlayArea(ctx: Ctx, r: Rect): void {
   ctx.cv.coverImages(r)
 }
 
+/** A modal's backdrop: what's behind `r` dims (its images too), the panel stays bright. */
+export function backdrop(ctx: Ctx, r: Rect): void {
+  ctx.cv.backdrop(r, ctx.tk.bg, 0.6)
+}
+
 /**
- * A name to type (QA r3 flows H1, + Nueva playlist): a §6.12 frame titled with what it makes, the
- * field on a raise fill with a solid caret (no blink: nothing redraws while it waits), the
- * placeholder in text-3 until a key, the keys under it.
+ * A name to type (QA r3 flows H1, + Nueva playlist), styled as the §6.12 menus: a centered panel
+ * with an accent frame and its title in the frame, the screen dimmed behind it; a raised field
+ * (a rounded box on `raise`, a cell of padding, the caret in accent, the placeholder in text-3
+ * until a key) and the keys under it as keycaps.
  */
-export function promptPanel(ctx: Ctx, r: Rect, p: { title: string; icon?: string; value: string; placeholder: string; hint: string }): void {
+export function promptPanel(ctx: Ctx, r: Rect, p: { title: string; icon?: string; value: string; placeholder: string; hints: { key: string; desc: string }[] }): void {
   const { cv, tk } = ctx
+  backdrop(ctx, r)
   cv.coverImages(r)
   cv.fill(r.x, r.y, r.w, r.h, 0x20, tk.text, tk.panel)
   box(ctx, r, tk.accent, tk.panel)
-  cv.put(r.x + 2, r.y, ` ${ellipsize(`${p.icon ? `${p.icon} ` : ""}${p.title}`, r.w - 6)} `, tk.accent, tk.panel, BOLD)
-  const x = r.x + 3
-  const y = r.y + 1
-  const w = Math.max(1, r.w - 6)
-  if (r.h < 3) return
-  const empty = !p.value
-  const text = empty ? p.placeholder : p.value
-  const shown = width(text) + 3 > w ? `…${[...text].slice(-(w - 4)).join("")}` : text
-  cv.fill(x - 1, y, w + 2, 1, 0x20, tk.text, tk.raise)
-  if (empty) {
+  if (p.title) cv.put(r.x + 2, r.y, ` ${ellipsize(`${p.icon ? `${p.icon} ` : ""}${p.title}`, r.w - 6)} `, tk.accent, tk.panel, BOLD)
+  if (r.h < 5 || r.w < 12) return
+  // The field: 3 rows, 2 columns in from the frame.
+  const f = { x: r.x + 2, y: r.y + 2, w: r.w - 4, h: 3 }
+  cv.fill(f.x, f.y, f.w, f.h, 0x20, tk.text, tk.panel)
+  cv.fill(f.x + 1, f.y + 1, f.w - 2, 1, 0x20, tk.text, tk.raise)
+  box({ ...ctx, frames: "light" }, f, tk.accentDim, tk.panel)
+  const tw = f.w - 5
+  const x = f.x + 2
+  const y = f.y + 1
+  if (!p.value) {
     cv.put(x, y, "▏", tk.accent, tk.raise)
-    cv.put(x + 1, y, ellipsize(shown, w - 1), tk.text3, tk.raise)
+    cv.put(x + 1, y, ellipsize(p.placeholder, tw), tk.text3, tk.raise)
   } else {
-    const end = cv.put(x, y, ellipsize(shown, w - 1), tk.text, tk.raise)
-    cv.put(end, y, "▏", tk.accent, tk.raise)
+    const shown = width(p.value) > tw ? `…${[...p.value].slice(-(tw - 1)).join("")}` : p.value
+    const end = cv.put(x, y, shown, tk.text, tk.raise)
+    cv.put(end, y, "▏", tk.accent, tk.raise, BOLD)
   }
-  if (r.h >= 5) cv.put(x, y + 2, ellipsize(p.hint, w), tk.text3, tk.panel)
+  // The keys, as keycaps, under the field.
+  if (r.h >= 8) {
+    let kx = f.x
+    for (const h of p.hints) {
+      kx += keycap(ctx, kx, f.y + f.h + 1, { key: h.key }) + 1
+      kx = cv.put(kx, f.y + f.h + 1, h.desc, tk.text2, tk.panel) + 3
+    }
+  }
 }
 
 /** One row of the Settings panel (§18). */
