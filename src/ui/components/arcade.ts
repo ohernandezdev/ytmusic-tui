@@ -7,6 +7,8 @@
 import { type StringId, t } from "../../i18n/index.ts"
 import type { ArcadeGame, Difficulty, Grade } from "../../arcade/game.ts"
 import { BOLD, box, type Ctx, type Rect, width } from "./core.ts"
+import { outlinedKeycap, outlinedKeycapWidth } from "./keycap.ts"
+import { shapeBox } from "./shape.ts"
 import { label } from "./text.ts"
 import { mix, ramp } from "../tokens.ts"
 
@@ -54,7 +56,11 @@ export function arcadeArea(ctx: Ctx, r: Rect, a: ArcadeView): void {
   const speed = (hy - top - 1) / AHEAD
   for (let l = 0; l < lanes; l++) {
     const lx = fx + l * (laneW + 1)
-    box({ ...ctx, frames: "light" }, { x: lx, y: top, w: laneW, h: bottom - top + 1 }, mix(laneColor(ctx, l, lanes), tk.panel, 0.55), tk.panel)
+    // A neon lane: a rounded outline in its color with a soft halo (image slices where shown).
+    const lane = { x: lx, y: top, w: laneW, h: bottom - top + 1 }
+    const lc = laneColor(ctx, l, lanes)
+    // Under the results card the lanes are glyphs (an image slice would show through the card).
+    if (a.state === "results" || !shapeBox(ctx, lane, { line: mix(lc, tk.panel, 0.25), fill: tk.panel, outer: tk.panel, glow: mix(lc, tk.panel, 0.5), round: 0.6 / Math.max(1, lane.h - 1), lineW: 1.25 })) box({ ...ctx, frames: "light" }, lane, mix(lc, tk.panel, 0.55), tk.panel)
     // The hit line: a bright bar, its glow in the rows around it; a press lights it up.
     const pressedFor = a.clock - (a.pressed[l] ?? -1e9)
     const glow = pressedFor < 120 ? 1 - pressedFor / 120 : 0
@@ -63,12 +69,23 @@ export function arcadeArea(ctx: Ctx, r: Rect, a: ArcadeView): void {
     const hitBg = mix(tk.panel, laneColor(ctx, l, lanes), 0.12 + 0.45 * Math.max(glow, fk))
     cv.fill(lx + 1, hy - 1, laneW - 2, 3, 0x20, tk.text, mix(tk.panel, laneColor(ctx, l, lanes), 0.06 + 0.2 * Math.max(glow, fk)))
     for (let x = lx + 1; x < lx + laneW - 1; x++) cv.cell(x, hy, 0x2501, laneColor(ctx, l, lanes), hitBg)
-    // The lane's key under it.
+    // The lane's key under it, a keycap as the keys bar's (lit while pressed).
     const key = a.keys[l] ?? ""
-    const kx = lx + Math.floor((laneW - width(key) - 2) / 2)
-    cv.cell(kx, bottom + 1, 0x2590, mix(tk.panel, tk.accent, 0.25), tk.panel)
-    cv.put(kx + 1, bottom + 1, key, tk.accent, mix(tk.panel, tk.accent, 0.25), BOLD)
-    cv.cell(kx + 1 + width(key), bottom + 1, 0x258c, mix(tk.panel, tk.accent, 0.25), tk.panel)
+    const kw = outlinedKeycapWidth(key)
+    outlinedKeycap(ctx, lx + Math.floor((laneW - kw) / 2), bottom + 2, { key, state: glow > 0 ? "active" : "normal" })
+  }
+  // The last judgement's word in its lane, fading (under the notes).
+  const last = a.flashes[a.flashes.length - 1]
+  if (last && a.clock - last.at < 450) {
+    const word = t(`arcade.${last.grade}` as StringId)
+    const fg = last.grade === "perfect" ? ramp(tk, 1) : last.grade === "good" ? tk.text : tk.error
+    const k = Math.min(1, (a.clock - last.at) / 450)
+    // In the judged lane, rising from the hit line (the lanes' edges are images: nothing over them).
+    const lx = fx + last.lane * (laneW + 1)
+    const inner = laneW - 2
+    const text = width(word) <= inner ? word : word.slice(0, inner)
+    const wy = hy - 2 - Math.round(k * 3)
+    if (wy > top) cv.put(lx + 1 + Math.floor((inner - width(text)) / 2), wy, text, mix(fg, tk.panel, k * 0.8), tk.panel, BOLD)
   }
   // Notes: a bar a row tall at its exact place (eighths of a row), in its lane's color.
   for (const n of a.game.notes) {
@@ -87,14 +104,6 @@ export function arcadeArea(ctx: Ctx, r: Rect, a: ArcadeView): void {
       if (row > top && row < bottom && eighths < 8) cv.cell(x, row, LOWER[7 - eighths]!, c, cv.bg[row * cv.cols + x] ?? tk.panel)
       if (row + 1 > top && row + 1 < bottom && eighths > 0) cv.cell(x, row + 1, UPPER[eighths - 1]!, c, cv.bg[(row + 1) * cv.cols + x] ?? tk.panel)
     }
-  }
-  // The last judgement's word over the field, fading.
-  const last = a.flashes[a.flashes.length - 1]
-  if (last && a.clock - last.at < 450) {
-    const word = t(`arcade.${last.grade}` as StringId)
-    const fg = last.grade === "perfect" ? ramp(tk, 1) : last.grade === "good" ? tk.text : tk.error
-    const k = Math.min(1, (a.clock - last.at) / 450)
-    cv.put(fx + Math.floor((fieldW - width(word)) / 2), top + Math.floor((hy - top) * 0.45), word, mix(fg, tk.panel, k * 0.8), tk.panel, BOLD)
   }
   // The score panel, left of the field (above it when there's no room).
   const px = r.x + 2

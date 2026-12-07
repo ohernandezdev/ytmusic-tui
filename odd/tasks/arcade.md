@@ -33,6 +33,13 @@ note-highway look): notes from the playing song fall down neon lanes; press in t
   in `ytm arcade scores --json`; Mobile 3 lanes; 30×12 "needs more room"; agents refused by
   ytm_arcade, ytm_arcade_scores readable; `ytm arcade calibrate` taps → offset saved.
 
+- The chart never runs dry: the decoder's next burst starts 6 s ahead while Arcade plays (a probe
+  showed bursts refilling 1–2 s before the edge; under load the notes came late as misses).
+- `ytm arcade keys` (configurable lanes), `ytm arcade calibrate`, `ytm arcade scores`, MCP
+  ytm_arcade (refuses agents), ytm_arcade_scores, ytm_arcade_keys.
+- docs/screens/arcade/: playing at 160×48, the results card, Mobile's 3 lanes, arcade.gif (7 s,
+  a demo-only autoplayer, `node scripts/arcade-ghostty.ts`).
+
 ## Next step
 
-Ghostty captures (play, results, Mobile) and a short GIF for the owner; then worker_done.
+Done; the owner's feedback on the look.
