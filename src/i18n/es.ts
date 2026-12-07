@@ -54,7 +54,7 @@ export const es: Record<StringId, string> = {
   "key.playPause": "Pausa/Reproducir",
   "key.pause": "Pausa",
   "key.play": "Reproducir",
-  "key.prevNext": "Anterior/Siguiente",
+  "key.prevNext": "Anterior / Siguiente",
   "key.navigate": "Navegar",
   "key.select": "Seleccionar",
   "key.like": "Me gusta",

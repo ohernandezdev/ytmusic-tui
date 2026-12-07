@@ -25,20 +25,6 @@ export function keycap(ctx: Ctx, x: number, y: number, p: KeycapProps): number {
   return cx - x
 }
 
-/** §6.9 3-row keycap `╭──────╮ │Espacio│ ╰──────╯`. */
-export function keycapTall(ctx: Ctx, x: number, y: number, p: KeycapProps): number {
-  const { cv, tk } = ctx
-  const s = p.state ?? "normal"
-  const bg = p.bg ?? tk.panel
-  const w = width(p.key) + 2
-  const line = s === "disabled" ? tk.disabled : s === "hover" || s === "active" ? tk.accent : tk.accentDim
-  box(ctx, { x, y, w, h: 3 }, line, bg)
-  const fill = s === "active" ? tk.activeFill : bg
-  cv.put(x + 1, y + 1, p.key, s === "disabled" ? tk.disabled : tk.accent, fill, s === "hover" || s === "active" ? BOLD : 0)
-  hit(ctx, { x, y, w, h: 3 }, s === "disabled" ? undefined : p.on)
-  return w
-}
-
 export const keycapWidth = (key: string) => width(key) + 2
 
 export interface Hint {
@@ -99,9 +85,12 @@ export function outlinedKeycap(ctx: Ctx, x: number, y: number, p: KeycapProps): 
   const line = s === "disabled" ? tk.disabled : s === "hover" || s === "active" ? tk.accent : tk.accentDim
   const fg = s === "disabled" ? tk.disabled : tk.accent
   const w = outlinedKeycapWidth(p.key)
+  // Active: the fill reaches the outline. The side lines sit near the cells' outer edges (judging
+  // #5: the key touched them), so a word keeps most of a cell of room each side.
+  const fill = s === "active" ? tk.activeFill : bg
   // Rounded corners and a thin line (image slices where shown), the light arcs elsewhere.
-  if (!shapeBox(ctx, { x, y: y - 1, w, h: 3 }, { line, fill: bg, outer: bg, insetY: 0.6, round: 0.32 })) box({ ...ctx, frames: "light" }, { x, y: y - 1, w, h: 3 }, line, bg)
-  cv.put(x + (w - width(p.key)) / 2, y, p.key, fg, bg, s === "hover" || s === "active" ? BOLD : 0)
+  if (!shapeBox(ctx, { x, y: y - 1, w, h: 3 }, { line, fill, outer: bg, insetY: 0.6, insetX: 0.15, round: 0.32 })) box({ ...ctx, frames: "light" }, { x, y: y - 1, w, h: 3 }, line, bg)
+  cv.put(x + (w - width(p.key)) / 2, y, p.key, fg, fill, s === "hover" || s === "active" ? BOLD : 0)
   hit(ctx, { x, y: y - 1, w, h: 3 }, s === "disabled" ? undefined : p.on)
   return w
 }

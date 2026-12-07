@@ -21,6 +21,21 @@ const STATE_LABEL: Record<State, Parameters<typeof t>[0]> = {
   disabled: "gallery.state.disabled",
 }
 
+/** Each entry's rows in the content (from the last draw): pages start at an entry. */
+let galleryBlocks: { start: number; end: number }[] = []
+
+/** The `top` of page `n` (1-based) at `rows` tall: pages break between entries, never inside one. */
+export function galleryPageTop(n: number, rows: number): number {
+  const room = rows - 2
+  let top = 0
+  for (let page = 1; page < n; page++) {
+    const next = galleryBlocks.find((b) => b.end - top > room)
+    if (!next) break
+    top = next.start
+  }
+  return top
+}
+
 /** Draws the gallery on `cv` (cols × rows), scrolled by `top` rows; returns the content height. */
 export function drawGallery(cv: Canvas, tk: Tokens, icons: IconSet, cols: number, rows: number, top: number, now = 0, iconImage?: Ctx["iconImage"], extra: Partial<Ctx> = {}): number {
   cv.begin(cols, rows)
@@ -28,13 +43,22 @@ export function drawGallery(cv: Canvas, tk: Tokens, icons: IconSet, cols: number
   const inner = frame(ctx, { x: 0, y: 0, w: cols, h: rows }, { title: t("gallery.title"), state: "hover" })
   cv.setClip(inner.x, inner.y, inner.x + inner.w, inner.y + inner.h - 1)
   let y = inner.y - top
+  galleryBlocks = []
+  const bottom = inner.y + inner.h - 1
   // E22: the components in their four states first, then every icon at its sizes.
   for (const e of GALLERY_ORDER()) {
     if (e.fallback && iconImage) continue
-    label(ctx, inner.x, y, { level: "caption", text: `${e.section}  ${e.id}`, w: inner.w })
-    y += 1
     const colW = Math.max(e.w, 14) + 2
     const across = colW * 4 <= inner.w
+    const height = 1 + (across ? e.h + 2 : 4 * (e.h + 1) + 1)
+    galleryBlocks.push({ start: y + top - inner.y, end: y + top - inner.y + height })
+    // Judging #5: an entry that doesn't fit whole isn't drawn cut: the next page starts with it.
+    if (y < inner.y || y + height - 1 > bottom) {
+      y += height
+      continue
+    }
+    label(ctx, inner.x, y, { level: "caption", text: `${e.section}  ${e.id}`, w: inner.w })
+    y += 1
 
     STATES.forEach((s, i) => {
       if (e.stateless && s !== "normal") return
@@ -133,11 +157,13 @@ export async function runGallery(args: string[], theme: { bg: number; accent: nu
   }
   // `--top N`: start scrolled (screenshots of the later pages).
   let top = args.includes("--top") ? Math.max(0, Number(args[args.indexOf("--top") + 1]) || 0) : 0
+  // `--page N`: the Nth screen, breaking between entries (the screenshots' pages).
+  const page = args.includes("--page") ? Math.max(1, Number(args[args.indexOf("--page") + 1]) || 1) : 0
   let height = 0
   let redraw = () => undefined as void
   // Every icon at three sizes in four states is on screen at once: room for all of them.
   const images = new IconImages(() => redraw(), createImage as (p: Uint8Array, w: number, h: number) => Image, 48 << 20)
-  const iconImage: Ctx["iconImage"] = kittyAvailable().ok ? (name, c, r, color, bg) => images.get(name, c, r, color, bg, { w: 10, h: 20 }) : undefined
+  const iconImage: Ctx["iconImage"] = kittyAvailable().ok ? (name, c, r, color, bg) => images.get(name, c, r, color, bg, { w: 10, h: 21 }) : undefined
   // In-process images (buttons, the progress bar) as in the player.
   const pixCache = new Map<string, Image>()
   const extra: Partial<Ctx> = kittyAvailable().ok
@@ -168,6 +194,10 @@ export async function runGallery(args: string[], theme: { bg: number; accent: nu
       const cols = f.cells.columns
       const rows = f.cells.rows
       redraw = () => f.redraw()
+      if (page && !galleryBlocks.length) {
+        drawGallery(cv, tk, icons, cols, rows, 0, Date.now(), iconImage, extra)
+        top = galleryPageTop(page, rows)
+      }
       height = drawGallery(cv, tk, icons, cols, rows, top, Date.now(), iconImage, extra)
       if (process.env.YTM_MARKS) writeFileSync(process.env.YTM_MARKS, JSON.stringify({ cols, rows, marks: Object.fromEntries(cv.marks) }))
       cv.flush(f)

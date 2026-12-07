@@ -39,7 +39,8 @@ export function iconSvg(name: string, w: number, h: number, color: number, bg: n
 export class IconImages {
   private images: ByteLru<Image>
   private pending = new Set<string>()
-  private failed = new Set<string>()
+  /** Masks whose render failed: tries so far and when (a loaded machine's ffmpeg can fail once). */
+  private failed = new Map<string, { n: number; at: number }>()
   private queue: (() => Promise<void>)[] = []
   private running = 0
   private ffmpeg = findExecutable("ffmpeg")
@@ -67,7 +68,7 @@ export class IconImages {
     const mk = `${name}|${w}x${h}|${stroke}|${fill}`
     const found = this.masks.get(mk)
     if (found) return found
-    if (!this.ffmpeg || !LUCIDE[name] || this.pending.has(mk) || this.failed.has(mk)) return null
+    if (!this.ffmpeg || !LUCIDE[name] || this.pending.has(mk) || this.gaveUp(mk)) return null
     this.pending.add(mk)
     this.queue.push(async () => {
       try {
@@ -77,7 +78,7 @@ export class IconImages {
         this.masks.set(mk, m)
         this.onReady()
       } catch {
-        this.failed.add(mk)
+        this.fail(mk)
       } finally {
         this.pending.delete(mk)
       }
@@ -108,7 +109,7 @@ export class IconImages {
       this.images.set(key, image, rgba.length)
       return image
     }
-    if (!this.ffmpeg || !LUCIDE[name] || this.pending.has(mk) || this.failed.has(mk)) return null
+    if (!this.ffmpeg || !LUCIDE[name] || this.pending.has(mk) || this.gaveUp(mk)) return null
     this.pending.add(mk)
     this.queue.push(async () => {
       try {
@@ -119,13 +120,26 @@ export class IconImages {
         this.masks.set(mk, m)
         this.onReady()
       } catch {
-        this.failed.add(mk)
+        this.fail(mk)
       } finally {
         this.pending.delete(mk)
       }
     })
     setImmediate(() => this.pump())
     return null
+  }
+
+  /** A failed mask is tried again 2 s later, 3 times in all; then the glyph stays. */
+  private gaveUp(mk: string): boolean {
+    const f = this.failed.get(mk)
+    return !!f && (f.n >= 3 || Date.now() - f.at < 2000)
+  }
+
+  private fail(mk: string): void {
+    const f = this.failed.get(mk)
+    this.failed.set(mk, { n: (f?.n ?? 0) + 1, at: Date.now() })
+    // Ask for a frame then, so the icon is requested again.
+    if ((f?.n ?? 0) + 1 < 3) setTimeout(() => this.onReady(), 2100).unref()
   }
 
   private pump(): void {

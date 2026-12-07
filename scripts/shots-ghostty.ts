@@ -67,8 +67,8 @@ SHOTS.push(
   { name: "settings-160x48", cols: 160, rows: 48, before: [["settings"]] },
   { name: "settings-81x22", cols: 81, rows: 22, before: [["settings"]] },
   { name: "gallery-160x60", cols: 160, rows: 60, cmd: [process.execPath, main, "dev", "components"] },
-  { name: "gallery-2-160x60", cols: 160, rows: 60, cmd: [process.execPath, main, "dev", "components", "--top", "56"] },
-  { name: "gallery-3-160x60", cols: 160, rows: 60, cmd: [process.execPath, main, "dev", "components", "--top", "112"] },
+  { name: "gallery-2-160x60", cols: 160, rows: 60, cmd: [process.execPath, main, "dev", "components", "--page", "2"] },
+  { name: "gallery-3-160x60", cols: 160, rows: 60, cmd: [process.execPath, main, "dev", "components", "--page", "3"] },
   // Level 2: the same screen through sixel (xterm as a VT340).
   { name: "xterm-sixel-160x48", cols: 160, rows: 48, terminal: "xterm" },
   // Every visualizer, full screen (F) at 160×48, on a playing track.

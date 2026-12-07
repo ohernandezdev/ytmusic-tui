@@ -34,7 +34,9 @@ export function slider(ctx: Ctx, x: number, y: number, w: number, p: SliderProps
     // cell: a slim capsule track (played accent, the rest the bluish track), a round glowing knob.
     const halves = Math.round(Math.max(0, Math.min(1, p.value)) * (w * 2 - 1))
     const colors = [tk.accent, tk.progressTrack, tk.panel, tk.accentDim]
-    const image = pix(`progress|${w}|${halves}|${colors.join(",")}`, w, 1, (pw, ph) => progressPixels(pw, ph, (halves + 0.5) / (w * 2), colors))
+    // Hover and active: a bigger knob with a stronger glow (judging #5: hover read as Normal).
+    const lift = s === "hover" || s === "active" ? 1.3 : 1
+    const image = pix(`progress|${w}|${halves}|${colors.join(",")}|${lift}`, w, 1, (pw, ph) => progressPixels(pw, ph, (halves + 0.5) / (w * 2), colors, lift))
     if (image) {
       cv.fill(x, y, w, 1, 0x20, tk.text, tk.panel)
       cv.images.push({ x, y, w, h: 1, image })
@@ -381,13 +383,13 @@ function sextantCell(mask: number): number {
  * the accent and the rest in the track color, a round knob at `frac` with a soft accent-dim glow,
  * on the panel. Anti-aliased (coverage by distance).
  */
-export function progressPixels(w: number, h: number, frac: number, colors: number[]): Uint8Array {
+export function progressPixels(w: number, h: number, frac: number, colors: number[], lift = 1): Uint8Array {
   const [accent, track, panel, glow] = colors as [number, number, number, number]
   const out = new Uint8Array(w * h * 4)
   const cy = h / 2
   // Judging #4: the track half a row thick with a faint light rim; the knob a touch smaller.
   const th = Math.max(2, h * 0.5) / 2
-  const kr = Math.max(3, h * 0.33)
+  const kr = Math.max(3, h * 0.33) * lift
   const kx = Math.max(kr + 1, Math.min(w - kr - 1, frac * w))
   const rgb = (c: number) => [(c >> 16) & 255, (c >> 8) & 255, c & 255]
   const P = rgb(panel)
@@ -413,7 +415,7 @@ export function progressPixels(w: number, h: number, frac: number, colors: numbe
       // The glow and the knob.
       const dk = Math.hypot(x - kx, y - cy)
       const g = Math.max(0, 1 - (dk - kr) / (kr * 0.9))
-      if (dk > kr && g > 0) c = mixRgb(c, G, g * 0.55)
+      if (dk > kr && g > 0) c = mixRgb(c, G, Math.min(1, g * 0.55 * lift))
       const k = Math.max(0, Math.min(1, kr + 0.5 - dk))
       if (k > 0) c = mixRgb(c, A, k)
       const i = (py * w + px) * 4

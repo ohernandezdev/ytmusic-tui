@@ -31,11 +31,14 @@ export function navItem(ctx: Ctx, x: number, y: number, w: number, p: NavProps):
     hit(ctx, { x, y, w, h: 3 }, p.on)
     return 3
   }
-  // E2: inactive icons in accent (the reference's bright line icons), labels in text.
+  // E2: inactive icons in accent (the reference's bright line icons), labels in text. Hover: the
+  // row tinted (raise), as a track row's.
   const iconFg = s === "disabled" ? tk.disabled : tk.accent
   const fg = s === "disabled" ? tk.disabled : tk.text
-  glyph(x + 2, y, iconFg, false)
-  cv.put(x + 5, y, ellipsize(p.label, w - 7), fg, bg)
+  const on = s === "hover" ? tk.raise : bg
+  if (s === "hover") cv.fill(x + 1, y, w - 2, 1, 0x20, fg, on)
+  glyph(x + 2, y, iconFg, false, on)
+  cv.put(x + 5, y, ellipsize(p.label, w - 7), fg, on)
   hit(ctx, { x, y, w, h: 1 }, s === "disabled" ? undefined : p.on)
   return 1
 }

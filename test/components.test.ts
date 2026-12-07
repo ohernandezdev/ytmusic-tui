@@ -244,7 +244,8 @@ const CHECKS: Record<string, Check> = {
     if (s === "active") color(p.at(0, 0).fg, tk.accent, "outlined in accent")
     else if (s === "hover") color(p.at(0, 0).fg, tk.accentDim, "hover outline")
     else assert.equal(p.at(0, 0).ch.trim(), "", "no outline")
-    color(p.at(icon.x, 1).fg, { normal: tk.text, hover: tk.accent, active: tk.accent, disabled: tk.disabled }[s], "icon")
+    // E19: the rail's icons in accent (the reference's bright line icons), boxed when active or hovered.
+    color(p.at(icon.x, 1).fg, s === "disabled" ? tk.disabled : tk.accent, "icon")
   },
   bottomNav: (p, s) => {
     assert.ok(p.row(0).startsWith("────"), "rule row")
@@ -341,9 +342,11 @@ const CHECKS: Record<string, Check> = {
     color(p.at(1, 0).fg, s === "disabled" ? tk.disabled : tk.accent, "text")
   },
   "keycap.tall": (p, s) => {
-    assert.equal(p.row(0), "╭━━━━━━━╮")
-    assert.equal(p.row(1), "┃Espacio┃")
+    // E17 as the keycap panel draws it: a light rounded outline (image slices where shown).
+    assert.equal(p.row(0), "╭───────╮")
+    assert.equal(p.row(1), "│Espacio│")
     color(p.at(0, 0).fg, { normal: tk.accentDim, hover: tk.accent, active: tk.accent, disabled: tk.disabled }[s], "outline")
+    color(p.at(1, 1).bg, s === "active" ? tk.activeFill : tk.panel, "active fills the cap")
   },
   hintBar: (p) => {
     // 60 cells don't fit all four: Space Pause drops first; / and ? always stay last.

@@ -52,7 +52,7 @@ export const en = {
   "key.playPause": "Play/Pause",
   "key.pause": "Pause",
   "key.play": "Play",
-  "key.prevNext": "Previous/Next",
+  "key.prevNext": "Previous / Next",
   "key.navigate": "Navigate",
   "key.select": "Select",
   "key.like": "Like",
