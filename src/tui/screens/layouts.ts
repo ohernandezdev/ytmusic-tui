@@ -279,7 +279,8 @@ function mini(v: VM): void {
   const inner = frame(v.ctx, r, { title: v.fault ? t(`fault.${v.fault.id}.short` as StringId) : t("np.title"), icon: icon(v.ctx, "nowPlaying"), state: "hover" })
   const x = r.x + 2
   const showTrack = !!tr && !v.fault
-  cover(v.ctx, { x, y: inner.y, w: 6, h: 3 }, { image: showTrack && tr!.thumb ? v.cover(tr!.thumb, 6, 3) : null, state: showTrack ? "normal" : "disabled" })
+  // QA r3 visual M3: sharp (kitty) where the terminal shows images, as every other layout's cover.
+  cover(v.ctx, { x, y: inner.y, w: 6, h: 3 }, { image: showTrack && tr!.thumb ? v.cover(tr!.thumb, 6, 3) : null, sharp: showTrack && tr!.thumb ? v.sharp(tr!.thumb, 6, 3) : null, state: showTrack ? "normal" : "disabled" })
   const tx = x + 8
   const tw = r.w - tx - 2
   if (v.fault) {

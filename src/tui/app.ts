@@ -1328,6 +1328,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     // word: it goes back to the search ("queen").
     if (s.search.focused && !s.search.value && key.name === "char" && !key.ctrl && !key.alt) {
       if (key.text === "q" && quitKeys(key)) return true
+      // QA r3 first run M2: Q Q stops and quits from the empty field too (it typed "QQ"); Q then
+      // another letter goes back to the field.
+      if (stopKeys(key)) return true
       if (key.text === "?") {
         leaveSearch()
         void local("help", {})
@@ -1416,18 +1419,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       s.undoAt = 0
       s.agentUndo = false
     }
-    if (id === "stop") {
-      // Q Q stops the music and quits (twice, like q q).
-      const now = performance.now()
-      if (now - s.stopArmed > QUIT_MS) {
-        s.stopArmed = now
-        toast(t("toast.stopAgain"), "info", QUIT_MS)
-        return true
-      }
-      s.stopArmed = -Infinity
-      stopAndQuit()
-      return true
-    }
+    if (id === "stop") return stopKeys(key)
     if (id === "toggle" && !s.remote.track && !s.remote.loading) {
       // Space with nothing playing: the selected song plays, else say how to find one.
       const cid = currentId()
@@ -1512,6 +1504,33 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       s.quitArmed = -Infinity
       s.toast = null
       openSearchWith(`q${key.text}`)
+      return true
+    }
+    return false
+  }
+
+  /**
+   * Q Q stops the music and quits (twice, like q q); Q then another letter, typed into the empty
+   * search field, was a word: it goes back to the field ("Queen").
+   */
+  function stopKeys(key: Key): boolean {
+    if (key.name !== "char" || key.ctrl || key.alt) return false
+    const now = performance.now()
+    const armed = now - s.stopArmed <= QUIT_MS
+    if (key.text === "Q") {
+      if (!armed) {
+        s.stopArmed = now
+        toast(t("toast.stopAgain"), "info", QUIT_MS)
+        return true
+      }
+      s.stopArmed = -Infinity
+      stopAndQuit()
+      return true
+    }
+    if (armed && s.search.focused && !s.search.value && /^\p{L}$/u.test(key.text)) {
+      s.stopArmed = -Infinity
+      s.toast = null
+      openSearchWith(`Q${key.text}`)
       return true
     }
     return false

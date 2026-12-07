@@ -230,7 +230,7 @@ Each component lists its states: Normal, Hover (mouse over), Focus (keyboard), A
 
 - A rounded `accent` frame on `panel`.
 - Items 1 row: icon, label `text`, shortcut keycap right-aligned in `text-3`.
-- Hovered/selected item: `accent` fill with on-accent text.
+- Hovered/selected item: an `active-fill` tint, an `accent` `▌` in its first cell and bold `accent` text (owner, 2026-12-06: no solid accent block outside the active tab pill).
 - Separators: `rule`.
 - Disabled item: label and keycap in `disabled`; it can't be hovered or chosen.
 - Context menu contents *(C12)*, in order, shortcut keycap right-aligned (keys from §11.1):
@@ -583,7 +583,7 @@ Rows are clickable. `q` again minimizes (q q), `Q` stops and quits, and `q` then
   - If Home failed: `Escribe una canción, artista o álbum y pulsa Enter` / `Type a song, artist or album, then Enter`.
 - Now Playing with nothing playing: the cover area is an empty outline in `disabled`, H1 `Nada sonando` / `Nothing playing`, Meta `/ para buscar · ? para ver las teclas` / `/ to search · ? for keys`.
 - Empty lists say what to do and never repeat the placeholder:
-  - Cola: `La cola está vacía · pulsa a en una canción para añadirla` / `Queue is empty · press a on a song to add it`.
+  - Cola: `La cola está vacía · pulsa A en una canción para añadirla` / `Queue is empty · press A on a song to add it`.
   - No results: `Sin resultados para "{q}"` / `No results for "{q}"`.
 
 ## 12. Language

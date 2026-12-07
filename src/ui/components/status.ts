@@ -170,7 +170,9 @@ export function statusBar(ctx: Ctx, x: number, y: number, w: number, p: StatusPr
   if (p.variant === "desktop" || p.variant === "laptop") {
     if (p.loading || p.kbps === null) parts.push({ s: p.kbpsLoading, fg: tk.text3 })
     // E1: an 8-step signal stair (braille) and the rate in accent, the wifi icon in accent, the date in text.
-    else parts.push({ s: "⢀⣠⣴⣾", fg: tk.accent, bars: true }, { s: ` ${p.kbpsText}`, fg: tk.accent })
+    else if (p.premium) parts.push({ s: "⢀⣠⣴⣾", fg: tk.accent, bars: true }, { s: ` ${p.kbpsText}`, fg: tk.accent })
+    // QA r3 first run M12: the signal and the accent rate are Premium's; Free shows the rate in text-2.
+    else parts.push({ s: p.kbpsText, fg: tk.text2 })
     // The network icon only as an image: as a glyph (⇅) it read as noise (QA, Ptyxis).
     if (p.bigIcons) parts.push({ s: gap, fg: tk.text2 }, { ...pix("network", p.icons.network), fg: tk.accent }, { s: gap, fg: tk.text2 })
     else parts.push({ s: gap, fg: tk.text2 })

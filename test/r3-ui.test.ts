@@ -1,0 +1,240 @@
+/**
+ * QA round 3, the UI: the TUI against a real daemon, offline (test/offline.ts), driven by keys,
+ * clicks and resizes. Each test names the finding it covers (docs/qa-round/r3-fix-ui.md).
+ */
+import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
+import { mkdirSync } from "node:fs"
+import { join } from "node:path"
+import { after, before, test } from "node:test"
+import { createTestApp } from "tui"
+import { offline } from "./offline.ts"
+import { sleep, waitFor } from "./helpers.ts"
+
+const env = await offline("r3-ui")
+const { createYtm } = await import("../src/tui/app.ts")
+const { Client } = await import("../src/client.ts")
+const { en } = await import("../src/i18n/en.ts")
+const { es } = await import("../src/i18n/es.ts")
+let ytm: ReturnType<typeof createYtm>
+let app: ReturnType<typeof createTestApp>
+let daemon: Awaited<ReturnType<typeof Client.connect>>
+let quits = 0
+
+const screen = () => app.screen().join("\n")
+const tick = async (ms = 50) => {
+  await sleep(ms)
+  app.advance(16)
+}
+/** A frame now, of the state as it is (a test changed it directly). */
+const draw = () => {
+  app.frame.redraw()
+  app.settle()
+}
+/** The canvas cell at (x, y): its text color. */
+const fgAt = (x: number, y: number) => ytm.debug.canvas.fg[y * ytm.debug.canvas.cols + x]!
+/** Where `text` starts on screen (column in cells), or null. */
+const find = (text: string): { x: number; y: number } | null => {
+  const lines = app.screen()
+  for (let y = 0; y < lines.length; y++) {
+    const i = lines[y]!.indexOf(text)
+    if (i >= 0) return { x: [...lines[y]!.slice(0, i)].length, y }
+  }
+  return null
+}
+
+before(async () => {
+  ytm = createYtm({ onQuit: () => quits++ })
+  app = createTestApp({ ...ytm.options, columns: 160, rows: 48 })
+  daemon = await Client.connect()
+  await waitFor(() => ytm.state.connected && !ytm.state.home.loading, 20_000, "the TUI to reach the daemon")
+})
+
+after(async () => {
+  ytm?.dispose()
+  daemon?.close()
+  await env.cleanup()
+})
+
+/**
+ * A cover the offline catalog doesn't have (its songs carry no thumb): a test pattern put where the
+ * art cache keeps a downloaded original (src/art.ts), so nothing is fetched.
+ */
+const COVER = "https://offline.test/cover.jpg"
+function seedCover(): void {
+  const dir = join(process.env.XDG_CACHE_HOME!, "ytm", "art")
+  mkdirSync(dir, { recursive: true })
+  const file = join(dir, `${createHash("sha1").update(COVER).digest("hex")}.img`)
+  spawnSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=256x256", "-frames:v", "1", "-f", "image2", "-c:v", "png", file])
+}
+
+/** Get Lucky playing (each test can run alone). */
+const playing = async () => {
+  if (ytm.state.remote.track?.title.startsWith("Get Lucky") && !ytm.state.remote.loading) return
+  await daemon.call("play", { query: "get lucky", when: "now" })
+  await waitFor(() => ytm.state.remote.track?.title.startsWith("Get Lucky") && !ytm.state.remote.loading && ytm.state.queue.length > 5, 10_000, "Get Lucky playing")
+}
+
+/** Puts the TUI on Home with the player focused, at a size. */
+const home = async (w = 160, h = 48) => {
+  app.resize(w, h)
+  ytm.state.view = "home"
+  ytm.state.page = null
+  ytm.state.pages = []
+  ytm.state.tabletTab = "now"
+  ytm.state.search.focused = false
+  ytm.state.search.value = ""
+  ytm.state.focus = "player"
+  ytm.state.overlay = null
+  ytm.state.toast = null
+  await tick()
+}
+
+test("QA r3 first run M4: the empty queue names the key that adds (A), in both languages", () => {
+  assert.match(en["empty.queue"], /press A on a song/)
+  assert.match(es["empty.queue"], /pulsa A en una canción/)
+})
+
+test("QA r3 Now Playing M6: Arcade's judgements are in sentence case (§4: never ALL CAPS)", () => {
+  for (const table of [en, es]) {
+    for (const id of ["arcade.perfect", "arcade.good", "arcade.miss"] as const) {
+      const s = table[id]
+      assert.notEqual(s, s.toUpperCase(), `${id}: ${s}`)
+      assert.equal(s[0], s[0]!.toUpperCase(), `${id}: ${s}`)
+    }
+  }
+})
+
+test("QA r3 first run M2: Q Q from the first run's empty search stops; Q then a letter is a word", async () => {
+  await home()
+  ytm.state.view = "search"
+  ytm.state.search.focused = true
+  ytm.state.search.value = ""
+  ytm.state.focus = "search"
+  await tick()
+  app.press("Q")
+  await tick()
+  assert.equal(ytm.state.search.value, "", "Q typed nothing into the field")
+  assert.match(ytm.state.toast?.text ?? "", /Press Q again/)
+  app.press("u")
+  await tick()
+  assert.equal(ytm.state.search.value, "Qu", "Q then u: the word goes back to the field")
+  // (Q Q itself stops the daemon: the last test of the file.)
+})
+
+test("QA r3 first run M12: Free and signed out show the rate in text-2, no Premium signal", async () => {
+  await home()
+  await playing()
+  for (const tier of ["free", "signed-out"] as const) {
+    ytm.state.remote.tier = tier
+    ytm.state.remote.kbps = 132
+    ytm.state.remote.loading = false
+    draw()
+    const at = find("132 kbps")
+    assert.ok(at, `${tier}: the rate on the status bar`)
+    assert.ok(!app.screen()[at.y]!.includes("⢀⣠⣴⣾"), `${tier}: no signal stair`)
+    assert.ok(!app.screen()[at.y]!.includes("Hi-Fi"), `${tier}: no Hi-Fi`)
+    assert.equal(fgAt(at.x, at.y), ytm.debug.tokens().text2, `${tier}: text-2`)
+  }
+})
+
+test("QA r3 visual M7: in a fault the playing row's indicator freezes in text-2", async () => {
+  await playing()
+  await home()
+  ytm.state.remote.fault = "audio"
+  draw()
+  const lines = app.screen()
+  const y = lines.findIndex((l) => l.includes("Get Lucky") && /[▂▃▄▅▆▇█]{3}/.test(l.slice(l.indexOf("Get Lucky"))))
+  assert.ok(y >= 0, "the playing row")
+  const x = [...lines[y]!].findIndex((c, i, all) => i > 60 && /[▂▃▄▅▆▇█]/.test(c) && /[▂▃▄▅▆▇█]/.test(all[i + 1] ?? ""))
+  assert.equal(fgAt(x, y), ytm.debug.tokens().text2, "frozen in text-2, not accent")
+  ytm.state.remote.fault = null
+})
+
+test("QA r3 Now Playing M9: an agent's song without a mood says what the agent did, never “◆ DJ · DJ”", async () => {
+  await playing()
+  await home()
+  ytm.state.agentActed = true
+  ytm.state.remote.dj = true
+  ytm.state.remote.mood = null
+  const track = ytm.state.remote.track!
+  ytm.state.remote.track = { ...track, by: "agent", reason: "more like this" }
+  draw()
+  assert.ok(!screen().includes("DJ · DJ"), screen())
+  assert.match(screen(), /◆ DJ · agent pick/)
+  ytm.state.remote.track = track
+  ytm.state.queue = ytm.state.queue.map((q, i) => (i === ytm.state.remote.index + 1 ? { ...q, by: "agent" as const } : q))
+  draw()
+  assert.match(screen(), /◆ DJ · 1 queued/)
+  ytm.state.queue = ytm.state.queue.map((q) => ({ ...q, by: undefined }))
+})
+
+test("QA r3 first run M11: signed out, Library and Liked say how to sign in (not “Nothing here yet”)", async () => {
+  const signedIn = ytm.state.signedIn
+  const demo = ytm.state.remote.demo
+  const liked = ytm.state.library.liked
+  const playlists = ytm.state.library.playlists
+  ytm.state.signedIn = false
+  ytm.state.remote.demo = false
+  ytm.state.library.liked = []
+  ytm.state.library.playlists = []
+  for (const view of ["library", "liked", "playlists"] as const) {
+    await home()
+    ytm.state.view = view
+    draw()
+    assert.match(screen(), /Sign in for that · Ctrl\+L/, view)
+    assert.ok(!screen().includes("Nothing here yet"), view)
+  }
+  Object.assign(ytm.state, { signedIn })
+  Object.assign(ytm.state.library, { liked, playlists })
+  ytm.state.remote.demo = demo
+  ytm.state.view = "home"
+})
+
+test("QA r3 visual M3: Mini's cover is the sharp image where the terminal shows images", async () => {
+  await playing()
+  const term = process.env.TERM
+  process.env.TERM = "xterm-ghostty"
+  seedCover()
+  const track = ytm.state.remote.track!
+  ytm.state.remote.track = { ...track, thumb: COVER }
+  try {
+    await home(40, 10)
+    await waitFor(() => {
+      draw()
+      return ytm.debug.canvas.images.some((im) => im.x === 2 && im.y === 1 && im.w === 6 && im.h === 3)
+    }, 5000, "the 6×3 cover as an image")
+  } finally {
+    process.env.TERM = term
+    ytm.state.remote.track = track
+  }
+})
+
+test("QA r3 visual M6: the selected menu item is marked with an accent bar, never a solid accent block", async () => {
+  await home()
+  app.press("q")
+  await tick()
+  const at = find("Minimize")
+  assert.ok(at, "the quit menu")
+  const line = [...app.screen()[at.y]!]
+  const bar = line.lastIndexOf("▌", at.x)
+  assert.ok(bar >= 0 && at.x - bar <= 2, `▌ before the selected item: ${line.join("")}`)
+  assert.equal(fgAt(bar, at.y), ytm.debug.tokens().accent)
+  assert.notEqual(ytm.debug.canvas.bg[at.y * ytm.debug.canvas.cols + at.x], ytm.debug.tokens().accent, "no accent fill")
+  app.press("escape")
+  await tick()
+})
+
+test("QA r3 first run M2: Q Q from the empty search field stops the music and quits", async () => {
+  await home()
+  ytm.state.view = "search"
+  ytm.state.search.focused = true
+  ytm.state.focus = "search"
+  await tick()
+  const before = quits
+  app.press("Q")
+  app.press("Q")
+  await waitFor(() => quits > before, 5000, "the player to quit")
+  assert.equal(ytm.state.stopped, true, "the music stopped")
+})

@@ -49,6 +49,17 @@ export function cover(ctx: Ctx, r: Rect, p: CoverProps): void {
         return
       }
     }
+    if (!outlined && r.w >= 6 && ctx.pixImage && cv.inClip(r)) {
+      // §15 #5: a small cover (Mini's 6×3) keeps its rounded corners as an image too.
+      const art = p.sharp
+      const image = ctx.pixImage(`coverSm|${art.id}|${tk.panel}`, r.w, r.h, (pw, ph) => smallCoverPixels(pw, ph, r.w, art, tk.panel))
+      if (image) {
+        cv.fill(r.x, r.y, r.w, r.h, 0x20, tk.text, tk.panel)
+        cv.images.push({ ...r, image })
+        hit(ctx, r, p.on)
+        return
+      }
+    }
     cv.fill(r.x, r.y, r.w, r.h, 0x20, tk.text, tk.panel)
     cv.images.push({ x: inner.x, y: inner.y, w: inner.w, h: inner.h, image: p.sharp })
     // QA: a lighter, round outline (thin arcs join cleanly at the corners).
@@ -128,6 +139,20 @@ function coverPixels(w: number, h: number, cols: number, art: Image, line: numbe
     }
   }
   composeArt(out, w, h, art, side, top, [0, h - 1], rad)
+  return out
+}
+
+/** A small cover as one image: the square art centered on the panel, corners of half a cell. */
+function smallCoverPixels(w: number, h: number, cols: number, art: Image, panel: number): Uint8Array {
+  const out = new Uint8Array(w * h * 4)
+  for (let i = 0; i < w * h; i++) {
+    out[i * 4] = (panel >> 16) & 255
+    out[i * 4 + 1] = (panel >> 8) & 255
+    out[i * 4 + 2] = panel & 255
+    out[i * 4 + 3] = 255
+  }
+  const side = Math.min(w, h)
+  composeArt(out, w, h, art, side, Math.round((h - side) / 2), [0, h - 1], (w / cols) * 0.5)
   return out
 }
 

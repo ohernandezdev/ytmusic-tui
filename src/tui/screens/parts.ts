@@ -201,14 +201,17 @@ export function moodReasonLine(v: VM, x: number, y: number, w: number): void {
 /** §6.13 the DJ row: playing / queued / off; idle shows the taste's size. */
 export function djLine(v: VM, x: number, y: number, w: number): void {
   const r = v.s.remote
-  const mood = r.mood ? moodName(r.mood) : t("dj.name")
+  const mood = r.mood ? moodName(r.mood) : ""
   const agentNow = r.track?.by === "agent"
-  const agentNext = v.s.queue.slice(r.index + 1).some((q) => q.by === "agent")
+  const agentQueued = v.s.queue.slice(r.index + 1).filter((q) => q.by === "agent").length
   if (!r.dj) return djRow(v.ctx, x, y, w, { mode: "off", text: t("dj.off"), on: v.on.act("dj") })
   // #12: when the row is narrow, "DJ · " goes before the state does (playing vs next).
   const fit = (full: string, short: string) => (width(full) <= w ? full : short)
-  if (agentNow) return djRow(v.ctx, x, y, w, { mode: "playing", text: fit(t("dj.playing", { mood }), t("dj.playingShort", { mood })), on: v.on.act("dj") })
-  if (agentNext) return djRow(v.ctx, x, y, w, { mode: "queued", text: fit(t("dj.queued", { mood }), t("dj.queuedShort", { mood })), on: v.on.act("dj") })
+  // QA r3 Now Playing M9: an agent's song without a mood: what it did ("◆ DJ · DJ" said nothing).
+  if (agentNow && mood) return djRow(v.ctx, x, y, w, { mode: "playing", text: fit(t("dj.playing", { mood }), t("dj.playingShort", { mood })), on: v.on.act("dj") })
+  if (agentNow) return djRow(v.ctx, x, y, w, { mode: "playing", text: fit(t("dj.pickNow"), t("dj.pickNowShort")), on: v.on.act("dj") })
+  if (agentQueued && mood) return djRow(v.ctx, x, y, w, { mode: "queued", text: fit(t("dj.queued", { mood }), t("dj.queuedShort", { mood })), on: v.on.act("dj") })
+  if (agentQueued) return djRow(v.ctx, x, y, w, { mode: "queued", text: fit(t("dj.pickQueued", { n: agentQueued }), t("dj.pickQueuedShort", { n: agentQueued })), on: v.on.act("dj") })
   djRow(v.ctx, x, y, w, { mode: "queued", text: `◆ ${t("dj.idle", { n: v.s.taste.length })}`, on: v.on.act("dj") })
 }
 
@@ -664,7 +667,8 @@ export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: b
         duration: tr.duration ? clock(tr.duration) : "",
         liked: v.liked(tr.id),
         playing: opts.playing === i,
-        paused: v.s.remote.paused,
+        // QA r3 visual M7: in a fault (or loading) nothing plays: the indicator freezes in text-2.
+        paused: v.s.remote.paused || !!v.fault || !v.s.remote.playing,
         selected: sel,
         // In the queue itself rows are numbered; elsewhere a song already upcoming shows Qn.
         queuedAt: id === "queue" || id === "upnext" || id === "radio" ? null : v.queuedAt(tr.id),
@@ -761,6 +765,12 @@ function pageView(v: VM, r: Rect, tall: boolean): void {
   rowList(v, { x: r.x, y, w: r.w, h: r.y + r.h - y }, "page", rows, { tall, header: true, playing: rows.findIndex((x) => x.kind === "song" && x.track.id === v.s.remote.track?.id) })
 }
 
+/**
+ * QA r3 first run M11 (§11.5): signed out, the library's lists aren't empty, they're out of reach:
+ * they say how to sign in.
+ */
+const signedOutEmpty = (v: VM) => (!v.s.signedIn && !v.s.remote.demo ? t("err.signedOut") : undefined)
+
 /** The content panel (§8.1 right frame; §8.2 with fewer tabs). */
 export function contentPanel(v: VM, r: Rect, opts: { tabs: "all" | "short" | "none" }): void {
   // §16 #2 (QA r2 M4): an artist or album page is one frame titled `◉ {album}` / `{artist}`.
@@ -787,12 +797,12 @@ export function contentPanel(v: VM, r: Rect, opts: { tabs: "all" | "short" | "no
       })),
     )
     const cur = v.current()
-    return rowList(v, { ...area, y: area.y + 3, h: area.h - 3 }, cur.id, cur.rows, { tall, header: cur.rows[0]?.kind === "song", playing: cur.rows.findIndex((x) => x.kind === "song" && x.track.id === s.remote.track?.id) })
+    return rowList(v, { ...area, y: area.y + 3, h: area.h - 3 }, cur.id, cur.rows, { tall, header: cur.rows[0]?.kind === "song", empty: signedOutEmpty(v), playing: cur.rows.findIndex((x) => x.kind === "song" && x.track.id === s.remote.track?.id) })
   }
   if (s.view === "playlists" || s.view === "liked") {
     const cur = v.current()
     label(v.ctx, area.x, area.y, { level: "h2", text: t(s.view === "playlists" ? "nav.playlists" : "nav.liked"), w: area.w })
-    return rowList(v, { ...area, y: area.y + 2, h: area.h - 2 }, cur.id, cur.rows, { tall, header: cur.rows[0]?.kind === "song", playing: cur.rows.findIndex((x) => x.kind === "song" && x.track.id === s.remote.track?.id) })
+    return rowList(v, { ...area, y: area.y + 2, h: area.h - 2 }, cur.id, cur.rows, { tall, header: cur.rows[0]?.kind === "song", empty: signedOutEmpty(v), playing: cur.rows.findIndex((x) => x.kind === "song" && x.track.id === s.remote.track?.id) })
   }
   // Home: Cola (n) · Recomendado · Explorar · Radio.
   const tabs = (opts.tabs === "all" ? (["queue", "recommended", "explore", "radio"] as const) : (["queue", "explore"] as const)).map((k) => ({

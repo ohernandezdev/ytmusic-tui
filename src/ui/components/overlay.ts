@@ -69,8 +69,8 @@ export function menuSize(items: MenuItem[], title?: string): { w: number; h: num
 
 /**
  * §6.12 menu: rounded `accent` frame on `panel`; 1-row items (icon, label `text`, keycap right in
- * `text-3`); the hovered/selected item an active-fill tint with bold accent text (owner rule: no
- * solid accent block outside the active tab pill); separators `rule`;
+ * `text-3`); the hovered/selected item an active-fill tint, an accent `▌` at its left and bold
+ * accent text (owner rule: no solid accent block outside the active tab pill); separators `rule`;
  * disabled items in `disabled`.
  */
 export function menu(ctx: Ctx, r: Rect, items: MenuItem[], p: { selected: number; title?: string; state?: State }): void {
@@ -92,6 +92,8 @@ export function menu(ctx: Ctx, r: Rect, items: MenuItem[], p: { selected: number
     const fill = sel ? tk.activeFill : tk.panel
     const fg = it.disabled ? tk.disabled : sel ? tk.accent : tk.text
     cv.fill(r.x + 1, y, r.w - 2, 1, 0x20, fg, fill)
+    // QA r3 visual M6: the tint alone read as a faint band; an accent bar marks the row (as Settings').
+    if (sel) cv.put(r.x + 1, y, "▌", tk.accent, fill)
     let cx = r.x + 2
     if (it.icon) cx = cv.put(cx, y, it.icon + " ", it.disabled ? tk.disabled : tk.accent, fill)
     const keyW = it.key ? keycapWidth(it.key) : 0
