@@ -350,6 +350,12 @@ export class YTMusic {
     return r.playlist_id
   }
 
+  /** Deletes one of the account's playlists (U right after creating one). */
+  async deletePlaylist(playlistId: string): Promise<void> {
+    const yt = await this.client
+    await yt.playlist.delete(playlistId.replace(/^VL/, ""))
+  }
+
   async addToPlaylist(playlistId: string, videoId: string): Promise<void> {
     const yt = await this.client
     await yt.playlist.addVideos(playlistId.replace(/^VL/, ""), [videoId])

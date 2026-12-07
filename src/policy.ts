@@ -75,6 +75,8 @@ export function classify(method: string, params: Params, current = -1): ActionCl
       return "now-playing"
     case "like":
     case "playlist.add":
+    case "playlist.create":
+    case "playlist.delete":
     case "auth.reload":
       return "account"
     default:

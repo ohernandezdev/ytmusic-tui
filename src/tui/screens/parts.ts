@@ -143,7 +143,7 @@ export function sidebar(v: VM, r: Rect): void {
   separator(v.ctx, inner.x, y, inner.w)
   y += 1
   // E2 (judging #4): "+ Nueva playlist" between the nav and the moods (the reference's), no gap.
-  navItem(v.ctx, x, y, w, { icon: icon(v.ctx, "add"), big: "add", label: t("nav.newPlaylist"), state: "normal", on: v.on.act("playlist.create") })
+  navItem(v.ctx, x, y, w, { icon: icon(v.ctx, "add"), big: "add", label: t("nav.newPlaylist"), state: "normal", on: v.on.act("playlist.new") })
   y += 2
   SIDEBAR_MOODS.forEach((m, i) => {
     if (y > sy - 3) return
@@ -234,7 +234,7 @@ export function rail(v: VM, r: Rect): void {
   })
   // E19 (judging #4): the reference's + (a new playlist) after the views.
   if (y + 4 <= r.y + r.h - 4) {
-    railItem(v.ctx, r.x + 1, y, { icon: icon(v.ctx, "add"), big: "add", state: "normal", on: v.on.act("playlist.create") })
+    railItem(v.ctx, r.x + 1, y, { icon: icon(v.ctx, "add"), big: "add", state: "normal", on: v.on.act("playlist.new") })
     y += 4
   }
   const sy = r.y + r.h - 4

@@ -3,7 +3,7 @@
  * through `ctx.call`; UI-only actions run in the TUI (`ctx.ui.local`) or, from the CLI and MCP, are
  * sent to every open TUI through the daemon (`ui.do`).
  */
-import { clock } from "../i18n/index.ts"
+import { clock, t as tr } from "../i18n/index.ts"
 import { SETTING_KEYS, setSetting, VIZ_NAMES } from "../ui/settings.ts"
 import type { Track } from "../ytmusic.ts"
 import type { ActionCtx, ActionDef, ArgSpec } from "./types.ts"
@@ -258,12 +258,12 @@ export const ACTIONS: ActionDef[] = [
     cls: "account",
     label: "action.playlistCreate",
     group: "playback",
-    args: [{ name: "title", type: "string", optional: true, positional: true, rest: true, description: "Its name (\"Nueva playlist\" when absent)." }, USER_ASKED],
+    args: [{ name: "title", type: "string", optional: true, positional: true, rest: true, description: "Its name (\"New playlist\" in the UI's language when absent)." }, USER_ASKED],
     keys: [],
     mouse: "+ Nueva playlist in the sidebar (+ in the rail)",
     cli: ["playlist", "create"],
     description: "Create a private playlist on your account, with the playing song in it.",
-    run: (ctx, a) => ctx.call("playlist.create", { ...(a.title ? { title: String(a.title) } : {}), ...statusArgs(a) }),
+    run: (ctx, a) => ctx.call("playlist.create", { title: a.title ? String(a.title) : tr("nav.newPlaylist"), ...statusArgs(a) }),
     format: (r) => `Created "${r.title}" (${r.playlistId}) with ${r.count} song${r.count === 1 ? "" : "s"}.`,
   },
   {

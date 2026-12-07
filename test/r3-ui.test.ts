@@ -10,7 +10,7 @@ import { join } from "node:path"
 import { after, before, test } from "node:test"
 import { createTestApp } from "tui"
 import { offline } from "./offline.ts"
-import { sleep, waitFor } from "./helpers.ts"
+import { sleep, waitFor, ytm as cli } from "./helpers.ts"
 
 const env = await offline("r3-ui")
 const { createYtm } = await import("../src/tui/app.ts")
@@ -557,6 +557,100 @@ test("QA r3 visual M2: the buttons' Normal outline is ≥ 3:1 on the panel in ev
       assert.ok(contrast(tk.control, tk.panel) >= 3, `${a.id} on ${b.id}: ${contrast(tk.control, tk.panel).toFixed(2)}`)
     }
   }
+})
+
+/** The account's playlists as the daemon has them (the demo library, in memory). */
+const playlists = async () => (await daemon.call("library")) as { id: string; name: string; count: string }[]
+
+test("QA r3 flows H1: + New playlist asks for a name, creates it empty, and U deletes it", async () => {
+  await playing()
+  await home()
+  const before = (await playlists()).length
+  // The sidebar's + New playlist (the rail's + does the same).
+  const plus = app.find("New playlist")
+  assert.ok(plus, "the sidebar item")
+  app.click(plus.x, plus.y)
+  await tick()
+  assert.equal(ytm.state.overlay?.kind, "prompt", "a name first, nothing created on the click")
+  assert.equal((await playlists()).length, before)
+  assert.match(screen(), /New playlist/)
+  app.type("Road trip")
+  app.press("enter")
+  await waitFor(async () => (await playlists()).some((p) => p.name === "Road trip"), 5000, "Road trip created")
+  const made = (await playlists()).find((p) => p.name === "Road trip")!
+  assert.match(made.count, /^0\b/, `created empty, not with the playing song: ${made.count}`)
+  await waitFor(() => /Playlist created: Road trip · U undoes/.test(ytm.state.toast?.text ?? ""), 3000, "the toast says U undoes")
+  app.press("U")
+  await waitFor(async () => !(await playlists()).some((p) => p.name === "Road trip"), 5000, "U deleted it")
+  await waitFor(() => /Playlist deleted: Road trip/.test(ytm.state.toast?.text ?? ""), 3000, "the toast")
+  // Esc cancels; an empty name is the placeholder, in the UI's language.
+  app.click(plus.x, plus.y)
+  await tick()
+  app.press("escape")
+  await tick()
+  assert.equal(ytm.state.overlay, null)
+  app.click(plus.x, plus.y)
+  await tick()
+  app.press("enter")
+  await waitFor(async () => (await playlists()).length === before + 1, 5000, "the default-named playlist")
+  assert.ok((await playlists()).some((p) => p.name === "New playlist"), "named in English (the UI's language), not “Nueva playlist”")
+  app.press("U")
+  await waitFor(async () => (await playlists()).length === before, 5000, "deleted again")
+})
+
+test("QA r3 flows H1: `ytm playlist create` names it in the UI's language", () => {
+  const r = cli(["playlist", "create", "--user-asked"])
+  assert.equal(r.code, 0, r.stderr)
+  assert.match(r.stdout, /Created "New playlist"/)
+})
+
+test("QA r3 flows H2: P adds the playing song, or the selected song row's, through the + picker", async () => {
+  await playing()
+  await home()
+  await waitFor(() => {
+    draw()
+    return ytm.state.library.playlists.some((p) => p.id !== "VLLM")
+  }, 5000, "your playlists loaded")
+  const target = ytm.state.library.playlists.find((p) => p.id !== "VLLM")!
+  // On the player: the picker, titled Add to playlist, your playlists in it.
+  app.press("P")
+  await tick()
+  const menu = ytm.state.overlay
+  assert.ok(menu?.kind === "menu" && menu.title === "Add to playlist", JSON.stringify(menu && { kind: menu.kind }))
+  assert.ok(menu.items.some((it) => it.label === target.name))
+  app.press("escape")
+  // On a queue row: that row's song.
+  app.press("tab")
+  await tick()
+  assert.equal(ytm.state.focus, "list")
+  app.press("down")
+  app.press("down")
+  await tick()
+  // The selected row's song (the queue's rows start at the playing one).
+  const row = ytm.state.queue[Math.max(0, ytm.state.remote.index) + ytm.state.lists.queue!.cursor]!
+  assert.notEqual(row.id, ytm.state.remote.track!.id, "a row other than the playing song")
+  app.press("P")
+  await tick()
+  const picker = ytm.state.overlay
+  assert.ok(picker?.kind === "menu" && picker.title === "Add to playlist", "P on a row: the picker (it typed into the search)")
+  assert.notEqual(ytm.state.view, "search")
+  const i = picker.items.findIndex((it) => it.label === target.name)
+  picker.selected = i
+  app.press("enter")
+  await waitFor(async () => {
+    const v = (await daemon.call("playlist", { id: target.id, kind: "playlist" })) as { tracks: { id: string }[] }
+    return v.tracks.some((t) => t.id === row.id)
+  }, 5000, `${row.title} added to ${target.name}`)
+  // The song menu's item is enabled and opens the same picker.
+  ytm.state.focus = "player"
+  app.press("shift+f10")
+  await tick()
+  const songMenu = ytm.state.overlay
+  assert.ok(songMenu?.kind === "menu")
+  const add = songMenu.items.find((it) => it.label === "Add to playlist")
+  assert.ok(add && !add.disabled, "Add to playlist (P) is usable")
+  app.press("escape")
+  await tick()
 })
 
 test("QA r3 first run M2: Q Q from the empty search field stops the music and quits", async () => {

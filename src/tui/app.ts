@@ -164,6 +164,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     // -Infinity: in a player's first 2.5 s, 0 read as "armed a moment ago" and removed at once.
     removeArmed: -Infinity,
     undoAt: 0,
+    createdPlaylist: null,
     panels: ui.panels,
     firstRun: false,
     scrub: null,
@@ -741,7 +742,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         }
         break
       case "playlist.create":
-        toast(t("toast.playlistCreated", { title: r.title }))
+        // QA r3 flows H1: U deletes it within the undo window (an account-visible edit).
+        s.createdPlaylist = { id: String(r.playlistId), title: String(r.title), at: performance.now() }
+        toast(t("toast.playlistCreatedUndo", { title: r.title }), "info", UNDO_MS)
         // Your playlists know it now (the Playlists view loads again).
         s.library.loaded = false
         break
@@ -796,6 +799,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   /** The page's pills: play, shuffle, radio. */
   async function pageAction(id: string): Promise<unknown> {
     if (id === "playlist.menu") return playlistMenu()
+    if (id === "playlist.new") return newPlaylistPrompt()
     const p = s.page
     if (!p) return null
     const tracks = p.tracks
@@ -848,6 +852,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         toast(t(on ? "toast.panelOn" : "toast.panelOff", { name: title }))
         break
       }
+      case "playlist.new":
+        newPlaylistPrompt()
+        break
       case "arcade":
         if (arcade) closeArcade()
         else openArcade()
@@ -1057,8 +1064,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
    * + in Now Playing (the owner's button spec): your playlists, to add the playing song to; signed
    * out (no playlists), add it to the queue instead.
    */
-  function playlistMenu(): null {
-    const tr = s.remote.track
+  function playlistMenu(track?: Track): null {
+    const tr = track ?? s.remote.track
     if (!tr) return null
     if (!s.library.loaded && !s.library.loading) loadLibrary(true)
     const own = s.library.playlists.filter((p) => p.id !== "VLLM")
@@ -1075,6 +1082,49 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       : [item("menu.addQueue", "A", () => void run("queue.add", { videoId: tr.id, userAsked: true }), false, "queue")]
     openMenu(items, p.x, p.y + 1, t("menu.addToPlaylist"))
     return null
+  }
+
+  /**
+   * QA r3 flows H1: + Nueva playlist asks for the name first (Enter creates it, Esc cancels; an
+   * empty name is the placeholder, in the UI's language). It's created empty: nothing goes in it
+   * unasked. U deletes it within the undo window.
+   */
+  function newPlaylistPrompt(): null {
+    s.overlay = { kind: "prompt", title: t("nav.newPlaylist"), value: "", placeholder: t("nav.newPlaylist") }
+    s.search.focused = false
+    redraw()
+    return null
+  }
+  function promptKeys(key: Key): boolean {
+    const o = s.overlay
+    if (o?.kind !== "prompt") return false
+    if (key.name === "escape" || (key.ctrl && key.name === "char" && key.text.toLowerCase() === "c")) s.overlay = null
+    else if (key.name === "backspace") o.value = o.value.slice(0, -1)
+    else if (key.name === "enter") {
+      const title = o.value.trim() || o.placeholder
+      s.overlay = null
+      void actx
+        .call("playlist.create", { title, videoIds: [], userAsked: true })
+        .then((r) => after("playlist.create", r, {}))
+        .catch(fail)
+        .finally(redraw)
+    } else if (key.name === "paste") o.value += key.text.replace(/\s+/g, " ")
+    else if (key.name === "char" && !key.ctrl && !key.alt) o.value += key.text
+    return true
+  }
+  /** U within the undo window after creating a playlist: it's deleted. */
+  function undoPlaylist(): boolean {
+    const c = s.createdPlaylist
+    if (!c || performance.now() - c.at > UNDO_MS) return false
+    s.createdPlaylist = null
+    void actx
+      .call("playlist.delete", { playlistId: c.id, userAsked: true })
+      .then(() => {
+        s.library.loaded = false
+        toast(t("toast.playlistDeleted", { title: c.title }))
+      })
+      .catch(fail)
+    return true
   }
 
   function close(): void {
@@ -1110,8 +1160,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       item("menu.artist", "G", () => openPage("artist", tr.artistId ?? "", "", "", tr.artists.split(",")[0]!.trim()), !tr.artists, "explore"),
       sep,
       item(isLiked(tr.id) ? "menu.unlike" : "menu.like", "L", () => void run("like", { videoId: tr.id, track: tr }), false, isLiked(tr.id) ? "heartFull" : "heart"),
-      // Not there yet: disabled, its key kept so the menu teaches it.
-      item("menu.addPlaylist", "P", () => undefined, true, "add"),
+      // QA r3 flows H2: the same picker as the + button.
+      item("menu.addPlaylist", "P", () => void playlistMenu(tr), false, "add"),
     )
     return items
   }
@@ -1312,6 +1362,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       focusChanged(key.name === "focus")
       return true
     }
+    // A name being typed (+ Nueva playlist) takes every key.
+    if (s.overlay?.kind === "prompt") return promptKeys(key)
     if (key.name === "paste") {
       if (s.search.focused) {
         s.search.value += key.text.replace(/\s+/g, " ")
@@ -1350,10 +1402,15 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     }
     if (s.search.focused && inputKeys(key)) return true
     if (quitKeys(key)) return true
-    // P: the playing song's menu (queue it, play next, radio; playlists join it there).
-    if (key.name === "char" && key.text === "P" && !key.ctrl && !key.alt && s.focus === "player" && s.remote.track) {
-      openMenu(songMenu(s.remote.track, null), Math.floor(W / 2) - 16, Math.floor(H / 2) - 6)
-      return true
+    // P: add to a playlist (QA r3 flows H2: the + button's picker), the playing song or the
+    // selected song row's.
+    if (key.name === "char" && key.text === "P" && !key.ctrl && !key.alt) {
+      const row = selectedRow()
+      const tr = s.focus === "player" ? s.remote.track : row?.kind === "song" ? row.track : null
+      if (tr) {
+        playlistMenu(tr)
+        return true
+      }
     }
     if (navKeys(key)) return true
     if (typeToSearch(key)) return true
@@ -1416,6 +1473,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       void run("like", { videoId: tr.id, track: tr })
       return true
     }
+    if (id === "queue.undo" && undoPlaylist()) return true
     if (id === "queue.undo") {
       // u's window: 5 s after your own edit; an agent's change stays undoable while its songs are upcoming (#16).
       if (performance.now() - s.undoAt > UNDO_MS && !s.agentUndo) {
@@ -1957,7 +2015,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         s.overlay = null
         return true
       }
-      if (s.overlay?.kind === "help") {
+      if (s.overlay?.kind === "help" || s.overlay?.kind === "prompt") {
         s.overlay = null
         return true
       }

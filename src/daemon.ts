@@ -3,6 +3,7 @@ import { createServer, type Socket } from "node:net"
 import { join } from "node:path"
 import { Analyzer, PcmStore, RATE, RING_SECONDS } from "./analysis.ts"
 import { ChartBuilder } from "./arcade/chart.ts"
+import { t } from "./i18n/index.ts"
 import { Art } from "./art.ts"
 import { cookieHeader } from "./auth.ts"
 import { DEMO, DemoMusic, OFFLINE, OfflineMusic } from "./demo.ts"
@@ -555,11 +556,19 @@ class Daemon {
       case "playlist.create": {
         // "+ Nueva playlist" (the sidebar, the rail), `ytm playlist create`, MCP: a new private
         // playlist, with the playing song in it unless songs are named.
-        const title = String(params.title ?? "").trim() || "Nueva playlist"
+        // QA r3 flows H1: the default name in the UI's language (it was a Spanish literal).
+        const title = String(params.title ?? "").trim() || t("nav.newPlaylist")
         const playing = this.current >= 0 ? this.queue[this.current] : undefined
         const ids = Array.isArray(params.videoIds) ? (params.videoIds as unknown[]).map(String) : playing ? [playing.id] : []
         const playlistId = await this.music.createPlaylist(title, ids)
         return { created: true, playlistId, title, count: ids.length }
+      }
+      case "playlist.delete": {
+        // U right after "+ Nueva playlist" (QA r3 flows H1: an account-visible edit is undoable).
+        const playlistId = typeof params.playlistId === "string" ? params.playlistId : ""
+        if (!playlistId) throw new RpcError(-32602, "playlistId is required")
+        await this.music.deletePlaylist(playlistId)
+        return { deleted: true, playlistId }
       }
       case "playlist.add": {
         // + in Now Playing, `ytm playlist add`, MCP: a song (the playing one by default) into a playlist.

@@ -94,7 +94,8 @@ export class DemoMusic extends YTMusic {
   }
 
   override async library(): Promise<PlaylistSummary[]> {
-    return PLAYLISTS.map((p) => ({ id: p.id, name: p.name, count: `${p.id === "VLLM" ? this.liked.length : p.tracks.length} songs`, thumb: trackOf(p.tracks[0]!).thumb }))
+    // A new playlist is empty (no first song's art).
+    return PLAYLISTS.map((p) => ({ id: p.id, name: p.name, count: `${p.id === "VLLM" ? this.liked.length : p.tracks.length} songs`, thumb: p.tracks[0] ? trackOf(p.tracks[0]).thumb : "" }))
   }
 
   override async playlist(id: string, kind: "playlist" | "album" = "playlist", limit = 500): Promise<PlaylistView> {
@@ -110,6 +111,13 @@ export class DemoMusic extends YTMusic {
     const id = `VLPLdemo${PLAYLISTS.length}`
     PLAYLISTS.push({ id, name: title, tracks: videoIds.map((v) => [v, v, "", "", 0]) } as (typeof PLAYLISTS)[number])
     return id
+  }
+
+  /** Deletes a demo playlist from memory. */
+  override async deletePlaylist(playlistId: string): Promise<void> {
+    const i = PLAYLISTS.findIndex((p) => p.id === playlistId || p.id === `VL${playlistId}`)
+    if (i < 0) throw new Error(`no playlist ${playlistId}`)
+    PLAYLISTS.splice(i, 1)
   }
 
   /** Adds to a demo playlist in memory (the end of the list). */

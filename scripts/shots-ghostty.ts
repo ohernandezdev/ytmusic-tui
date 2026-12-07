@@ -126,6 +126,8 @@ SHOTS.push(
   { name: "r3-mobile-56x14", cols: 56, rows: 14 },
   { name: "r3-laptop-128x40", cols: 128, rows: 40 },
   { name: "r3-desktop-250x80", cols: 250, rows: 80 },
+  { name: "r3-new-playlist-160x48", cols: 160, rows: 48, ui: ["playlist.new"], keys: ["R", "o", "a", "d", "space", "t", "r", "i", "p"] },
+  { name: "r3-playlist-picker-160x48", cols: 160, rows: 48, keys: ["P"] },
   // QA round 3 core fixes (docs/qa-round/r3-fix-core.md): one queue numbering (▶ 1, then 2), the
   // remove-playing toast's key, Settings › DJ's agent undo (off with no agent change).
   { name: "r3c-queue-160x48", cols: 160, rows: 48, before: [["queue", "add", "tycho awake"], ["view", "queue"]] },

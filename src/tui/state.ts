@@ -74,6 +74,8 @@ export type Overlay =
   | { kind: "help" }
   | { kind: "settings"; section: number; item: number; focus: "sections" | "items"; hex: string | null; top?: number }
   | { kind: "menu"; items: MenuEntry[]; x: number; y: number; selected: number; title?: string; center?: boolean; quit?: boolean }
+  /** A name to type (+ Nueva playlist): Enter creates, Esc cancels; empty uses the placeholder. */
+  | { kind: "prompt"; title: string; value: string; placeholder: string }
   | null
 
 export interface MenuEntry {
@@ -168,6 +170,8 @@ export interface State {
   removeArmed: number
   /** The last undoable edit, for the 5 s `u` window. */
   undoAt: number
+  /** The playlist just created (U deletes it within the undo window). */
+  createdPlaylist: { id: string; title: string; at: number } | null
   /** When the panels the user toggled were toggled, per size class. */
   panels: Record<string, Record<string, boolean>>
   firstRun: boolean
