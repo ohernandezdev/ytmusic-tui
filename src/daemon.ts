@@ -12,7 +12,7 @@ import { afOf, MOOD_PRESETS, PRESETS } from "./eq.ts"
 import { daemonAlive } from "./launch.ts"
 import { FeatureStore } from "./features.ts"
 import { callOf, KEY_MESSAGE, keyBindings, mediaKeysEnabled } from "./mediakeys.ts"
-import { findMood, type Mood, MOOD_BUDGET_MS, MOODS, resolveMood, withinCap } from "./moods.ts"
+import { findMood, firstWithinCap, type Mood, MOOD_BUDGET_MS, MOODS, resolveMood, withinCap } from "./moods.ts"
 import type { MediaHost, MediaState, Mpris } from "./mpris.ts"
 import { pidPath, socketPath, stateDir } from "./paths.ts"
 import { classify, decide, locksAgents } from "./policy.ts"
@@ -1033,15 +1033,15 @@ class Daemon {
   }
 
   /**
-   * Cold, nothing measured fits yet: the mood's seed search, its first hits measured at once (four
-   * at a time, 2.5 s at most: ~1 s each); the first within the energy cap, else none.
+   * Cold, nothing measured fits yet: the mood's seed search, its first songs measured at once (four
+   * at a time); the first one measured within the energy cap plays. Signed out a measurement needs
+   * yt-dlp's URL (~3 s), so it waits up to 8 s for one (it waited 2.5 s for all four: a fresh
+   * signed-out `ytm mood` found nothing). Mixes over 15 min aren't songs.
    */
   private async coldPick(mood: Mood, exclude: Set<string>): Promise<Track[]> {
     const hits = (await this.music.search(mood.seeds.join(" ")).catch(() => [] as Track[])).filter((t) => !exclude.has(t.id)).slice(0, 4)
-    const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500).unref())
-    const measured = await Promise.all(hits.map((t) => Promise.race([this.features.audio(t.id).catch(() => null), timeout])))
+    const fit = await firstWithinCap(mood, hits, (id) => this.features.audio(id), 8000)
     this.features.save()
-    const fit = hits.find((t, i) => withinCap(mood, measured[i]?.energy))
     return fit ? [fit] : []
   }
 

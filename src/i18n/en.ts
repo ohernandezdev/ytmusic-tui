@@ -356,6 +356,7 @@ export const en = {
   "reason.similar": "similar to {name}",
   "reason.radio": "radio from {name}",
   "reason.with": "with {name}",
+  "reason.search": "search: {name}",
   "reason.calm": "calm",
   "reason.steady": "steady",
   "reason.lively": "lively",

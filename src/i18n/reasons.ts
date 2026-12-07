@@ -9,6 +9,7 @@ const PREFIX: [RegExp, StringId][] = [
   [/^similar to (.*)$/, "reason.similar"],
   [/^radio from (.*)$/, "reason.radio"],
   [/^with (.*)$/, "reason.with"],
+  [/^search: (.*)$/, "reason.search"],
 ]
 const WORD: Record<string, StringId> = {
   calm: "reason.calm",

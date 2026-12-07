@@ -56,6 +56,41 @@ export interface MoodContext {
 const WANT = 12
 
 /**
+ * The first of `hits` measured within the mood's energy cap, measuring them all at once; null when
+ * none fits or `timeoutMs` passes. Mixes aren't songs. Signed out a measurement needs yt-dlp's URL
+ * (~3 s): waiting 2.5 s for all four found nothing on a fresh signed-out `ytm mood`.
+ */
+export function firstWithinCap<T extends { id: string; duration: number }>(mood: Mood, hits: T[], measure: (id: string) => Promise<{ energy: number } | null>, timeoutMs: number): Promise<T | null> {
+  const songs = hits.filter((t) => !isMix(t))
+  if (!songs.length) return Promise.resolve(null)
+  return new Promise((resolve) => {
+    let left = songs.length
+    let done = false
+    const finish = (t: T | null) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      resolve(t)
+    }
+    const timer = setTimeout(() => finish(null), timeoutMs)
+    timer.unref?.()
+    for (const t of songs) {
+      void measure(t.id)
+        .catch(() => null)
+        .then((f) => {
+          if (withinCap(mood, f?.energy)) finish(t)
+          else if (--left === 0) finish(null)
+        })
+    }
+  })
+}
+
+/** A DJ mix or a compilation (over 15 min): not a song a mood plays. */
+export function isMix(t: { duration: number }): boolean {
+  return t.duration > 15 * 60
+}
+
+/**
  * The mood's energy is a cap (its energy + 0.2, README): a song plays in a mood only measured at
  * or under it. Unmeasured songs don't (QA r2 M7), and none fill in when the cap leaves fewer than
  * 12: a shorter queue instead.
@@ -208,7 +243,7 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
   const relatedOk = new Map<string, string>() // normalized related name → the seed it's like
   const relatedNames: string[] = []
   const add = (t: Track, reason: string, match: Candidate["match"], base: number, rank: number) => {
-    if (ctx.exclude.has(t.id) || pool.has(t.id) || blocked(t, taste)) return
+    if (ctx.exclude.has(t.id) || pool.has(t.id) || blocked(t, taste) || isMix(t)) return
     const key = dedupeKey(t)
     if (seen.has(key)) return
     seen.add(key)
@@ -298,6 +333,17 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
     const pages = gather(6)
     await Promise.all([pages, versions()])
   } else await gather(6)
+
+  // No taste (signed out, nothing played yet): the mood's own searches, so it still gets a queue
+  // (a fresh signed-out `ytm mood` queued nothing past its first song). Measured like any other.
+  if (!tasteArtists.length) {
+    const queries = [mood.seeds.join(" "), ...mood.seeds.map((seed) => `${seed} music`)]
+    log(`no taste: searching ${queries.join(" | ")}`)
+    await limited(queries, 3, async (q) => {
+      const hits = await bounded(() => music.search(q), [] as Track[])
+      hits.slice(0, 10).forEach((t, rank) => add(t, `search: ${q}`, "other", 0.6, rank))
+    })
+  }
 
   // 2. Radio from two of his liked songs that fit the mood.
   const liked = (taste?.liked ?? []).filter((l) => tasteNames.has(primary({ artists: l.artists } as Track)) || known.has(primary({ artists: l.artists } as Track)))

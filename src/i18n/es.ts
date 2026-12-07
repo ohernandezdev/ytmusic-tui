@@ -358,6 +358,7 @@ export const es: Record<StringId, string> = {
   "reason.similar": "parecida a {name}",
   "reason.radio": "radio de {name}",
   "reason.with": "con {name}",
+  "reason.search": "búsqueda: {name}",
   "reason.calm": "tranquila",
   "reason.steady": "constante",
   "reason.lively": "animada",
