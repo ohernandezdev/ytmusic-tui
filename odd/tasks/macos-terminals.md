@@ -54,6 +54,15 @@ show "?" boxes (button sides, pause, shuffle/repeat, waveform, meters), blocky c
 - `ytm doctor --terminal` (live replies, profile, cell px, images, glyphs) and `ytm dev keycaps`
   (every keycap, button and transport control). docs/PLATFORMS.md §5 step 0.
 
+- QA r3 M9: the image-less buttons (VTE, Terminal.app, iTerm2 < 3.5…) are rounded single-line
+  boxes (`╭───╮`) instead of eighth-block squares; the primary's play without wedges is a bold ▶;
+  + where the terminal doesn't draw blocks itself. Real Ptyxis capture before/after: rounded.
+- QA r3 H2: closed as a design decision. Lucide auto-rasterized to sextants (8×6 px) is unreadable
+  (prototype), and the owner had rejected sextant bitmaps: image-less terminals keep centered
+  single-cell glyphs. DESIGN.md §17 says so.
+- Unchanged: Ghostty and xterm -ti vt340 captures before/after match (only the demo queue's
+  order differs; xterm's old sliver by the playing row is gone).
+
 ## Tests
 
 - test/macos-terminals.test.ts (A, B, D, E, iTerm2 PNG/OSC), test/macos-glyphs.test.ts (every

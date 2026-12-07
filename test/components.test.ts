@@ -122,15 +122,17 @@ const CHECKS: Record<string, Check> = {
   },
   // The image-sized variants (glyph forms here; the image itself in a terminal with images).
   "iconButton.big": (p, s) => {
-    // Without images: the tall frame, 6×3, the fill on every row, the glyph on the middle one.
-    assert.equal(p.at(0, 0).ch, "🮇")
-    assert.equal(p.at(6, 2).ch, "▎")
-    assert.equal(p.at(2, 0).ch, "▔")
-    assert.equal(p.at(2, 2).ch, "▁")
-    assert.ok(p.row(1).includes("＋"), p.row(1))
+    // Without images (QA r3 M9): a rounded single-line box, 7×3, the fill inside, the glyph on
+    // the middle row (the fullwidth ＋ where the terminal draws block glyphs itself, else +).
+    assert.equal(p.at(0, 0).ch, "╭")
+    assert.equal(p.at(6, 2).ch, "╯")
+    assert.equal(p.at(2, 0).ch, "─")
+    assert.equal(p.at(2, 2).ch, "─")
+    assert.equal(p.at(0, 1).ch, "│")
+    assert.ok(p.row(1).includes("＋") || p.row(1).includes("+"), p.row(1))
     color(p.at(0, 1).fg, { normal: tk.control, hover: tk.accent, active: tk.accent, disabled: tk.disabled }[s], "outline")
     // E7: Normal transparent (the panel, as the reference's), Hover the tint, pressed a step brighter.
-    if (s !== "disabled") color(p.at(2, 0).bg, s === "normal" ? tk.panel : s === "hover" ? tk.activeFill : mix(tk.activeFill, tk.accent, 0.16), "the fill reaches the top line")
+    if (s !== "disabled") color(p.at(2, 1).bg, s === "normal" ? tk.panel : s === "hover" ? tk.activeFill : mix(tk.activeFill, tk.accent, 0.16), "the fill inside the box")
   },
   "primaryButton.big": (p, s) => {
     // Two solid █ bars on a uniform tint, no ▐▌ seams.

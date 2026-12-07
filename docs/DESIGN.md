@@ -697,7 +697,9 @@ Nothing else animates. Idle (paused, nothing visible animating) redraws 0 frames
 
 **Icon safe area (owner, 2026-12-06: "all icons must always be respected and have a safe area").** Every icon owns a fixed slot: its drawn size plus at least 1 blank cell left and right. Nothing else (text, frames, hover fills' glyphs, other icons, toasts) draws in the slot or its safe cells, and the icon is never clipped, shrunk or overlapped. Labels start after the safe cell; when space is short the label is truncated, never the icon. Images (kitty, sixel) are sized from the terminal's real cell px to fit the slot; glyph fallbacks are centered in the same slot. Every redraw (hover, focus, toast, resize) draws the icon intact. Checked on the canvas by `test/icon-safe-area.test.ts` (every size class, ES/EN, the main views, after hovering every interactive element) and in real terminals by `npm run check:xtermjs`. Explore's mood rows use each mood's own icon, as the sidebar does.
 
-Single-cell glyphs stay for dense places only: list rows, keycaps, Micro/Nano, inline text. Everywhere an icon is the main affordance, draw it as a pixel icon: a bitmap rendered with the cell image engine (§9.2: sextants 2×3 px per cell by default, half blocks as the fallback). It's drawn in the component's icon color on its fill, with no dithering (two colors only).
+Single-cell glyphs stay for dense places only: list rows, keycaps, Micro/Nano, inline text. Everywhere an icon is the main affordance, draw it as a pixel icon: an image (kitty, sixel, iTerm2 inline images) of the line icon at the sizes below, in the component's icon color on its fill.
+
+**Without images (decided 2026-12-07, QA r3 H2): centered single-cell glyphs.** The owner rejected icons drawn as sextant bitmaps as unreadable during the pixel-icons work (an auto-rasterized 8×6 px heart or plus is a blob). In terminals without images (VTE/Ptyxis, Terminal.app, iTerm2 before 3.5, xterm without sixel, Alacritty, tmux), every icon below is its §7 single-cell glyph, centered in the same slot with its safe area (the layout doesn't move); the transport keeps its multi-cell glyph forms (wedge triangles where the terminal draws them, box-drawn shuffle and repeat). Buttons around them are rounded single-line boxes (`╭───╮`, QA r3 M9). Every glyph is one the profile's fonts have: macOS terminals only use SF Mono ∩ Menlo (src/ui/glyphs.ts, test/macos-glyphs.test.ts), never a "?" box.
 
 | Where | Icon size (cells) | Bitmap (px, sextant) | Container |
 |---|---|---|---|
@@ -709,8 +711,8 @@ Single-cell glyphs stay for dense places only: list rows, keycaps, Micro/Nano, i
 | Status-bar logo | 3×2 | 6×6 | the play triangle in a rounded square, accent |
 | Tab icons (tall tabs) | 2×1 | 4×3 | inline before the label |
 
-- Every icon in the §7 table gets a hand-drawn bitmap at 6×6, plus 10×9 for play/pause. Shapes: bold, 1–2 px strokes, readable at a glance, consistent stroke weight across the set. They live in one file (src/ui/icons/pixel.ts) as string bitmaps (`#` = on, `.` = off).
-- Half-block fallback: the same bitmaps downsampled to 1×2 px per cell (6×6 → 6×3 cells is too big, so use dedicated 3×2-cell half-block bitmaps (3×4 px)).
+- The images are the Lucide line icons (src/ui/icons/lucide.ts), rasterized at 2× the cell's px by ffmpeg's librsvg, or by ytm's own rasterizer where ffmpeg has none (Homebrew's, ytm's provisioned one: src/ui/icons/svg-raster.ts).
+- ~~Hand-drawn 6×6 / 10×9 bitmaps through the cell engine~~: dropped (see "Without images" above).
 - Layout impact: Desktop and Laptop transport rows grow to 5 rows; the Now Playing card's waveform drops to 1 row if needed. Tablet keeps 3×2 transport icons and a 7×3 primary when fewer than 26 rows. Mobile uses the 9×5 primary.
 - `ytm dev components` shows the full icon set at both sizes in all four states.
 

@@ -94,7 +94,8 @@ function boxedPixel(ctx: Ctx, x: number, y: number, w: number, h: number, p: But
       return
     }
   }
-  const glyph = (p.big && BUTTON_GLYPHS[p.big]) || p.icon
+  // The fullwidth ＋ (heavier) only where wedges show the font draws such blocks itself; else +.
+  const glyph = (p.big === "add" && !ctx.wedges ? "+" : p.big && BUTTON_GLYPHS[p.big]) || p.icon
   if (!primary && ctx.controls === "chip") {
     // Chip: the fill between half-block caps, the glyph centered (Textual / lipgloss style).
     const cy = y + Math.floor(h / 2)
@@ -105,27 +106,23 @@ function boxedPixel(ctx: Ctx, x: number, y: number, w: number, h: number, p: But
     hit(ctx, { x, y, w, h }, state === "disabled" ? undefined : p.on)
     return
   }
-  // Tall frame (the owner's pick without images): the fill across every row of the button, the
-  // line on its outer edges: quarter-block sides (a quarter of a cell's width ≈ an eighth of its
-  // height) and eighth-block top and bottom, all of one weight; the glyph on the middle row
-  // (exactly centered: buttons are 3 rows), the primary's two solid bars on its 2 middle rows.
+  // Without images (VTE, Terminal.app, iTerm2 < 3.5…): a rounded single-line box like every
+  // frame (§5, §6.1 `╭───╮`; QA r3 M9: the eighth-block edges drew square boxes), the fill inside
+  // it; the glyph on the middle row (exactly centered: buttons are 3 rows), the primary's two
+  // solid bars on its middle rows.
   ctx.cv.fill(x, y, w, h, 0x20, s.fg, bg)
-  for (let j = y; j < y + h; j++) {
-    ctx.cv.cell(x, j, 0x1fb87, s.line, bg)
-    ctx.cv.fill(x + 1, j, w - 2, 1, 0x20, s.fg, s.fill)
-    ctx.cv.cell(x + w - 1, j, 0x258e, s.line, bg)
-  }
-  for (let i = x + 1; i < x + w - 1; i++) {
-    ctx.cv.cell(i, y, 0x2594, s.line, s.fill)
-    ctx.cv.cell(i, y + h - 1, 0x2581, s.line, s.fill)
-  }
+  ctx.cv.fill(x + 1, y + 1, w - 2, h - 2, 0x20, s.fg, s.fill)
+  box({ ...ctx, frames: "light" }, { x, y, w, h }, s.line, bg)
   if (!p.blank) {
     if (primary && (p.big === "pause" || p.big === "play")) {
       const mid = y + Math.floor((h - 2) / 2)
       for (let r = 0; r < 2; r++) {
         // Full blocks join with no seam in every terminal that draws them itself.
         if (p.big === "pause") ctx.cv.put(x + Math.floor((w - 4) / 2), mid + r, "█  █", s.fg, s.fill)
-        else ctx.cv.put(x + Math.floor((w - 4) / 2), mid + r, r ? "\u{1FB5E}\u{1FB5C}\u{1FB58}" : "\u{1FB4D}\u{1FB51}\u{1FB3D}", s.fg, s.fill)
+        // No wedges (Terminal.app, iTerm2: no font has them): one bold triangle.
+        else if (!ctx.wedges) {
+          if (r === 0) ctx.cv.put(x + Math.floor((w - 1) / 2), y + Math.floor((h - 1) / 2), "▶", s.fg, s.fill, BOLD)
+        } else ctx.cv.put(x + Math.floor((w - 4) / 2), mid + r, r ? "\u{1FB5E}\u{1FB5C}\u{1FB58}" : "\u{1FB4D}\u{1FB51}\u{1FB3D}", s.fg, s.fill)
       }
     } else if (primary) pixelIcon(ctx, x + Math.floor((w - 4) / 2), y + Math.floor((h - 2) / 2), { name: p.big!, size: "lg", fg: s.fg, bg: s.fill })
     else ctx.cv.put(x + 1 + Math.floor((w - 2 - width(glyph)) / 2), y + Math.floor(h / 2), glyph, s.fg, s.fill, BOLD)
