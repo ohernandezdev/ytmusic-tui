@@ -5,13 +5,19 @@
  */
 import "./guard.ts"
 import assert from "node:assert/strict"
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { crc32, deflateRawSync } from "node:zlib"
 import { ancestorsProblem, chainProblem, compareVersions, DepsError, download, installTool, jsRuntimes, managedCopy, platformKey, removeInstall, staleInstalls, systemProblem, treeHash, unpack, unzip } from "../src/deps.ts"
 import { MANIFEST, PLATFORMS, type Tool } from "../src/deps-manifest.ts"
+
+/**
+ * In an unprivileged user namespace (bwrap --unshare-net, how fixtures:record blocks the network)
+ * root's files show as the overflow uid: no path's ancestors can pass the ownership checks there.
+ */
+const UNMAPPED_ROOT = process.platform === "linux" && statSync("/").uid !== 0 ? `/ shows as uid ${statSync("/").uid}, not root's, in this user namespace (a sandbox such as bwrap): the ownership checks can't pass here` : null
 
 /** A zip, written by hand: each entry's name, data and unix mode (0o120777 is a symlink). */
 function makeZip(entries: { name: string; data?: string; mode?: number }[]): Buffer {
@@ -138,6 +144,7 @@ test("offline: a clear one-line reason, never a stack trace", async () => {
 })
 
 test("ytm's own copy: used only while unchanged, in private dirs, never through a symlink", (t) => {
+  if (UNMAPPED_ROOT) return t.skip(UNMAPPED_ROOT)
   const platform = platformKey()
   if (!platform) return t.skip("no builds for this system")
   const base = mkdtempSync(join(tmpdir(), "ytm-managed-"))
@@ -183,6 +190,7 @@ test("ytm's own copy: used only while unchanged, in private dirs, never through 
 })
 
 test("red team: deps update never deletes through a symlink, and a dir others can write is refused", (t) => {
+  if (UNMAPPED_ROOT) return t.skip(UNMAPPED_ROOT)
   const platform = platformKey()
   if (!platform) return t.skip("no builds for this system")
   const base = mkdtempSync(join(tmpdir(), "ytm-rt-"))

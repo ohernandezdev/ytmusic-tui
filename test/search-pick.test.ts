@@ -24,8 +24,9 @@ test("play <query>: the song whose title the query names wins over YouTube's fir
   // A tie keeps YouTube's order (both versions of Get Lucky: the first one).
   const both = songs.filter((t) => /^Get Lucky/.test(t.title))
   assert.equal(bestMatch(query, both), both[0])
-  // A query that names no title (an artist): YouTube's first.
-  const tycho = await music.search("tycho")
-  assert.ok(!tycho.slice(0, 5).some((t) => /tycho/i.test(t.title)), "no title names Tycho")
+  // A query that names no title (an artist): YouTube's first. The songs whose titles don't name
+  // Tycho, whatever YouTube ranked around them that day.
+  const tycho = (await music.search("tycho")).filter((t) => !/tycho/i.test(t.title))
+  assert.ok(tycho.length >= 2, "songs by Tycho that don't name him")
   assert.equal(bestMatch("tycho", tycho), tycho[0])
 })
