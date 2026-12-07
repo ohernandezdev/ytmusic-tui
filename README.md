@@ -443,7 +443,7 @@ Two suites, both end to end through the real daemon, mpv (volume 0), the CLI, th
 
 ```console
 $ npm test                  # deterministic: no network, no account, the same result every run
-$ npm run test:live         # the real account and today's YouTube Music, before a release
+$ npm run test:live         # today's YouTube Music and real streams, signed out, before a release
 $ npm run fixtures:record   # re-records what npm test replays (network on), then replays it with the network blocked
 ```
 
@@ -455,16 +455,29 @@ $ npm run fixtures:record   # re-records what npm test replays (network on), the
   the app (a mood's seed artists, a shuffle) use a fixed seed under the recordings, and answers come
   at a network's pace (100 ms). Timing checks measure the test's own work (a frame's CPU time on the
   TUI's main thread, a held daemon), not wall time another process can steal.
+- **`npm run fixtures:record`** runs `npm test` with the network on into a fresh
+  `test/fixtures/http/`, scans the recordings' text (account data fails it; a hit on the private
+  word list is printed by number for you to look at: a public song credit can match), then replays
+  them with the network blocked (`bwrap --unshare-net`) and lists any request without a
+  recording. A cold mood plays whichever of its first songs is measured within the cap first, so
+  the covers the screen asks for depend on the machine's load: the covers of every song a recorded
+  search answered are recorded too, and covers a replay still lacked are recorded before it
+  replays again (three times at most); any other missing answer fails the recording. Inside that sandbox root's files aren't root's, so the two `test/deps.test.ts` checks
+  of directory ownership are skipped there with that reason. Re-record after a change to what the
+  app asks YouTube.
 - **`npm run test:live`** (`test/live/*.test.ts`): today's YouTube Music, real streams through
   yt-dlp, signed out like every test (`test/guard.ts`: no test has your account). Its assertions are
   invariants only, never what YouTube happens to return: a search finds songs with video ids, a
   song plays within 30 s, pause reaches mpv, an agent's mood answers within the MCP client's 60 s,
-  no queued song is over its mood's energy cap or unmeasured, and the pinned mpv, yt-dlp and ffmpeg
-  builds verify against their SHA-256 (`test/live/deps*.test.ts`). When YouTube's bot check refuses
-  a signed-out stream, the test that needed it is skipped with that reason, never passed. It isn't
-  a gate on every push; `npm run release:check` reminds you of it.
+  no queued song is over its mood's energy cap or unmeasured, the daemon stays within its 150 MB
+  just after a DJ mood (`test/live/memory.test.ts`: that peak isn't steady enough for `npm test`),
+  and the pinned mpv, yt-dlp and ffmpeg builds verify against their SHA-256
+  (`test/live/deps*.test.ts`). When YouTube's bot check refuses a signed-out stream, the test that
+  needed it is skipped with that reason, never passed. It isn't a gate on every push;
+  `npm run release:check` reminds you of it.
 - Invariants that caught real bugs are in both: the energy cap (`test/dj.test.ts` on recordings with
-  made-up energies, `test/live/dj.test.ts` on today's YouTube).
+  made-up energies, `test/live/dj.test.ts` on today's YouTube) and the memory budgets while playing
+  (`test/memory.test.ts`, run again by `test/live/memory.test.ts`).
 
 They never use your account or your files: `test/guard.ts` gives every test process a config,
 state, cache and runtime dir of its own (signed out; the demo account is the signed-in one), and
