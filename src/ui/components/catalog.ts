@@ -18,6 +18,7 @@ import { slider, vslider, waveform } from "./slider.ts"
 import { statusBar } from "./status.ts"
 import { compactTabs, tallTabs, underlineTabs } from "./tabs.ts"
 import { label } from "./text.ts"
+import { pixelIcon } from "./pixel.ts"
 import { miniSpectrum, mirrorBars, noSignal, radial, scope, ScopeMotion, spectrogram, SpectrogramMotion, spectrum, SunMotion, synthSun, terrain, TerrainMotion, WavesMotion, wavesRibbons } from "./viz.ts"
 
 export interface Entry {
@@ -77,7 +78,13 @@ const glyphs = (ctx: Ctx) => ({ play: icon(ctx, "play"), heart: [icon(ctx, "hear
 export const CATALOG: Entry[] = [
   { id: "label.h1", section: "§4", w: 24, h: 1, draw: (ctx, x, y, s) => void label(ctx, x, y, { level: "h1", text: "Midnight Drive", w: 24, state: s }) },
   { id: "label.meta", section: "§4", w: 24, h: 1, draw: (ctx, x, y, s) => void label(ctx, x, y, { level: "meta", text: "The Midnight", w: 24, state: s }) },
-  { id: "frame", section: "§5", w: 30, h: 4, draw: (ctx, x, y, s) => void frame(ctx, { x, y, w: 30, h: 4 }, { title: t("np.title"), icon: icon(ctx, "nowPlaying"), iconName: "nowPlaying", state: s }) },
+  // E22 (judging #4): the frame as the screens draw it: the header inside, a rule under it (E4).
+  { id: "frame", section: "§5", w: 30, h: 5, draw: (ctx, x, y, s) => {
+    const inner = frame(ctx, { x, y, w: 30, h: 5 }, { state: s })
+    pixelIcon(ctx, x + 2, inner.y, { name: "nowPlaying", size: "sm", fg: s === "disabled" ? ctx.tk.disabled : ctx.tk.accent, bg: ctx.tk.panel })
+    label(ctx, x + 5, inner.y, { level: "h2", text: t("np.title"), w: 23, state: s === "disabled" ? "disabled" : "normal" })
+    separator(ctx, x + 2, inner.y + 1, 26)
+  } },
   { id: "separator", section: "§5", w: 20, h: 1, stateless: true, draw: (ctx, x, y) => separator(ctx, x, y, 20) },
   // Owner rule: liked changes the icon (outline → filled heart) and the outline, never the fill.
   { id: "likeButton", section: "§6.1", w: 8, h: 3, draw: (ctx, x, y, s) => iconButton(ctx, x, y, { icon: icon(ctx, s === "active" ? "heartFull" : "heart"), big: s === "active" ? "heartFull" : "heart", toggled: s === "active", state: s === "active" ? "normal" : s }) },
@@ -105,7 +112,7 @@ export const CATALOG: Entry[] = [
   },
   { id: "tabs.compact", section: "§6.4", w: 34, h: 1, draw: (ctx, x, y, s) => void compactTabs(ctx, x, y, 34, [{ label: t("tab.now"), icon: icon(ctx, "play"), state: s }, { label: t("tab.explore") }]) },
   { id: "tabs.underline", section: "§6.4", w: 30, h: 2, draw: (ctx, x, y, s) => void underlineTabs(ctx, x, y, 30, [{ label: t("viz.spectrum"), state: s }, { label: t("viz.waves") }]) },
-  { id: "navItem", section: "§6.5", w: 22, h: 3, draw: (ctx, x, y, s) => void navItem(ctx, x, y, 22, { icon: icon(ctx, "home"), label: t("nav.home"), state: s }) },
+  { id: "navItem", section: "§6.5", w: 22, h: 3, draw: (ctx, x, y, s) => void navItem(ctx, x, y, 22, { icon: icon(ctx, "home"), big: "home", label: t("nav.home"), state: s }) },
   { id: "railItem", section: "§6.5", w: 5, h: 3, draw: (ctx, x, y, s) => railItem(ctx, x, y, { icon: icon(ctx, "search"), state: s }) },
   {
     id: "bottomNav",
@@ -142,6 +149,7 @@ export const CATALOG: Entry[] = [
   { id: "listHeader", section: "§6.6", w: 64, h: 1, draw: (ctx, x, y) => listHeader(ctx, x, y, 64, true, { num: t("col.number"), title: t("col.title"), artist: t("col.artist"), duration: t("col.duration") }) },
   { id: "listItem", section: "§6.6", w: 30, h: 1, draw: (ctx, x, y, s) => listItem(ctx, x, y, 30, { text: t("nav.liked"), meta: "124", icon: icon(ctx, "liked"), state: s }) },
   { id: "progress", section: "§6.7", w: 30, h: 2, draw: (ctx, x, y, s) => slider(ctx, x, y + 1, 30, { value: 0.68, state: s, preview: clock(208) }) },
+  { id: "progress.thick", section: "§6.7", w: 30, h: 2, draw: (ctx, x, y, s) => slider(ctx, x, y + 1, 30, { value: 0.68, thick: true, state: s, preview: clock(208) }) },
   { id: "volume", section: "§6.7", w: 12, h: 2, draw: (ctx, x, y, s) => slider(ctx, x, y + 1, 12, { value: 0.4, state: s, preview: "40%" }) },
   { id: "vslider", section: "§8.9", w: 3, h: 6, draw: (ctx, x, y, s) => vslider(ctx, x + 1, y + 1, 5, { value: 0.6, state: s, preview: "+3" }) },
   { id: "waveform", section: "§6.8", w: 30, h: 2, draw: (ctx, x, y, s) => waveform(ctx, x, y, 30, 2, { levels, state: s }) },

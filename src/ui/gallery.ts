@@ -29,7 +29,7 @@ export function drawGallery(cv: Canvas, tk: Tokens, icons: IconSet, cols: number
   cv.setClip(inner.x, inner.y, inner.x + inner.w, inner.y + inner.h - 1)
   let y = inner.y - top
   // E22: the components in their four states first, then every icon at its sizes.
-  for (const e of CATALOG) {
+  for (const e of GALLERY_ORDER()) {
     if (e.fallback && iconImage) continue
     label(ctx, inner.x, y, { level: "caption", text: `${e.section}  ${e.id}`, w: inner.w })
     y += 1
@@ -52,6 +52,13 @@ export function drawGallery(cv: Canvas, tk: Tokens, icons: IconSet, cols: number
   label(ctx, inner.x, rows - 1, { level: "caption", text: ` ${t("gallery.hint")} `, w: inner.w, bg: tk.bg })
   return y + top - inner.y
 }
+
+/**
+ * E22 (judging #4): the first page shows the components the reference's design-system strip has
+ * (nav, tabs, rows, progress, keycaps, buttons, pill, hearts), then the rest.
+ */
+const FIRST = ["navItem", "tabs.underline", "trackRow", "progress.thick", "keycap.tall", "pill", "likeButton", "primaryButton.big", "heart.big", "toggle.big", "tabs.tall", "railItem"]
+const GALLERY_ORDER = () => [...FIRST.map((id) => CATALOG.find((e) => e.id === id)!).filter(Boolean), ...CATALOG.filter((e) => !FIRST.includes(e.id))]
 
 /**
  * §17 / §18: every icon at its three sizes (2×1, 4×2, 6×3 cells) in the four states (the icon

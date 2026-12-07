@@ -6,6 +6,9 @@
  * in TerrainMotion / ScopeMotion, which the controller steps; the components only draw.
  */
 import { mix, ramp } from "../tokens.ts"
+import type { Image } from "tui"
+import type { Surface } from "../surface.ts"
+import { Ink } from "./lineart.ts"
 import { type Ctx, padTo, type Rect } from "./core.ts"
 
 const EIGHTHS = [0x2581, 0x2582, 0x2583, 0x2584, 0x2585, 0x2586, 0x2587, 0x2588]
@@ -257,12 +260,19 @@ export class TerrainMotion {
  * (at least 3 dots apart), so far rows and columns never blur into a moiré; the crest line along
  * the tops is the brightest. It fills its rect edge to edge, peaks never clipped.
  */
-export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
-  blank(ctx, r)
-  if (r.w < 2 || r.h < 3) return
-  const dots = new Dots(r.w, r.h)
-  const W = r.w * 2
-  const H = r.h * 4
+/**
+ * E18's mesh in a W×H space (braille dots or pixels): every visible segment through `seg`, front
+ * to back, with `sky` (the lowest drawn y per column so far: what's under it is hidden) passed for
+ * the plotter to clip against. Returns the final skyline (the crest).
+ */
+export function terrainMesh(
+  W: number,
+  H: number,
+  motion: TerrainMotion,
+  density: { colMin: number; rowMin: number; rows: number; flatDepth: boolean; top?: number },
+  seg: (x0: number, y0: number, x1: number, y1: number, level: number, sky: Float32Array) => void,
+): Float32Array {
+  const p = { motion }
   // The camera: height 1 over the floor, looking level; the vanishing point at 30 % of the height.
   // Braille dots are about square (5 × 5.25 px), so one focal length serves both axes.
   const vy = H * 0.3
@@ -285,7 +295,7 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
   // The peak height that puts the tallest crest a dot under the top when the music is loud; the
   // music only breathes the heights (±10 %), so the range always reads as the reference's.
   const peakZ = ZM + (ZF - ZM) * 0.55
-  const hmax = (1 + ((vy - 0.5) * peakZ) / f) / 0.9
+  const hmax = (1 + ((vy - (density.top ?? 0.5)) * peakZ) / f) / 0.9
   const height = (x: number, z: number): number => {
     if (z <= ZM) return 0
     // The skyline is a backdrop: a peak sits at the same screen column on every row.
@@ -295,30 +305,7 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
     return hmax * rise * fall * mountainEnvelope(u) * (0.86 + 0.08 * Math.min(1, music(u, z) * 1.6))
   }
   const sky = new Float32Array(W).fill(H)
-  const plot = (fx0: number, fy0: number, fx1: number, fy1: number, level: number) => {
-    let x0 = Math.round(fx0)
-    let y0 = Math.round(fy0)
-    const x1 = Math.round(fx1)
-    const y1 = Math.round(fy1)
-    const dx = Math.abs(x1 - x0)
-    const dy = -Math.abs(y1 - y0)
-    const sx = x0 < x1 ? 1 : -1
-    const sy = y0 < y1 ? 1 : -1
-    let err = dx + dy
-    for (let guard = 0; guard < 4 * (W + H); guard++) {
-      if (x0 >= 0 && x0 < W && y0 >= 0 && y0 < H && y0 < sky[x0]!) dots.set(x0, y0, level)
-      if (x0 === x1 && y0 === y1) break
-      const e2 = 2 * err
-      if (e2 >= dy) {
-        err += dy
-        x0 += sx
-      }
-      if (e2 <= dx) {
-        err += dx
-        y0 += sy
-      }
-    }
-  }
+  const plot = (x0: number, y0: number, x1: number, y1: number, level: number) => seg(x0, y0, x1, y1, level, sky)
   const skyline = (row: [number, number][]) => {
     for (let i = 1; i < row.length; i++) {
       const [ax, ay] = row[i - 1]!
@@ -331,8 +318,8 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
   }
   // Mesh columns: world x every dx, about 14 floor depth lines across the front edge; a column
   // stays where it is at least colMin dots from its neighbour on screen (every 2nd, 4th… beyond).
-  const colMin = Math.max(5, W / 18)
-  const rowMin = Math.max(4, H / 9)
+  const colMin = density.colMin
+  const rowMin = density.rowMin
   const dx = Math.max(colMin, W / 14) / f
   const ncol = Math.ceil(xs / dx)
   // Mesh rows: world z every dz, scrolling toward the viewer by `offset` rows.
@@ -353,7 +340,7 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
     lastY = sy
   }
   // The mountains' rows about every second braille row on screen (the reference's density).
-  const nm = Math.max(3, Math.min(16, Math.round(H / 4)))
+  const nm = density.rows
   const mdz = (ZF - ZM) / nm
   for (let k = 0; k <= nm; k++) {
     const z = ZM + (k + 1 - (off % 1)) * mdz
@@ -409,13 +396,49 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
         if (b[0] < -2 && a[0] < -2) continue
         if (b[0] > W + 2 && a[0] > W + 2) continue
         // A depth segment flatter than 1:2.5 lies along the rows as dashes (noise in braille).
-        if (Math.abs(b[1] - a[1]) * 2.5 < Math.abs(b[0] - a[0])) continue
+        if (density.flatDepth && Math.abs(b[1] - a[1]) * 2.5 < Math.abs(b[0] - a[0])) continue
         plot(a[0], a[1], b[0], b[1], level)
       }
     }
     skyline(fine)
     prev = { z, pts, xs: xsRow }
   }
+  return sky
+}
+
+export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
+  blank(ctx, r)
+  if (r.w < 2 || r.h < 3) return
+  // Judging #4: where the terminal shows images, the mesh as anti-aliased glowing line art.
+  const surf = ctx.surface?.("terrain", r.w, r.h)
+  if (surf) return terrainImage(ctx, r, surf, p.motion)
+  const dots = new Dots(r.w, r.h)
+  const W = r.w * 2
+  const H = r.h * 4
+  const sky = terrainMesh(W, H, p.motion, { colMin: Math.max(5, W / 18), rowMin: Math.max(4, H / 9), rows: Math.max(3, Math.min(16, Math.round(H / 4))), flatDepth: true }, (fx0, fy0, fx1, fy1, level, sk) => {
+    let x0 = Math.round(fx0)
+    let y0 = Math.round(fy0)
+    const x1 = Math.round(fx1)
+    const y1 = Math.round(fy1)
+    const dx = Math.abs(x1 - x0)
+    const dy = -Math.abs(y1 - y0)
+    const sx = x0 < x1 ? 1 : -1
+    const sy = y0 < y1 ? 1 : -1
+    let err = dx + dy
+    for (let guard = 0; guard < 4 * (W + H); guard++) {
+      if (x0 >= 0 && x0 < W && y0 >= 0 && y0 < H && y0 < sk[x0]!) dots.set(x0, y0, level)
+      if (x0 === x1 && y0 === y1) break
+      const e2 = 2 * err
+      if (e2 >= dy) {
+        err += dy
+        x0 += sx
+      }
+      if (e2 <= dx) {
+        err += dx
+        y0 += sy
+      }
+    }
+  })
   // The crest: the final skyline, one bright line along the tops (a crest cell shows only it).
   const crest = new Uint8Array(r.w * r.h)
   for (let x = 1; x < W; x++) if (sky[x]! < H - 1 && sky[x - 1]! < H - 1) {
@@ -440,6 +463,42 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
   }
   // The crest brightest, the floor in accent, the far mesh toward accent-dim.
   dots.draw(ctx, r, (l) => (l === -2 ? mix(ctx.tk.accent, ctx.tk.panel, 0.35) : l < 0 ? ramp(ctx.tk, 1) : l < 0.3 ? ctx.tk.accent : mix(ctx.tk.accent, ctx.tk.accentDim, Math.min(0.7, (l - 0.3) / 0.7))))
+}
+
+const inks = new Map<string, Ink>()
+/** An Ink of w×h, kept between frames (no new buffers a frame). */
+export function inkOf(w: number, h: number): Ink {
+  const key = `${w}x${h}`
+  let ink = inks.get(key)
+  if (!ink) {
+    if (inks.size > 4) inks.clear()
+    ink = new Ink(w, h)
+    inks.set(key, ink)
+  }
+  ink.clear()
+  return ink
+}
+
+/**
+ * The terrain as an image: the same mesh at the cells' pixel size, 1.4 px anti-aliased lines
+ * (denser rows and columns than braille can hold), the crest a brighter 1.8 px line, and a soft
+ * glow under it all (the reference's look).
+ */
+function terrainImage(ctx: Ctx, r: Rect, s: Surface, motion: TerrainMotion): void {
+  const place = (image: Image) => {
+    ctx.cv.fill(r.x, r.y, r.w, r.h, 0x20, ctx.tk.text, ctx.tk.panel)
+    ctx.cv.images.push({ x: r.x, y: r.y, w: r.w, h: r.h, image })
+  }
+  // 20 fps at most: the image is ~70 kB compressed; between renders the last one stays placed.
+  if (s.at && performance.now() - s.at < 50) return s.show(place)
+  const W = s.w
+  const H = s.h
+  const ink = inkOf(W, H)
+  const sky = terrainMesh(W, H, motion, { colMin: Math.max(9, W / 48), rowMin: Math.max(6, H / 20), rows: Math.max(6, Math.min(24, Math.round(H / 8))), flatDepth: false, top: H * 0.1 }, (x0, y0, x1, y1, level, sk) => ink.wu(x0, y0, x1, y1, Math.min(1, level), sk))
+  // The crest: the final skyline, brighter and a touch heavier.
+  for (let x = 1; x < W; x++) if (sky[x]! < H - 1 && sky[x - 1]! < H - 1) ink.wu(x - 1, sky[x - 1]!, x, sky[x]!, -1, undefined, 1.7)
+  ink.compose(s.rgba, ctx.tk, 0.45, 2)
+  s.commit(place)
 }
 
 /** E18's skyline: peaks near both sides, a lower range in the middle (0 … 1 across). */

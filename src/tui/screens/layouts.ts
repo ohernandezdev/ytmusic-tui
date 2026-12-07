@@ -159,8 +159,9 @@ function npFrame(v: VM, r: { x: number; y: number; w: number; h: number }, cover
   const size = fitCard(avail, covers, true)
   const rows = cardRows(size)
   // E19 (judging #3): the card right under the header, not floating in the middle.
-  const top = inner.y + 2 + Math.min(1, Math.max(0, avail - rows))
-  nowPlaying(v, { x: inner.x, y: top, w: inner.w, h: rows }, size)
+  const lead = Math.min(1, Math.max(0, avail - rows))
+  const top = inner.y + 2 + lead
+  nowPlaying(v, { x: inner.x, y: top, w: inner.w, h: rows }, size, Math.max(0, avail - rows - lead))
 }
 
 /** §8.2 / E19 Laptop: the shell (status inside), an unframed icon rail, Now Playing and the queue. */
@@ -179,7 +180,7 @@ function laptop(v: VM): void {
   const queueOn = v.panel("queue")
   // The reference: Now Playing about 55 % of what's right of the rail, the queue the rest.
   const centerW = queueOn ? Math.max(44, Math.round((right - x) * 0.55)) : right - x
-  const cw = Math.max(12, Math.min(32, Math.round((centerW * 0.45) / 2) * 2))
+  const cw = Math.max(12, Math.min(36, Math.round((centerW * 0.5) / 2) * 2))
   center(v, { x, y: top, w: centerW, h: area.h }, [cw, cw / 2])
   if (queueOn) contentPanel(v, { x: x + centerW + 1, y: top, w: right - (x + centerW + 1), h: area.h }, { tabs: "short" })
   if (hintsOn) hintFrame(v, { x: area.x, y: H - 1 - hintH, w: area.w, h: hintH })

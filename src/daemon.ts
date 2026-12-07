@@ -507,6 +507,15 @@ class Daemon {
         this.emit("state-changed", this.statusPayload())
         return { shuffle: this.shuffle }
       }
+      case "playlist.create": {
+        // "+ Nueva playlist" (the sidebar, the rail), `ytm playlist create`, MCP: a new private
+        // playlist, with the playing song in it unless songs are named.
+        const title = String(params.title ?? "").trim() || "Nueva playlist"
+        const playing = this.current >= 0 ? this.queue[this.current] : undefined
+        const ids = Array.isArray(params.videoIds) ? (params.videoIds as unknown[]).map(String) : playing ? [playing.id] : []
+        const playlistId = await this.music.createPlaylist(title, ids)
+        return { created: true, playlistId, title, count: ids.length }
+      }
       case "playlist.add": {
         // + in Now Playing, `ytm playlist add`, MCP: a song (the playing one by default) into a playlist.
         const playlistId = typeof params.playlistId === "string" ? params.playlistId : ""

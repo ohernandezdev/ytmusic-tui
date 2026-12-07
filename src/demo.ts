@@ -104,6 +104,13 @@ export class DemoMusic extends YTMusic {
     return { name: found.name, count: String(tracks.length), owner: DEMO_ACCOUNT, kind: "playlist", thumb: tracks[0]?.thumb ?? "", tracks }
   }
 
+  /** A new demo playlist in memory. */
+  override async createPlaylist(title: string, videoIds: string[]): Promise<string> {
+    const id = `VLPLdemo${PLAYLISTS.length}`
+    PLAYLISTS.push({ id, name: title, tracks: videoIds.map((v) => [v, v, "", "", 0]) } as (typeof PLAYLISTS)[number])
+    return id
+  }
+
   /** Adds to a demo playlist in memory (the end of the list). */
   override async addToPlaylist(playlistId: string, videoId: string): Promise<void> {
     const found = PLAYLISTS.find((p) => p.id === playlistId || p.id === `VL${playlistId}`)

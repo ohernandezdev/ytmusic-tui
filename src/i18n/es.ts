@@ -291,6 +291,8 @@ export const es: Record<StringId, string> = {
   "action.help": "Ayuda",
   "action.retry": "Reintentar",
   "action.login": "Iniciar sesión",
+  "toast.playlistCreated": "✓ Playlist creada: {title}",
+  "action.playlistCreate": "Nueva playlist",
   "action.playlistAdd": "Añadir a playlist",
   "menu.addToPlaylist": "Añadir a playlist",
   "toast.addedToPlaylist": "✓ Añadida a {name}",

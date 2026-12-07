@@ -4,7 +4,6 @@
  */
 import { BOLD, type Ctx, ellipsize, hit, type IconName, type OnHit, type State, width } from "./core.ts"
 import { keycap, keycapWidth } from "./keycap.ts"
-import { eqBarsPixels } from "./list.ts"
 import { pixelIcon } from "./pixel.ts"
 
 export type StatusVariant = "desktop" | "laptop" | "tablet" | "mobile"
@@ -110,6 +109,42 @@ function logoPixels(w: number, h: number, accent: number, bg: number, frameLine:
   return out
 }
 
+/**
+ * E1 (judging #4): the reference's signal meter, a dotted EQ: columns of stacked square dots
+ * rising left to right (the left ones a dot or two, the right ones full).
+ */
+export function signalPixels(w: number, h: number, color: number, bg: number): Uint8Array {
+  const out = new Uint8Array(w * h * 4)
+  const cols = 7
+  const rows = 5
+  const pitchX = w / cols
+  const pitchY = (h * 0.8) / rows
+  const dot = Math.max(2, Math.round(Math.min(pitchX, pitchY) * 0.62))
+  const base = Math.round(h * 0.9)
+  for (let i = 0; i < w * h; i++) {
+    out[i * 4] = (bg >> 16) & 255
+    out[i * 4 + 1] = (bg >> 8) & 255
+    out[i * 4 + 2] = bg & 255
+    out[i * 4 + 3] = 255
+  }
+  for (let c = 0; c < cols; c++) {
+    const n = Math.max(1, Math.round(((c + 1) / cols) * rows))
+    for (let r = 0; r < n; r++) {
+      const x0 = Math.round(c * pitchX + (pitchX - dot) / 2)
+      const y0 = Math.round(base - (r + 1) * pitchY + (pitchY - dot) / 2)
+      for (let y = Math.max(0, y0); y < Math.min(h, y0 + dot); y++) {
+        for (let x = Math.max(0, x0); x < Math.min(w, x0 + dot); x++) {
+          const o = (y * w + x) * 4
+          out[o] = (color >> 16) & 255
+          out[o + 1] = (color >> 8) & 255
+          out[o + 2] = color & 255
+        }
+      }
+    }
+  }
+  return out
+}
+
 /** The logo `▐▶▌` in accent: a filled rounded box with ▶. */
 export function logo(ctx: Ctx, x: number, y: number, play: string, bg?: number): number {
   const { cv, tk } = ctx
@@ -156,7 +191,7 @@ export function statusBar(ctx: Ctx, x: number, y: number, w: number, p: StatusPr
     } else if (q.bars && ctx.pixImage && cv.inClip({ x: rx, y, w: width(q.s), h: 1 })) {
       // E1: solid rising signal bars (an image where shown), the braille stair elsewhere.
       const n = width(q.s)
-      const image = ctx.pixImage(`signal|${q.fg},${bg}|${n}`, n, 1, (iw, ih) => eqBarsPixels(iw, ih, [0.12, 0.28, 0.44, 0.6, 0.78, 0.96], q.fg, bg))
+      const image = ctx.pixImage(`signal2|${q.fg},${bg}|${n}`, n, 1, (iw, ih) => signalPixels(iw, ih, q.fg, bg))
       if (image) {
         cv.fill(rx, y, n, 1, 0x20, q.fg, bg)
         cv.images.push({ x: rx, y, w: n, h: 1, image })

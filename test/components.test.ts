@@ -95,18 +95,17 @@ const CHECKS: Record<string, Check> = {
     assert.equal(c.bold, s === "active")
   },
   frame: (p, s) => {
-    // FIDELITY-SPEC gap 3: heavy edges in the muted `frame` color (accent when focused), rounded corners.
+    // FIDELITY-SPEC gap 3: heavy edges in the muted `frame` color (accent when focused), rounded
+    // corners; E4: the header inside the panel with a rule under it.
     const line = { normal: tk.frame, hover: tk.accent, active: tk.accent, disabled: tk.disabled }[s]
     assert.equal(p.at(0, 0).ch, "╭")
     assert.equal(p.at(29, 0).ch, "╮")
-    assert.equal(p.at(0, 3).ch, "╰")
-    assert.equal(p.at(29, 3).ch, "╯")
+    assert.equal(p.at(0, 4).ch, "╰")
+    assert.equal(p.at(29, 4).ch, "╯")
     color(p.at(0, 1).fg, line, "outline")
-    assert.match(p.row(0), /^╭━ ▐▌ Reproduciendo ahora ━+╮$/)
-    const title = p.find("R")!
-    color(p.at(title.x, 0).fg, { normal: tk.text2, hover: tk.accent, active: tk.accent, disabled: tk.disabled }[s], "title (only focused is accent, C6)")
-    assert.equal(p.at(title.x, 0).bold, true)
-    color(p.at(5, 1).bg, tk.panel, "inside is panel")
+    assert.ok(p.row(1).includes("Reproduciendo ahora"), p.row(1))
+    assert.ok(p.row(2).includes("────"), p.row(2))
+    color(p.at(5, 3).bg, tk.panel, "inside is panel")
   },
   separator: (p) => {
     assert.equal(p.row(0), "─".repeat(20))
@@ -230,13 +229,13 @@ const CHECKS: Record<string, Check> = {
     if (s === "active") {
       assert.equal(p.at(0, 0).ch, "╭")
       color(p.at(0, 0).fg, tk.accent, "accent outline")
-      assert.match(p.row(1), /^┃ ⌂ {3}Inicio +┃$/)
+      assert.match(p.row(1), /^┃ ⌂ {2}Inicio +┃$/)
       color(p.at(p.find("I")!.x, 1).fg, tk.accent, "accent label")
       color(p.at(p.find("I")!.x, 1).bg, tk.activeFill, "active-fill")
     } else {
-      assert.match(p.row(0), /^ {2}⌂ {3}Inicio$/, "icon, 2 spaces… label")
+      assert.match(p.row(0), /^ {2}⌂ {2}Inicio$/, "icon (a 2-col slot), a space… label")
       color(p.at(2, 0).fg, { normal: tk.accent, hover: tk.accent, active: 0, disabled: tk.disabled }[s], "icon (E2: bright accent)")
-      color(p.at(6, 0).fg, s === "disabled" ? tk.disabled : tk.text, "label")
+      color(p.at(5, 0).fg, s === "disabled" ? tk.disabled : tk.text, "label")
     }
   },
   railItem: (p, s) => {
@@ -295,6 +294,10 @@ const CHECKS: Record<string, Check> = {
     color(p.at(m.x, 0).bg, s === "hover" || s === "active" ? tk.raise : tk.panel, "fill")
     color(p.at(m.x, 0).fg, s === "disabled" ? tk.disabled : tk.text, "text")
     assert.ok(p.row(0).endsWith("124"))
+  },
+  "progress.thick": (p, s) => {
+    // E10: the half-row band (glyph forms here) and the knob; the image where the terminal shows them.
+    if (s !== "disabled") assert.ok(p.row(1).includes("⬤") || p.row(1).includes("●"), p.row(1))
   },
   progress: (p, s) => {
     const knob = p.find("●")

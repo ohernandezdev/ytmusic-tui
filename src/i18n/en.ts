@@ -289,6 +289,8 @@ export const en = {
   "action.help": "Help",
   "action.retry": "Retry",
   "action.login": "Log in",
+  "toast.playlistCreated": "✓ Playlist created: {title}",
+  "action.playlistCreate": "New playlist",
   "action.playlistAdd": "Add to playlist",
   "menu.addToPlaylist": "Add to playlist",
   "toast.addedToPlaylist": "✓ Added to {name}",

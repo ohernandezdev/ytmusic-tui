@@ -99,7 +99,7 @@ export class IconImages {
     if (found) return found
     // One-row icons (nav, hearts, tabs, status) fill their square with a heavier stroke: at 90 % and
     // 1.75 they read half the reference's size and dim (judging #3, E2/E12/E16).
-    const [stroke, fill] = rows === 1 ? [2.3, 1] : [1.75, 0.9]
+    const [stroke, fill] = rows === 1 ? [2.3, 1.12] : [1.75, 0.9]
     const mk = `${name}|${w}x${h}|${stroke}|${fill}`
     const mask = this.masks.get(mk)
     if (mask) {

@@ -63,8 +63,8 @@ export function columns(w: number, tall: boolean): Columns {
   const num = 4
   // E14: a square thumbnail about 1.8 rows tall (a 4×3 image where shown), a cell each side.
   const thumb = tall ? 6 : 1
-  // §18: tall rows carry a 2×1 icon heart, a cell before it (the artist never touches it).
-  const heart = tall ? 4 : 2
+  // §18: tall rows carry a 2×1 icon heart, 2 cols before it (judging #4: it hugged the artist).
+  const heart = tall ? 5 : 2
   const dur = 6
   const ind = 3
   const artist = w >= 48 ? Math.floor(w * 0.28) : 0
@@ -131,7 +131,8 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
       const cw = Math.round(pw / 4)
       const ch = Math.round(ph / 2)
       const out = playingTall ? shapeCrop(outline, shape, thumbRect, cw, ch) : solid(pw, ph, fill, tk.panel, tk.rule, ch)
-      composeArt(out, pw, ph, art, Math.round(ch * 1.36), Math.round(ch * 0.06))
+      // Judging #4: about 90 % of the row's height (over the rule's middle, as the reference's).
+      composeArt(out, pw, ph, art, Math.round(ch * 1.7), Math.round(ch * 0.08))
       return out
     })
     if (image) {
@@ -176,7 +177,7 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
   }
   const liked = !!p.liked
   const heartFg = disabled ? tk.disabled : liked ? tk.accent : tk.accentDim
-  if (!p.noHeart && p.tall) pixelIcon(ctx, cx + 1, y, { name: liked ? "heartFull" : "heart", size: "sm", fg: heartFg, bg: fill })
+  if (!p.noHeart && p.tall) pixelIcon(ctx, cx + 2, y, { name: liked ? "heartFull" : "heart", size: "sm", fg: heartFg, bg: fill })
   else if (!p.noHeart) cv.put(cx, y, liked ? p.glyphs.heart[1] : p.glyphs.heart[0], heartFg, fill)
   cx += c.heart
   // E15: the playing row's duration in text (the reference's white).

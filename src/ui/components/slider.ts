@@ -3,7 +3,9 @@
  * a click jumps, a drag scrubs with a preview time over the knob. Also the vertical slider for the
  * EQ panel (§8.9) and the §6.8 waveform strip.
  */
-import { OCTANT_CHARS } from "./viz.ts"
+import type { Image } from "tui"
+import type { Surface } from "../surface.ts"
+import { inkOf, OCTANT_CHARS } from "./viz.ts"
 import { BOLD, type Ctx, hit, type OnHit, type State, width } from "./core.ts"
 
 export interface SliderProps {
@@ -103,6 +105,10 @@ export interface WaveformProps {
   series?: boolean
   /** Columns from one bar to the next in a series (2: a half-cell bar, then a free column). */
   pitch?: number
+  /** As an image where the terminal shows them (judging #4): this surface's key. */
+  image?: string
+  /** The image's look: "main" (≈50 bars, hills) or "mini" (the sidebar's: low, ragged, a dashed tail). */
+  look?: "main" | "mini"
 }
 
 /**
@@ -207,7 +213,79 @@ function barCell(ctx: Ctx, inRow: number, bottom: boolean): number {
   return sextantCell(mask)
 }
 
+const drawnAt = new Map<string, string>()
+
+/**
+ * The waveform as an image: thin anti-aliased bars (≈50 across the Now Playing panel, 3 px wide)
+ * whose heights are the song's loudness over time, smoothed into hills and scaled to the song's
+ * 95th percentile (loud parts never clip into flat plateaus), quiet stretches as short stubs over
+ * a dotted baseline, a soft glow under them. Redrawn only when a new sample arrives.
+ */
+function waveImage(ctx: Ctx, x: number, y: number, w: number, h: number, p: WaveformProps, s: Surface): void {
+  const place = (image: Image) => {
+    ctx.cv.fill(x, y, w, h, 0x20, ctx.tk.text, ctx.tk.panel)
+    ctx.cv.images.push({ x, y, w, h, image })
+  }
+  const n = p.levels.length
+  const stamp = `${s.w}x${s.h}|${n}|${p.levels[n - 1] ?? 0}|${p.state ?? ""}|${ctx.tk.accent}|${ctx.tk.panel}`
+  if (s.at && drawnAt.get(p.image!) === stamp) return s.show(place)
+  drawnAt.set(p.image!, stamp)
+  const mini = p.look === "mini"
+  const W = s.w
+  const H = s.h
+  const ink = inkOf(W, H)
+  const tailW = mini ? Math.round(W * 0.3) : 0
+  const pitch = mini ? 5 : Math.max(6, W / 50)
+  const barW = mini ? 2 : 3
+  const count = Math.max(1, Math.floor((W - tailW) / pitch))
+  // The last `count` samples, smoothed (main: ±2, the mini's ragged: ±1).
+  const span = mini ? 1 : 2
+  const at = (k: number) => {
+    let sum = 0
+    let wt = 0
+    for (let d = -span; d <= span; d++) {
+      const v = p.levels[k + d]
+      if (v === undefined) continue
+      const g = Math.exp(-(d * d) / (span + 0.5))
+      sum += v * g
+      wt += g
+    }
+    return wt ? sum / wt : 0
+  }
+  const vals: number[] = []
+  // A song's first seconds (fewer samples than bars) spread across the whole width; then it scrolls.
+  for (let i = 0; i < count; i++) {
+    const k = n >= count ? n - count + i : Math.floor((i * n) / count)
+    vals.push(n > 0 ? at(k) : -1)
+  }
+  const known = vals.filter((v) => v >= 0).sort((a, b) => a - b)
+  const p95 = known.length ? Math.max(0.02, known[Math.floor((known.length - 1) * 0.95)]!) : 1
+  const lo = known.length ? known[Math.floor((known.length - 1) * 0.1)]! : 0
+  const base = H - 2
+  const maxH = (mini ? 0.55 : 0.92) * (H - 3)
+  const disabled = p.state === "disabled"
+  for (let i = 0; i < count; i++) {
+    const v = vals[i]!
+    const cx = i * pitch + (pitch - barW) / 2
+    // The 95th percentile reaches 85 % of the height (the loudest few go higher, nothing clips
+    // flat), curved so the hills swell instead of standing as plateaus.
+    const level = v < 0 || disabled ? 0 : Math.min(1, 0.85 * Math.max(0, (v - lo * 0.8) / Math.max(0.01, p95 - lo * 0.8)) ** 1.6)
+    if (level < 0.06) {
+      // Quiet: the baseline's dot.
+      ink.rect(cx, base - 1.5, cx + barW, base + 0.5, 0.75)
+      continue
+    }
+    ink.rect(cx, base - Math.max(3, level * maxH), cx + barW, base + 0.5, level > 0.85 ? -1 : 0)
+  }
+  // The mini's tail: a dashed baseline to the right edge.
+  for (let x0 = W - tailW; x0 < W - 3; x0 += 7) ink.rect(x0, base - 1, x0 + 4, base + 0.5, 0.8)
+  ink.compose(s.rgba, ctx.tk, disabled ? 0 : 0.4, 2)
+  s.commit(place)
+}
+
 function waveSeries(ctx: Ctx, x: number, y: number, w: number, h: number, p: WaveformProps): void {
+  const surf = p.image && p.state !== "disabled" ? ctx.surface?.(p.image, w, h) : null
+  if (surf) return waveImage(ctx, x, y, w, h, p, surf)
   const { cv, tk } = ctx
   const s = p.state ?? "normal"
   const rows = Math.max(1, Math.min(4, h))
@@ -288,14 +366,16 @@ export function progressPixels(w: number, h: number, frac: number, colors: numbe
   const [accent, track, panel, glow] = colors as [number, number, number, number]
   const out = new Uint8Array(w * h * 4)
   const cy = h / 2
-  const th = Math.max(2, h * 0.36) / 2
-  const kr = Math.max(3, h * 0.36)
+  // Judging #4: the track half a row thick with a faint light rim; the knob a touch smaller.
+  const th = Math.max(2, h * 0.5) / 2
+  const kr = Math.max(3, h * 0.33)
   const kx = Math.max(kr + 1, Math.min(w - kr - 1, frac * w))
   const rgb = (c: number) => [(c >> 16) & 255, (c >> 8) & 255, c & 255]
   const P = rgb(panel)
   const A = rgb(accent)
   const T = rgb(track)
   const G = rgb(glow)
+  const R = [205, 225, 215]
   for (let py = 0; py < h; py++) {
     for (let px = 0; px < w; px++) {
       let c = P
@@ -306,6 +386,11 @@ export function progressPixels(w: number, h: number, frac: number, colors: numbe
       const dTrack = Math.hypot(x - sx, y - cy) - th
       const cover = Math.max(0, Math.min(1, 0.5 - dTrack))
       if (cover > 0) c = mixRgb(c, x < kx ? A : T, cover)
+      // The rim: a 1-screen-px light line around the unplayed track.
+      if (x >= kx) {
+        const rim = Math.max(0, Math.min(1, 1.5 - Math.abs(dTrack + 1)))
+        if (rim > 0) c = mixRgb(c, R, rim * 0.35)
+      }
       // The glow and the knob.
       const dk = Math.hypot(x - kx, y - cy)
       const g = Math.max(0, 1 - (dk - kr) / (kr * 0.9))

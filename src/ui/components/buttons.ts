@@ -225,6 +225,22 @@ export function heart(ctx: Ctx, x: number, y: number, p: HeartProps): number {
     // Hover shows on a tinted tile (E22: clearly not Normal).
     const size = p.size ?? "sm"
     const [hw, hh] = size === "lg" ? [4, 2] : [2, 1]
+    // Hover: a rounded tinted tile behind the heart (judging #4: a square tile read as a block).
+    if (state === "hover" && ctx.pixImage && ctx.iconMask && ctx.cv.inClip({ x, y, w: hw, h: hh })) {
+      const name = liked ? "heartFull" : "heart"
+      const bg = p.bg ?? tk.panel
+      const image = ctx.pixImage(`hearttile|${name}|${size}|${fg},${tk.activeFill},${bg}`, hw, hh, (pw, ph) => {
+        const isz = Math.round(Math.min(pw, ph) * 0.78)
+        const mask = ctx.iconMask!(name, isz, isz, 2.2, 1)
+        return mask ? buttonPixels(pw, ph, { line: tk.activeFill, fill: tk.activeFill, fg, outer: bg, mask, iconSize: isz }) : null
+      })
+      if (image) {
+        ctx.cv.fill(x, y, hw, hh, 0x20, fg, bg)
+        ctx.cv.images.push({ x, y, w: hw, h: hh, image })
+        hit(ctx, { x, y, w: hw, h: hh }, p.on)
+        return hw
+      }
+    }
     pixelIcon(ctx, x, y, { name: liked ? "heartFull" : "heart", size, fg, bg: state === "hover" ? tk.activeFill : (p.bg ?? tk.panel) })
     hit(ctx, { x, y, w: hw, h: hh }, state === "disabled" ? undefined : p.on)
     return hw

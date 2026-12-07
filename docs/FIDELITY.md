@@ -58,14 +58,15 @@ are for the judges; nothing here is self-judged.
 - [ ] icon 2 cols + gap 2 + label
 - [ ] active: 3 rows, accent outline, rounded, active-fill, icon+label accent
 - [ ] icons full-size (2 cols) in bright accent, labels text
+- [ ] + Nueva playlist between the nav and the moods
 
 ### E3 Sidebar footer
 
 ![E3 ref | ytm](fidelity/elements/E3.png)
 
-- [ ] 2-row mini waveform with a dotted quiet tail
+- [ ] a low ragged mini waveform (an image where shown) with a dashed tail
 - [ ] `● YT Music` left, the rounded Premium pill right on one row
-- [ ] `Conectado` under it in text, not bold
+- [ ] `Conectado` under it in pale text, not bold
 
 ### E4 Now Playing header
 
@@ -102,7 +103,7 @@ are for the judges; nothing here is self-judged.
 ![E8 ref | ytm](fidelity/elements/E8.png)
 
 - [ ] the inner width, ≈ 4 rows
-- [ ] thin accent bars (half a cell, a free column between), the song's loudness over time: hills that swell and fall
+- [ ] an image where shown: ≈50 thin glowing bars, the song's loudness over time scaled to its 95th percentile: hills that swell and fall
 - [ ] a continuous dotted baseline where quiet
 
 ### E9 Time
@@ -115,7 +116,7 @@ are for the judges; nothing here is self-judged.
 
 ![E10 ref | ytm](fidelity/elements/E10.png)
 
-- [ ] half-row thick bar, played accent, track ≈ #1F2736
+- [ ] half-row thick bar with a faint light rim, played accent, track ≈ #1F2736
 - [ ] round knob in accent with a glow
 
 ### E11 Transport
@@ -145,7 +146,7 @@ are for the judges; nothing here is self-judged.
 ![E14 ref | ytm](fidelity/elements/E14.png)
 
 - [ ] one line per row, a rule between rows
-- [ ] 2 terminal rows a song (12 in the queue), # text-2, a thumbnail over both rows, title, artist, a 2-col heart, duration right-aligned
+- [ ] 2 terminal rows a song, # text-2, a thumbnail ≈ 90 % of the row, title, artist, 2 cols, a 2-col heart, duration right-aligned
 
 ### E15 Playing row
 
@@ -173,7 +174,7 @@ are for the judges; nothing here is self-judged.
 ![E18 ref | ytm](fidelity/elements/E18.png)
 
 - [ ] tabs as the ref: the active one tinted with an accent underline; the four spread across the width, no ‹ ›
-- [ ] a dense wireframe range, peaks near the top, bright crests with a dim glow row, a radiating perspective floor, edge to edge
+- [ ] an image where shown: a dense anti-aliased wireframe range, bright crests, a soft glow, a radiating perspective floor, edge to edge
 
 ### E19–E21 Laptop, Tablet, Mobile
 

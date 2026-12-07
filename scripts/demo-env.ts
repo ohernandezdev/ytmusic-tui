@@ -17,7 +17,7 @@ export async function demoEnv(): Promise<{ env: Record<string, string | undefine
   const song = join(audio, "song.webm")
   // Music-like dynamics (the waveform draws the song's loudness over time): pink noise that swells
   // and falls in phrases of ~4 s, with a slower pulse inside them.
-  execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "anoisesrc=color=pink:amplitude=0.3:duration=600", "-af", "volume='0.1+0.9*pow(abs(sin(PI*t/4.2)),1.5)*(0.6+0.4*abs(sin(PI*t/1.3)))':eval=frame", "-c:a", "libopus", "-b:a", "128k", song])
+  execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "anoisesrc=color=pink:amplitude=0.3:duration=600", "-af", "volume='0.08+0.92*pow(abs(sin(PI*t/4.2)),3)*(0.55+0.45*abs(sin(PI*t/1.3)))':eval=frame", "-c:a", "libopus", "-b:a", "128k", song])
   const size = statSync(song).size
   const server = createServer((req, res) => {
     const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? "")

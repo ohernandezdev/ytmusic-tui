@@ -7,6 +7,7 @@ import { widthOf } from "tui"
 import { BOLD, type Canvas, type Hit } from "../canvas.ts"
 import type { Tokens } from "../tokens.ts"
 import type { Image } from "tui"
+import type { Surface } from "../surface.ts"
 
 export { BOLD }
 
@@ -48,6 +49,12 @@ export interface Ctx {
    * at w×h px (twice the cells' pixels). Cached by key; null where images aren't shown.
    */
   pixImage?: (key: string, cols: number, rows: number, draw: (w: number, h: number) => Uint8Array | null) => Image | null
+  /**
+   * An animated image (the terrain, the waveforms) where the terminal shows kitty images: one
+   * image id per `key`, its RGBA buffer redrawn in place at the cells' real pixel size and sent
+   * compressed when `commit` is called (src/ui/surface.ts). Null elsewhere: draw glyphs.
+   */
+  surface?: (key: string, cols: number, rows: number) => Surface | null
   /** An icon's coverage mask at w×h px (for in-process buttons); null until it's rasterized. */
   iconMask?: (name: string, w: number, h: number, stroke?: number, fill?: number) => Uint8Array | null
 }

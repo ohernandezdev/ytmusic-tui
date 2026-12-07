@@ -337,6 +337,14 @@ export class YTMusic {
   }
 
   /** Adds a song to one of the account's playlists (`VL…` library ids are accepted). */
+  /** A new private playlist on the account (with these songs); its id. */
+  async createPlaylist(title: string, videoIds: string[]): Promise<string> {
+    const yt = await this.client
+    const r = await yt.playlist.create(title, videoIds, "PRIVATE")
+    if (!r.playlist_id) throw new Error("YouTube Music didn't create the playlist")
+    return r.playlist_id
+  }
+
   async addToPlaylist(playlistId: string, videoId: string): Promise<void> {
     const yt = await this.client
     await yt.playlist.addVideos(playlistId.replace(/^VL/, ""), [videoId])

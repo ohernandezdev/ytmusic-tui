@@ -27,6 +27,7 @@ import { nerdFontInstalled, nerdMonoAvailable } from "../fonts.ts"
 import { colorDepth, detectTerminal, fontTipOf, FRAME_SETTINGS, type FrameSetting, frameStyle, parseXtversion } from "../ui/terminal.ts"
 import { encodeSixel, fitPixels } from "../ui/sixel.ts"
 import { KittyStore } from "../ui/kitty-store.ts"
+import { Surfaces } from "../ui/surface.ts"
 import { ratios, ACCENT_PRESETS, BG_PRESETS } from "../ui/tokens.ts"
 import type { SettingsItem } from "../ui/components/overlay.ts"
 import { albumAccent, BASIC_16, derive, NEON, quantize, ThemeFade, type Tokens } from "../ui/tokens.ts"
@@ -164,6 +165,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   // In-process images (the progress bar…): drawn on demand, cached by look and cell size.
   const pixImages = new ByteLru<Image>(4 << 20)
   // YTM_KITTY_BUDGET (MB): a smaller budget for the long-session check (scripts/resize-ghostty.ts).
+  // Animated images (terrain, waveforms): one id each, redrawn in place, sent compressed.
+  const surfaces = new Surfaces()
   const kittyStore = new KittyStore(Number(process.env.YTM_KITTY_BUDGET) > 0 ? Number(process.env.YTM_KITTY_BUDGET) * 1048576 : undefined)
   const pixImage = (key: string, cols: number, rows: number, draw: (w: number, h: number) => Uint8Array | null): Image | null => {
     const w = Math.max(4, Math.round(cols * cellPx.w * 2))
@@ -686,6 +689,11 @@ export function createYtm(options: YtmOptions = {}): Ytm {
           // Unliked in Me gusta: the row goes.
           s.library.liked = s.library.liked.filter((x) => x.id !== r.videoId)
         }
+        break
+      case "playlist.create":
+        toast(t("toast.playlistCreated", { title: r.title }))
+        // Your playlists know it now (the Playlists view loads again).
+        s.library.loaded = false
         break
       case "shuffle":
         s.remote.shuffle = r.shuffle
@@ -2250,7 +2258,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const tk = quantize(fade.at(now), depth())
     // §17: pixel icons in sextants, or half blocks when that's the images setting.
     // §17: icons as images where the terminal shows them (kitty graphics), glyphs elsewhere.
-    const ctx: Ctx = { cv: canvas, tk, icons: iconSet(), now, pointer, octants: terminal.octants, wedges: terminal.wedges, sextants: terminal.sextants, controls: process.env.YTM_CONTROLS === "chip" ? "chip" : "tall", frames: frameStyle(ui.frames, terminal), iconImage: images() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined, pixImage: images() ? pixImage : undefined, iconMask: images() ? (name, w, h, stroke, fill) => iconImages.mask(name, w, h, stroke, fill) : undefined }
+    const ctx: Ctx = { cv: canvas, tk, icons: iconSet(), now, pointer, octants: terminal.octants, wedges: terminal.wedges, sextants: terminal.sextants, controls: process.env.YTM_CONTROLS === "chip" ? "chip" : "tall", frames: frameStyle(ui.frames, terminal), iconImage: images() ? (name, c, r, color, bg) => iconImages.get(name, c, r, color, bg, cellPx) : undefined, pixImage: images() ? pixImage : undefined, surface: kitty() ? (key, c, r) => surfaces.get(key, c, r, cellPx) : undefined, iconMask: images() ? (name, w, h, stroke, fill) => iconImages.mask(name, w, h, stroke, fill) : undefined }
     const r = s.remote
     const playing = !!r.track && !r.paused && !r.loading
     // C9: on pause the levels release over 400 ms, then stop.
@@ -2381,7 +2389,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     // Kitty: the deletes that keep the terminal's image storage bounded go out before this
     // frame's images (a placement never outlives its image: kitty-store.ts).
     if (canvas.imageMode === "kitty" && kitty()) {
-      const pre = kittyStore.frame(canvas.images.map((i) => i.image))
+      const pre = kittyStore.frame(canvas.images.map((i) => i.image)) + surfaces.frame()
       if (pre) process.stdout.write(pre)
     }
     canvas.flush(f)

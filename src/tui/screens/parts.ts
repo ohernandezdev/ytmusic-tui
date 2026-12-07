@@ -104,7 +104,8 @@ export function status(v: VM, y = 0, x = 0, w = v.W): void {
     time: v.time,
     icons: { signal: icon(v.ctx, "signal"), network: icon(v.ctx, "network"), clock: icon(v.ctx, "clock"), play: icon(v.ctx, "play") },
     fault: v.fault ? { short: t(`fault.${v.fault.id}.short` as StringId), color: v.fault.color } : null,
-    help: v.panel("hints") ? null : { key: "?", label: t("key.help") },
+    // E21 (judging #4): Mobile's bar is the logo and the time (? and ⚙ stay keys and in the menu).
+    help: v.panel("hints") || v.layout === "mobile" ? null : { key: "?", label: t("key.help") },
     // §17: the 3×2 logo where a rule row is under the bar (not Mobile); §18: 2×1 status icons,
     // and Mobile's ⚙ for Settings.
     // E21: Mobile too gets the outlined logo box (the glyph form is a filled block).
@@ -112,7 +113,7 @@ export function status(v: VM, y = 0, x = 0, w = v.W): void {
     // E1: the reference's 2-row logo where the shell's line and the status rule frame the bar.
     tallLogo: (v.layout === "desktop" || v.layout === "laptop") && y === 1 ? { frameLine: v.ctx.tk.frame, rule: v.ctx.tk.rule } : undefined,
     bigIcons: true,
-    settings: v.layout === "mobile" ? v.on.act("settings") : undefined,
+    settings: undefined,
   })
 }
 
@@ -139,8 +140,10 @@ export function sidebar(v: VM, r: Rect): void {
   })
   mark(v.ctx, "E2", { x: r.x, y: r.y, w: r.w, h: y - r.y + 1 })
   separator(v.ctx, inner.x, y, inner.w)
+  y += 1
+  // E2 (judging #4): "+ Nueva playlist" between the nav and the moods (the reference's), no gap.
+  navItem(v.ctx, x, y, w, { icon: icon(v.ctx, "add"), big: "add", label: t("nav.newPlaylist"), state: "normal", on: v.on.act("playlist.create") })
   y += 2
-  // "+ Nueva playlist" stays hidden until creating playlists works (BACKLOG).
   SIDEBAR_MOODS.forEach((m, i) => {
     if (y > sy - 3) return
     const active = v.s.remote.mood === m || v.s.moodPending === m
@@ -157,7 +160,8 @@ export function sidebar(v: VM, r: Rect): void {
   // E3: a 2-row mini waveform, then "● YT Music" with the tier as an outlined pill at the right,
   // and the connection's state under it in accent.
   // E3: the same loudness history, a thin bar each column, a dotted tail on the right.
-  waveform(v.ctx, inner.x, by - 1, inner.w, 2, { levels: v.vis.history, series: true, pitch: 1, tail: 0.2 })
+  // Judging #4: an image where shown (low, ragged, a dashed tail); the glyph bars elsewhere.
+  waveform(v.ctx, inner.x, by - 1, inner.w, 2, { levels: v.vis.history, series: true, pitch: 1, tail: 0.2, image: "wave-mini", look: "mini" })
   const conn = v.s.daemonDown ? "down" : v.s.offline ? "offline" : "connected"
   // The footer uses the frame's whole inside (1 col of padding): the pill fits beside the name.
   const fx = r.x + 2
@@ -167,7 +171,7 @@ export function sidebar(v: VM, r: Rect): void {
   const bw = width(tierLabel) + 2
   if (bw <= fw - width(t("status.connected")) - 3) outlinedBadge(v.ctx, fx + fw - bw, by + 2, { tier: tierOf(v), label: tierLabel, on: tierOf(v) === "none" ? v.on.act("login") : undefined })
   // E3: the state in plain text (not bold).
-  label(v.ctx, fx + 2, by + 3, { level: conn === "connected" ? "body" : "caption", fg: conn === "connected" ? mix(v.ctx.tk.accent, v.ctx.tk.text, 0.55) : undefined, text: t(conn === "connected" ? "status.online" : conn === "offline" ? "fault.offline.short" : "fault.daemon.short"), w: inner.w - 2 })
+  label(v.ctx, fx + 2, by + 3, { level: conn === "connected" ? "body" : "caption", fg: conn === "connected" ? mix(v.ctx.tk.text, v.ctx.tk.panel, 0.3) : undefined, text: t(conn === "connected" ? "status.online" : conn === "offline" ? "fault.offline.short" : "fault.daemon.short"), w: inner.w - 2 })
 }
 
 /** A sidebar mood's label: its name, and a spinner while its queue is being refined (§18 instant moods). */
@@ -201,6 +205,11 @@ export function rail(v: VM, r: Rect): void {
     railItem(v.ctx, r.x + 1, y, { icon: icon(v.ctx, n.icon), big: n.icon, state: active ? "active" : v.focused("nav") && v.s.navCursor === i ? "hover" : "normal", on: v.on.view(n.view) })
     y += 4
   })
+  // E19 (judging #4): the reference's + (a new playlist) after the views.
+  if (y + 4 <= r.y + r.h - 4) {
+    railItem(v.ctx, r.x + 1, y, { icon: icon(v.ctx, "add"), big: "add", state: "normal", on: v.on.act("playlist.create") })
+    y += 4
+  }
   const sy = r.y + r.h - 4
   if (sy >= y) railItem(v.ctx, r.x + 1, sy, { icon: icon(v.ctx, "settings"), big: "settings", state: v.s.overlay?.kind === "settings" ? "active" : v.focused("nav") && v.s.navCursor === NAV_SETTINGS ? "hover" : "normal", on: v.on.act("settings") })
 }
@@ -227,7 +236,7 @@ function titleBlock(v: VM, x: number, y: number, w: number, opts: { album: boole
   // E6: the title bold in text, the artist in text, the album a step down in text-2.
   // E6 (judging #3): the artist near-white, one step under the bold title (text at ~88 %); the
   // album stays text-2.
-  if (draw) label(v.ctx, x, ty + step, { level: "body", text: tr.artists, w, align, on: v.on.artist(tr), fg: mix(v.ctx.tk.text, v.ctx.tk.panel, 0.12) })
+  if (draw) label(v.ctx, x, ty + step, { level: "body", text: tr.artists, w, align, on: v.on.artist(tr) })
   let rows = lines.length + step
   const sameAsTitle = tr.album && tr.album.replace(/\s*\(feat\..*?\)/i, "").toLowerCase() === tr.title.replace(/\s*\(feat\..*?\)/i, "").toLowerCase()
   if (opts.album && tr.album && !sameAsTitle) {
@@ -327,7 +336,7 @@ export function panelHeader(v: VM, x: number, y: number, w: number, title: strin
 }
 
 /** §8.1 / §8.2 / §8.3 Now Playing card inside a content rect. */
-export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
+export function nowPlaying(v: VM, inner: Rect, size: CardSize, pad = 0): void {
   const r = v.s.remote
   const tr = r.track
   const [cw, ch] = size.cover
@@ -340,7 +349,8 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
   mark(v.ctx, "E5", { x: cx, y, w: cw, h: ch })
   const tx = cx + cw + 3
   // QA: the text column runs to a cell from the frame (the title truncates late).
-  const tw = Math.max(0, inner.x + inner.w + 2 - tx)
+  // Judging #4: the text column keeps 2 cols from the frame (the wrapped title touched it).
+  const tw = Math.max(0, inner.x + inner.w - tx)
   mark(v.ctx, "E6", { x: tx, y, w: tw, h: Math.max(1, ch - 4) })
   if (showTrack) {
     const boxed = size.buttons === "boxed"
@@ -376,16 +386,17 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
       bareIcon(v.ctx, tx + 5, by, { icon: icon(v.ctx, "more"), on: v.on.rowMenu("player", 0) })
     }
   } else emptyBlock(v, tx, y, tw)
-  y += ch + (gaps ? 1 : 0)
+  // Spare rows (E19, judging #4): half under the cover, half over the transport, never a band at the end.
+  y += ch + (gaps ? 1 : 0) + Math.floor(pad / 2)
   const fullW = inner.w
   if (size.waveform) {
     const wr = size.wave ?? 2
-    waveform(v.ctx, inner.x, y, fullW, wr, { levels: v.vis.history, series: true, state: showTrack ? "normal" : "disabled" })
+    waveform(v.ctx, inner.x, y, fullW, wr, { levels: v.vis.history, series: true, image: "wave-np", state: showTrack ? "normal" : "disabled" })
     mark(v.ctx, "E8", { x: inner.x, y, w: fullW, h: wr })
     y += wr + 1
   }
   progressBlock(v, inner.x, y, fullW)
-  y += 2 + (gaps ? 1 : 0)
+  y += 2 + (gaps ? 1 : 0) + Math.ceil(pad / 2)
   if (size.transport) transport(v, inner.x, y, fullW, size.big ? "lg" : size.mid ? "md" : "sm")
 }
 
@@ -828,7 +839,7 @@ export function tabletCard(v: VM, r: Rect): void {
   if (ww >= 12) {
     const wr = ch >= 10 ? 4 : 2
     const wy = y + Math.max(0, Math.floor((ch - wr - 3) / 2))
-    waveform(v.ctx, wx, wy, ww, wr, { levels: v.vis.history, series: true, state: showTrack ? "normal" : "disabled" })
+    waveform(v.ctx, wx, wy, ww, wr, { levels: v.vis.history, series: true, image: "wave-tablet", state: showTrack ? "normal" : "disabled" })
     progressBlock(v, wx, wy + wr + 1, ww)
   } else progressBlock(v, tx, y + ch - 5, textW)
   transport(v, r.x, y + ch + 1, r.w, tRows === 4 ? "lg" : "md")
@@ -850,8 +861,9 @@ export function mobileCard(v: VM, inner: Rect): void {
   cover(v.ctx, { x: cx, y, w: cw, h: ch }, { image: tr && !v.fault && tr.thumb ? v.cover(tr.thumb, ir.w, ir.h) : null, sharp: tr && !v.fault && tr.thumb ? v.sharp(tr.thumb, ir.w, ir.h) : null, state: tr && !v.fault ? "normal" : "disabled" })
   // ‹ › beside the cover, vertically centered on it: previous / next track (E21: the ref's size).
   const my = y + Math.floor((ch - 2) / 2)
-  pixelIcon(v.ctx, cx - 5, my, { name: "chevronLeft", size: "lg", fg: v.ctx.tk.accent, bg: v.ctx.tk.panel, on: v.on.act("prev") })
-  pixelIcon(v.ctx, cx + cw + 1, my, { name: "chevronRight", size: "lg", fg: v.ctx.tk.accent, bg: v.ctx.tk.panel, on: v.on.act("next") })
+  // E21 (judging #4): ‹ › at the panel's edges, not hugging the cover.
+  pixelIcon(v.ctx, inner.x, my, { name: "chevronLeft", size: "lg", fg: v.ctx.tk.accent, bg: v.ctx.tk.panel, on: v.on.act("prev") })
+  pixelIcon(v.ctx, inner.x + inner.w - 4, my, { name: "chevronRight", size: "lg", fg: v.ctx.tk.accent, bg: v.ctx.tk.panel, on: v.on.act("next") })
   y += ch + 1
   if (v.fault) {
     // H4: §11.4's block (✕ title, help, the fix's key) under the empty cover; ▶ on the primary.
@@ -870,7 +882,7 @@ export function mobileCard(v: VM, inner: Rect): void {
   if (tr) {
     // E21: 2 cols of margin each side; the artist near-white, a step under the title (E6).
     label(v.ctx, inner.x + 2, y, { level: "h1", text: `${tr.by === "agent" ? "◆ " : ""}${tr.title}`, w: inner.w - 4, align: "center" })
-    label(v.ctx, inner.x + 2, y + 1, { level: "body", text: tr.artists, w: inner.w - 4, align: "center", on: v.on.artist(tr), fg: mix(v.ctx.tk.text, v.ctx.tk.panel, 0.12) })
+    label(v.ctx, inner.x + 2, y + 1, { level: "body", text: tr.artists, w: inner.w - 4, align: "center", on: v.on.artist(tr) })
     // #13: an agent's pick says so (and why) under the artist when the column has the rows.
     if (tr.by === "agent" && v.s.remote.dj && y + 8 <= inner.y + inner.h) {
       const tag = t("dj.pickTag")
