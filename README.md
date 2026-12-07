@@ -401,7 +401,9 @@ machine, in `~/.local/state/ytm/`.
 ## Benchmark
 
 ytm (TUI + daemon + mpv) against YouTube Music in one Chrome tab, same song, 60 s, median of 3:
-[docs/BENCHMARK.md](docs/BENCHMARK.md) (`npm run bench`).
+[docs/BENCHMARK.md](docs/BENCHMARK.md) (`npm run bench`). About 4 % of a core with the Terrain in a
+cell terminal, about 15 % where it's a kitty image (Ghostty, kitty); time to audio 4–5 s cold, a
+third of a second for a prefetched song.
 
 ## Development
 

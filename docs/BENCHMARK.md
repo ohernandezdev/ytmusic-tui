@@ -7,7 +7,24 @@
 | ytm (TUI + daemon + mpv) | 309 MB | 536 MB | 5.0 % | 4.89 s |
 | YouTube Music, 1 Chrome tab | 2077 MB | 2300 MB | 9.9 % | 2.01 s |
 
-CPU: 100 % is one core. Lower is better everywhere.
+CPU: 100 % is one core. Lower is better everywhere. The 5.0 % is an xterm-like terminal (cells);
+on a terminal with kitty images (Ghostty, kitty) the Terrain is an image redrawn 30 times a second
+and the whole tree takes about 15 % (see "CPU by terminal" below).
+
+## CPU by terminal (QA r3, 2026-12-07)
+
+The real TUI (`dist/`) in a 160×48 pseudo-terminal, Desktop with the Terrain, playing a local
+stream (demo mode, offline catalog), 15 s after 3 s of warm-up; user + system CPU of the TUI, its
+daemon, mpv and the PCM decoder, over wall time. Two runs each, load average ~2, Ryzen 7 9800X3D.
+
+| Terminal | CPU (TUI + daemon + mpv + decoder) |
+|---|---|
+| Cells (`TERM=xterm-256color`: sextants, braille) | 3.8–4.3 % |
+| Kitty images (`TERM=xterm-ghostty`) | 15.4–15.5 % |
+
+The kitty Terrain is an anti-aliased image with a glow, sent compressed 30 times a second (§13);
+drawing it costs about 2.1 ms a frame (p95, `test/r3-ui.test.ts`), the rest is compressing and
+writing it. Every other visualizer draws in ≤ 1 ms at 250×80 (§10's budget is 1.3 ms).
 
 ## ytm by process
 
@@ -51,9 +68,10 @@ CPU: 100 % is one core. Lower is better everywhere.
   it runs YouTube's JS challenge in): a few seconds per song. The mean is what stays.
 - Time to audio is the one place Chrome wins here: signed out, ytm resolves YouTube's HLS audio
   through yt-dlp (about 2–3 s of the 4 s) before mpv starts; Chrome's own player has the stream at
-  once. Signed in, ytm takes YouTube's direct stream URL and starts in about 1.5 s cold
-  (`test/tui.test.ts`, "Enter→audio"), and under 0.3 s for a song it prefetched (the next one,
-  or the row under the cursor).
+  once. Signed in, ytm takes YouTube's direct stream URL: QA round 3 measured 4.65 s cold at load 4
+  (7.3 s at load 20) and 0.35 s for a song it prefetched (the next one, or the row under the
+  cursor); from a local file, 65–250 ms (mpv's own start). The 1.5 s cold this page said before
+  wasn't reproduced.
 
 ## Every run
 
