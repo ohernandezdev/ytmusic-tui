@@ -222,24 +222,28 @@ test("QA r2 Now Playing M4: each agent refusal says what happened", async () => 
   await home()
   await daemon.call("debug.advance", { ms: 21 * 60_000 })
   const agent = (method: string, params: Record<string, unknown> = {}) => daemon.call(method, { ...params, source: "agent" }).catch(() => null)
+  // The refusal's toast comes with the daemon's event, after its answer (later on a busy machine).
+  const toast = (text: string) => waitFor(() => ytm.state.toast?.text === text, 3000, `the toast "${text}" (now "${ytm.state.toast?.text}")`)
   await agent("next")
-  assert.equal(ytm.state.toast?.text, "◆ Agent wanted to change what plays · you didn't ask")
+  await toast("◆ Agent wanted to change what plays · you didn't ask")
   await agent("queue.add", { query: "kerala" })
-  assert.equal(ytm.state.toast?.text, "◆ Agent didn't say why")
+  await toast("◆ Agent didn't say why")
   await agent("queue.add", { query: "kerala", reason: "calm" })
   await agent("queue.add", { query: "awake", reason: "calm" })
-  assert.equal(ytm.state.toast?.text, "◆ Agent waited: it changed the music recently")
+  await toast("◆ Agent waited: it changed the music recently")
   await daemon.call("debug.advance", { ms: 11 * 60_000 })
   await daemon.call("queue.add", { query: "nightcall" })
   await agent("queue.add", { query: "awake", reason: "calm" })
-  assert.equal(ytm.state.toast?.text, "◆ Agent waited: you picked")
+  await toast("◆ Agent waited: you picked")
 })
 
 test("QA r2 Now Playing M6: an agent's mood reason stays on screen under the DJ row (sidebar, Tablet's Explore)", async () => {
   await home()
   ytm.state.agentActed = true
+  // Drawn at once: the daemon's 1 Hz state event would replace this state during a wait.
   Object.assign(ytm.state.remote, { mood: "debugging", moodReason: "3 tests failing in auth", dj: true })
-  await tick()
+  app.frame.redraw()
+  app.settle()
   const sidebar = app.screen().map((l) => [...l].slice(0, 28).join(""))
   // The DJ row (◆ …) names the mood; its reason right under it.
   const dj = sidebar.findIndex((l) => l.includes("◆"))
@@ -247,9 +251,10 @@ test("QA r2 Now Playing M6: an agent's mood reason stays on screen under the DJ 
   assert.match(sidebar[dj + 1]!, /“3 tests fail/)
   await home(96, 30)
   ytm.state.agentActed = true
-  Object.assign(ytm.state.remote, { mood: "debugging", moodReason: "3 tests failing in auth", dj: true })
   ytm.run("view", { name: "explore" })
   await tick()
+  Object.assign(ytm.state.remote, { mood: "debugging", moodReason: "3 tests failing in auth", dj: true })
+  app.frame.redraw()
   assert.match(screen(), /“3 tests failing in auth”/)
 })
 
