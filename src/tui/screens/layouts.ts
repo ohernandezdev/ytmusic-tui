@@ -189,7 +189,9 @@ function laptop(v: VM): void {
   const queueOn = v.panel("queue")
   // The reference: Now Playing about 55 % of what's right of the rail, the queue the rest.
   const centerW = queueOn ? Math.max(44, Math.round((right - x) * 0.55)) : right - x
-  const cw = Math.max(12, Math.min(36, Math.round((centerW * 0.5) / 2) * 2))
+  // Judging #5: the cover about 42 % of the panel (the reference's), so the title, the artist, the
+  // album and the buttons fill its height instead of leaving a band between them.
+  const cw = Math.max(12, Math.min(36, Math.round((centerW * 0.42) / 2) * 2))
   center(v, { x, y: top, w: centerW, h: area.h }, [cw, cw / 2])
   if (queueOn) contentPanel(v, { x: x + centerW + 1, y: top, w: right - (x + centerW + 1), h: area.h }, { tabs: "short" })
   if (hintsOn) hintFrame(v, { x: area.x, y: H - 1 - hintH, w: area.w, h: hintH })

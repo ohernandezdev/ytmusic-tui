@@ -42,12 +42,12 @@ export function badge(ctx: Ctx, x: number, y: number, p: BadgeProps): number {
 export type Connection = "connected" | "offline" | "down"
 
 /** §6.10 `● YT Music`: the dot accent (connected), warn (offline), error (daemon down). */
-export function connectionDot(ctx: Ctx, x: number, y: number, p: { status: Connection; label: string; state?: State; bg?: number }): number {
+export function connectionDot(ctx: Ctx, x: number, y: number, p: { status: Connection; label: string; state?: State; bg?: number; fg?: number }): number {
   const { cv, tk } = ctx
   const bg = p.bg ?? tk.panel
   const dot = p.state === "disabled" ? tk.disabled : p.status === "connected" ? tk.accent : p.status === "offline" ? tk.warn : tk.error
   let cx = cv.put(x, y, "●", dot, bg)
-  cx = cv.put(cx + 1, y, p.label, p.state === "disabled" ? tk.disabled : p.state === "hover" ? tk.accent : tk.text, bg)
+  cx = cv.put(cx + 1, y, p.label, p.state === "disabled" ? tk.disabled : p.state === "hover" ? tk.accent : (p.fg ?? tk.text), bg)
   return cx - x
 }
 
@@ -99,7 +99,7 @@ export function outlinedBadge(ctx: Ctx, x: number, y: number, p: BadgeProps): nu
   // A rounded pill: thin arcs and lines (they join in every terminal), the label inside.
   const cx = x + width(p.label) + 2
   // E3: a slim rounded pill (about 1.5 rows) where images show; the light arcs elsewhere.
-  if (!shapeBox(ctx, { x, y: y - 1, w: cx - x, h: 3 }, { line, fill: bg, outer: bg, insetY: 0.62, round: 0.28 })) box({ ...ctx, frames: "light" }, { x, y: y - 1, w: cx - x, h: 3 }, line, bg)
+  if (!shapeBox(ctx, { x, y: y - 1, w: cx - x, h: 3 }, { line, fill: bg, outer: bg, insetY: 0.62, insetX: 0.15, round: 0.28 })) box({ ...ctx, frames: "light" }, { x, y: y - 1, w: cx - x, h: 3 }, line, bg)
   // Judging #3: regular weight (the reference's).
   cv.put(x + 1, y, p.label, fg, bg)
   hit(ctx, { x, y: y - 1, w: cx - x, h: 3 }, s === "disabled" ? undefined : p.on)

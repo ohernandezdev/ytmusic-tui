@@ -166,12 +166,14 @@ export function sidebar(v: VM, r: Rect): void {
   // The footer uses the frame's whole inside (1 col of padding): the pill fits beside the name.
   const fx = r.x + 2
   const fw = r.w - 4
-  connectionDot(v.ctx, fx, by + 2, { status: conn, label: t("status.connected") })
+  // Judging #5: "YT Music" and its state in a pale accent (the reference's), not white and grey.
+  const pale = mix(v.ctx.tk.text, v.ctx.tk.accent, 0.3)
+  connectionDot(v.ctx, fx, by + 2, { status: conn, label: t("status.connected"), fg: conn === "connected" ? pale : undefined })
   const tierLabel = t(`tier.${tierOf(v)}` as StringId)
   const bw = width(tierLabel) + 2
   if (bw <= fw - width(t("status.connected")) - 3) outlinedBadge(v.ctx, fx + fw - bw, by + 2, { tier: tierOf(v), label: tierLabel, on: tierOf(v) === "none" ? v.on.act("login") : undefined })
   // E3: the state in plain text (not bold).
-  label(v.ctx, fx + 2, by + 3, { level: conn === "connected" ? "body" : "caption", fg: conn === "connected" ? mix(v.ctx.tk.text, v.ctx.tk.panel, 0.3) : undefined, text: t(conn === "connected" ? "status.online" : conn === "offline" ? "fault.offline.short" : "fault.daemon.short"), w: inner.w - 2 })
+  label(v.ctx, fx + 2, by + 3, { level: conn === "connected" ? "body" : "caption", fg: conn === "connected" ? mix(v.ctx.tk.accent, v.ctx.tk.text, 0.45) : undefined, text: t(conn === "connected" ? "status.online" : conn === "offline" ? "fault.offline.short" : "fault.daemon.short"), w: inner.w - 2 })
 }
 
 /** A sidebar mood's label: its name, and a spinner while its queue is being refined (§18 instant moods). */
@@ -226,13 +228,18 @@ function titleBlock(v: VM, x: number, y: number, w: number, opts: { album: boole
   const draw = !opts.measure
   const tr = v.s.remote.track!
   const align = opts.center ? "center" : "left"
-  // E6: with room, a blank row between the lines (the reference's rhythm).
-  const step = opts.spaced ? 2 : 1
-  // QA: the title wraps to a second line before it's cut (the reference's title is whole).
-  const lines = width(tr.title) > w && opts.room >= (opts.album ? 6 : 4) ? wrap(tr.title, w).slice(0, 2) : [tr.title]
-  if (lines.length === 2 && wrap(tr.title, w).length > 2) lines[1] = ellipsize(wrap(tr.title, w).slice(1).join(" "), w)
+
+  // Judging #5: a title too long for the line loses its "(feat. …)" (the artist line names them),
+  // so it reads whole on one line as the reference's; else it wraps to a second line before it's
+  // cut, and then the block is tight (no blank rows: it was twice the reference's height).
+  const short = width(tr.title) > w ? tr.title.replace(/\s*[([](feat\.?|ft\.|with|con)\s[^)\]]*[)\]]\s*$/i, "").trim() || tr.title : tr.title
+  const lines = width(short) > w && opts.room >= (opts.album ? 6 : 4) ? wrap(short, w).slice(0, 2) : [short]
+  if (lines.length === 2 && wrap(short, w).length > 2) lines[1] = ellipsize(wrap(short, w).slice(1).join(" "), w)
+  if (lines.length > 1) opts = { ...opts, spaced: false }
   if (draw) lines.forEach((l, i) => label(v.ctx, x, y + i, { level: "h1", text: l, w, align }))
   const ty = y + lines.length - 1
+  // E6: with room, a blank row between the lines (the reference's rhythm).
+  const step = opts.spaced ? 2 : 1
   // E6: the title bold in text, the artist in text, the album a step down in text-2.
   // E6 (judging #3): the artist near-white, one step under the bold title (text at ~88 %); the
   // album stays text-2.
@@ -347,7 +354,8 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize, pad = 0): void {
   const ir = coverImageRect({ x: 0, y: 0, w: cw, h: ch })
   cover(v.ctx, { x: cx, y, w: cw, h: ch }, { image: showTrack && tr!.thumb ? v.cover(tr!.thumb, ir.w, ir.h) : null, sharp: showTrack && tr!.thumb ? v.sharp(tr!.thumb, ir.w, ir.h) : null, state: showTrack ? "normal" : "disabled" })
   mark(v.ctx, "E5", { x: cx, y, w: cw, h: ch })
-  const tx = cx + cw + 3
+  // Judging #5: 2 cols between the cover and the text (the album line was cut by one).
+  const tx = cx + cw + 2
   // QA: the text column runs to a cell from the frame (the title truncates late).
   // Judging #4: the text column keeps 2 cols from the frame (the wrapped title touched it).
   const tw = Math.max(0, inner.x + inner.w - tx)
@@ -386,17 +394,20 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize, pad = 0): void {
       bareIcon(v.ctx, tx + 5, by, { icon: icon(v.ctx, "more"), on: v.on.rowMenu("player", 0) })
     }
   } else emptyBlock(v, tx, y, tw)
-  // Spare rows (E19, judging #4): half under the cover, half over the transport, never a band at the end.
-  y += ch + (gaps ? 1 : 0) + Math.floor(pad / 2)
+  // Spare rows (E19): spread over the gaps under the cover, under the waveform and over the
+  // transport (judging #5: half of them over the transport read as an empty band).
+  const gapsN = size.waveform ? 3 : 2
+  const share = (i: number) => Math.floor(pad / gapsN) + (i < pad % gapsN ? 1 : 0)
+  y += ch + (gaps ? 1 : 0) + share(0)
   const fullW = inner.w
   if (size.waveform) {
     const wr = size.wave ?? 2
     waveform(v.ctx, inner.x, y, fullW, wr, { levels: v.vis.history, series: true, image: "wave-np", state: showTrack ? "normal" : "disabled" })
     mark(v.ctx, "E8", { x: inner.x, y, w: fullW, h: wr })
-    y += wr + 1
+    y += wr + 1 + share(2)
   }
   progressBlock(v, inner.x, y, fullW)
-  y += 2 + (gaps ? 1 : 0) + Math.ceil(pad / 2)
+  y += 2 + (gaps ? 1 : 0) + share(1)
   if (size.transport) transport(v, inner.x, y, fullW, size.big ? "lg" : size.mid ? "md" : "sm")
 }
 
