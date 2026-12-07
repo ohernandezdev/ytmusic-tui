@@ -43,6 +43,9 @@
     "linux",
     "darwin"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "start": "node src/main.ts",
     "typecheck": "tsc --noEmit",
@@ -57,7 +60,8 @@
     "shots:ghostty": "node scripts/shots-ghostty.ts",
     "check:xtermjs": "node scripts/hover-xtermjs.ts",
     "guard:isolation": "node scripts/isolation-guard.ts",
-    "check:images": "node scripts/resize-ghostty.ts"
+    "check:images": "node scripts/resize-ghostty.ts",
+    "release:check": "node scripts/release-check.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

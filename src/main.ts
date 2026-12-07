@@ -131,7 +131,7 @@ const USAGE = `Usage:
   ytm theme <accent> [--bg <bg>] | lang es|en | panel <name> [on|off] | view <name> | viz | retry | quit
   ytm arcade [scores|calibrate]  the rhythm mode (J in the player), its bests, the audio offset
   ytm config set <lang|bg|accent|icons|images|viz|frames> <value> | settings | fonts install | keys --debug | dev components [--print]
-  ytm daemon [--detach] | mcp | agent install|uninstall
+  ytm daemon [--detach] | mcp | agent install|uninstall | --version
   Add --json for raw results. YTM_DEMO=1 shows a made-up library (no sign-in).
   ytm help <command> (or ytm <command> --help): its flags. ytm doctor --fix repairs what it can.
 `
@@ -215,6 +215,13 @@ async function main(): Promise<number> {
     case "-h":
       process.stdout.write(USAGE)
       return 0
+    case "--version":
+    case "-v":
+    case "version": {
+      const { VERSION } = await import("./version.ts")
+      process.stdout.write(`${VERSION}\n`)
+      return 0
+    }
     case "keys": {
       // `ytm keys --debug`: what the terminal sends for each key and how ytm reads it (for a
       // keyboard layout's ⌥ characters on macOS). Ctrl+C ends it.

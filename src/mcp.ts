@@ -10,6 +10,7 @@ import { type ArgSpec, mcpName } from "./actions/types.ts"
 import { Client } from "./client.ts"
 import { MOODS } from "./moods.ts"
 import { AGENT_RULES } from "./policy.ts"
+import { VERSION } from "./version.ts"
 import { RpcError } from "./rpc.ts"
 
 export const ETIQUETTE =
@@ -41,7 +42,7 @@ export async function runMcp(): Promise<number> {
     if (!client || client.closed) client = await Client.connect()
     return client
   }
-  const server = new McpServer({ name: "ytm", version: "0.2.0" })
+  const server = new McpServer({ name: "ytm", version: VERSION })
   for (const action of ACTIONS) {
     server.registerTool(mcpName(action), { description: `${action.description} [${action.cls}${action.cls === "read" || action.cls === "safe-queue" || action.cls === "mood" ? "" : ": needs userAsked"}] ${ETIQUETTE}`, inputSchema: schemaOf(action.args, action.id) }, async (args: Json) => {
       try {
