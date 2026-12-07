@@ -671,6 +671,9 @@ class Daemon {
         return this.visFrame(params)
       case "arcade.chart":
         return this.arcadeChart(params)
+      case "arcade.keys":
+        // The client writes arcade.json once this answers: the policy (a setting) judged it above.
+        return { ok: true }
       case "debug.mpv":
         if (process.env.YTM_TEST_CLOCK !== "1") throw new RpcError(-32601, "unknown method")
         return this.player.get(String(params.property))

@@ -22,8 +22,8 @@ function value(a: ArgSpec): unknown {
 }
 
 /** The daemon calls an action's handler makes, run as `via` (MCP for agents). */
-async function callsOf(def: ActionDef, args: Record<string, unknown>): Promise<{ method: string; params: Record<string, unknown> }[]> {
-  const calls: { method: string; params: Record<string, unknown> }[] = []
+async function callsOf(def: ActionDef, args: Record<string, unknown>): Promise<{ method: string; params: Record<string, unknown> }[] & { error?: string }> {
+  const calls: { method: string; params: Record<string, unknown> }[] & { error?: string } = []
   const ctx = {
     source: "agent" as const,
     via: "mcp" as const,
@@ -34,8 +34,9 @@ async function callsOf(def: ActionDef, args: Record<string, unknown>): Promise<{
   }
   try {
     await def.run(ctx, args)
-  } catch {
+  } catch (error) {
     // Stub answers some handlers reject: the calls made until then still count.
+    calls.error = (error as { code?: string }).code
   }
   return calls
 }
@@ -69,6 +70,9 @@ test("policy table: agents read, add after the user's picks and set moods; every
       }
       // An action the registry calls read only reads, or opens a view (ui.do, which agents need userAsked for).
       if (def.cls === "read") for (const c of calls) assert.ok(classify(c.method, c.params, 0) === "read" || c.method === "ui.do", `${def.id} is read but calls ${c.method}`)
+      // QA r3 Now Playing H3: every change goes through the daemon (its policy), unless the action
+      // refuses agents itself (Arcade, sign-in): arcade.keys wrote arcade.json in the client.
+      if (def.cls !== "read" && base === all) assert.ok(calls.length > 0 || calls.error === "user-only", `${def.id} changes something without asking the daemon`)
     }
   }
   console.log(rows.join("\n"))

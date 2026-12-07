@@ -133,3 +133,25 @@ test("H2: no sound device (the fault comes once mpv tries): `ytm play` fails wit
   await play.run({ call, source: "user", via: "tui" }, { query: "song" })
   assert.equal(polls, 0)
 })
+
+test("Now Playing H3: agents can't change Arcade's keys without userAsked, nor at all with DJ off", async () => {
+  const { loadArcade } = await import("../src/arcade/store.ts")
+  const before = loadArcade().keys
+  const unasked = ytm(["arcade", "keys", "wasd", "--agent", "--json"])
+  assert.equal(unasked.code, 1)
+  assert.equal(JSON.parse(unasked.stdout).data.error, "user-asked-required")
+  assert.equal(loadArcade().keys, before, "nothing written")
+  assert.equal(ytm(["dj", "off"]).code, 0)
+  try {
+    const off = ytm(["arcade", "keys", "hjkl", "--agent", "--user-asked", "--json"])
+    assert.equal(JSON.parse(off.stdout).data.error, "dj-off")
+    assert.equal(loadArcade().keys, before, "nothing written")
+  } finally {
+    ytm(["dj", "on"])
+  }
+  // Asked by the user, it goes through; the user's own CLI always does.
+  assert.equal(ytm(["arcade", "keys", "hjkl", "--agent", "--user-asked"]).code, 0)
+  assert.equal(loadArcade().keys, "hjkl")
+  assert.equal(ytm(["arcade", "keys", before]).code, 0)
+  assert.equal(loadArcade().keys, before)
+})

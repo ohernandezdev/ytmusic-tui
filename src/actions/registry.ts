@@ -931,9 +931,12 @@ export const ACTIONS: ActionDef[] = [
     mouse: "none",
     cli: ["arcade", "keys"],
     description: "Arcade's lane keys, low to high (the arrows always work too).",
-    run: async (_ctx, a) => {
+    run: async (ctx, a) => {
       const { loadArcade, saveArcadeSettings, validKeys } = await import("../arcade/store.ts")
       if (a.keys === undefined) return { keys: loadArcade().keys }
+      // QA r3 Now Playing H3: the daemon judges the change first (a setting: agents need userAsked,
+      // and nothing with DJ off); a refusal writes nothing.
+      await ctx.call("arcade.keys", { keys: String(a.keys) })
       const keys = validKeys(String(a.keys))
       if (!keys) throw new Error("give four different keys, e.g. dfjk")
       saveArcadeSettings({ keys })
