@@ -4,7 +4,6 @@
  * nothing itself: each frame builds a view model and hands it to src/tui/screens.
  */
 import { EventEmitter } from "node:events"
-import { setFlagsFromString } from "node:v8"
 import { readFileSync, writeFileSync, writeSync } from "node:fs"
 import { join } from "node:path"
 import { type AppOptions, createImage, type Frame, type Image, type Key, runApp } from "tui"
@@ -3027,10 +3026,6 @@ function throttledOutput(out: NodeJS.WriteStream, after: () => string = () => ""
 
 /** Runs the player until q q (closes the UI; music keeps playing) or Q (stops it). */
 export async function start(opts: { arcade?: boolean; devKeycaps?: boolean } = {}): Promise<number> {
-  // QA r3 motion M3: V8 sizes its heap for speed and collects late; on a kitty terminal the images'
-  // data (the terrain's, 30 times a second) left tens of MB of garbage between collections (the TUI
-  // at 120–175 MB). Favoring size keeps it near 100 MB with no measurable cost per frame.
-  setFlagsFromString("--optimize-for-size")
   // A14: signed out (and not the demo), say so before the UI.
   if (!hasCookies() && !DEMO) process.stdout.write(t("exit.signedOut") + "\n")
   let app: ReturnType<typeof runApp> | null = null

@@ -2,8 +2,12 @@ import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
 import { connect } from "node:net"
 import { basename, join } from "node:path"
+import { setFlagsFromString } from "node:v8"
 import { findExecutable } from "./doctor.ts"
 import { socketPath } from "./paths.ts"
+
+/** V8 favors memory over speed in the TUI (not allowed in NODE_OPTIONS: a flag on the command line). */
+const TUI_SIZE_FLAG = "--optimize-for-size"
 
 /** The daemon's (and the TUI's) V8 semi-space cap, in MB. */
 export const DAEMON_SEMI_SPACE_MB = 4
@@ -16,10 +20,14 @@ export const DAEMON_SEMI_SPACE_MB = 4
  * doesn't (already capped, Windows, YTM_NO_REEXEC).
  */
 export function capTui(): void {
+  // QA r3 motion M3: on a kitty terminal the images' data (the terrain's, 30 times a second) left
+  // tens of MB of garbage between collections (the TUI at 120–207 MB); favoring size keeps it near
+  // 100 MB with no measurable cost per frame. Set now (it applies at once) and passed on below.
+  setFlagsFromString(TUI_SIZE_FLAG)
   const flag = `--max-semi-space-size=${DAEMON_SEMI_SPACE_MB}`
   const execve = (process as { execve?: (file: string, args: string[], env: NodeJS.ProcessEnv) => never }).execve
   if (!execve || process.platform === "win32" || process.env.YTM_NO_REEXEC || process.execArgv.some((a) => a.startsWith("--max-semi-space-size"))) return
-  execve(process.execPath, [process.execPath, flag, ...process.execArgv, ...process.argv.slice(1)], { ...DAEMON_MALLOC, ...process.env, YTM_NO_REEXEC: "1" })
+  execve(process.execPath, [process.execPath, flag, TUI_SIZE_FLAG, ...process.execArgv, ...process.argv.slice(1)], { ...DAEMON_MALLOC, ...process.env, YTM_NO_REEXEC: "1" })
 }
 
 /**
