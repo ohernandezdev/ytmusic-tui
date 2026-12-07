@@ -82,6 +82,8 @@ export interface Ytm {
     canvas: Canvas
     /** The waveform's loudness history (samples). */
     loudness: () => number
+    /** Ondas' three ribbon amplitudes. */
+    waves: () => number[]
     /** Arcade's round (tests): the game, the song's position now, the results once over. */
     arcade: () => { game: ArcadeGame; now: number; results: ReturnType<ArcadeGame["results"]> | null; record: boolean } | null
   }
@@ -2762,7 +2764,10 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       if (s.viz === 2) wavesMotion.step(shown.bands, src?.beat ?? 0, dt)
       if (s.viz === 6) spectrogramMotion.step(shown.bands, dt, Math.max(16, H * 2))
       if (s.viz === 7) sunMotion.step(shown.bands, src?.energy ?? 0, src?.beat ?? 0, dt)
-    } else if (releasing && terrainOn) terrainMotion.release(decay)
+    } else if (releasing && vizShown) {
+      if (terrainOn) terrainMotion.release(decay)
+      if (s.viz === 2) wavesMotion.release(decay)
+    }
     const fault = currentFault()
     const vm: VM = {
       ctx,
@@ -2965,6 +2970,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       canvas,
       /** The waveform's loudness history (samples). */
       loudness: () => loud.length,
+      waves: () => wavesMotion.amp.slice(),
       arcade: () => (arcade ? { game: arcade.game, now: position(performance.now()), results: arcade.results, record: arcade.record } : null),
     },
     exitMessage: () => closingMessage ?? exitMessage(),

@@ -739,6 +739,85 @@ test("QA r3 Now Playing M7: a player opened while the music is paused shows the 
   }
 })
 
+test("QA r3 motion M5: on pause Ondas releases over 400 ms (it froze at full height)", async () => {
+  await playing()
+  await home()
+  await ytm.run("viz", { mode: "waves" })
+  if (ytm.state.remote.paused) await daemon.call("resume")
+  // Playing a moment: the ribbons up.
+  const started = Date.now()
+  while (Date.now() - started < 1500) {
+    await sleep(16)
+    app.advance(16)
+  }
+  const waves = () => (ytm.debug as { waves?: () => number[] }).waves?.() ?? [1]
+  const up = Math.max(...waves())
+  assert.ok(up > 0.05, `ribbons up while playing: ${up}`)
+  await daemon.call("pause")
+  await waitFor(() => ytm.state.remote.paused, 5000, "paused")
+  const t0 = Date.now()
+  while (Date.now() - t0 < 600) {
+    await sleep(16)
+    app.advance(16)
+  }
+  const down = Math.max(...waves())
+  assert.ok(down < up * 0.1, `released: ${up.toFixed(3)} → ${down.toFixed(3)}`)
+  await daemon.call("resume")
+  await ytm.run("viz", { mode: "terrain" })
+})
+
+test("QA r3 motion M6: Ondas draws three separate ribbons, not one dotted block", async () => {
+  const { Canvas } = await import("../src/ui/canvas.ts")
+  const { WavesMotion, wavesRibbons } = await import("../src/ui/components/viz.ts")
+  const { derive, MIDNIGHT, NEON } = await import("../src/ui/tokens.ts")
+  for (const [W, H] of [[80, 20], [150, 9], [246, 60]] as const) {
+    const cv = new Canvas()
+    cv.begin(W, H)
+    const m = new WavesMotion()
+    // Loud in every band, on the beat: the ribbons at their widest.
+    for (let i = 0; i < 60; i++) m.step(new Float32Array(48).fill(0.9), 0.6, 0.033)
+    wavesRibbons({ cv, tk: derive(MIDNIGHT, NEON), icons: "unicode", now: 0 }, { x: 0, y: 0, w: W, h: H }, { motion: m })
+    const ink = Array.from({ length: H }, (_, y) => {
+      let n = 0
+      for (let x = 0; x < W; x++) if (cv.ch[y * W + x]! > 0x2800 && cv.ch[y * W + x]! <= 0x28ff) n++
+      return n / W
+    })
+    // Two empty bands (a row with at most a stray dot) with ink above and below each: three ribbons.
+    const empty = (v: number) => v <= 0.02
+    let valleys = 0
+    for (let y = 1; y < H - 1; y++) if (empty(ink[y]!) && !empty(ink[y - 1]!) && ink.slice(0, y).some((v) => v > 0.05) && ink.slice(y + 1).some((v) => v > 0.05)) valleys++
+    assert.ok(valleys >= 2, `${W}×${H}: ${valleys} gaps between ribbons (ink by row: ${ink.map((v) => v.toFixed(2)).join(" ")})`)
+    // Tall panels: lines and a short glow, not a filled field (a short one is mostly its 3 lines).
+    const fill = ink.reduce((a, v) => a + v, 0) / H
+    if (H >= 20) assert.ok(fill < 0.33, `${W}×${H}: ${(fill * 100).toFixed(0)} % of the panel inked`)
+  }
+})
+
+test("QA r3 motion M7: visualizer tabs that don't fit are marked ‹ / ›, and an arrow shows the next hidden one", async () => {
+  await playing()
+  await home(160, 48)
+  const names = ["Visualizer", "Spectrum", "Waves", "Oscilloscope", "Mirror", "Radial", "Spectrogram", "Sun"]
+  for (const mode of ["terrain", "waves", "spectrogram", "sun"]) {
+    await ytm.run("viz", { mode })
+    draw()
+    const row = app.screen().find((l) => l.includes(names[ytm.state.viz]!) && names.filter((n) => l.includes(n)).length >= 2)!
+    assert.ok(row, mode)
+    const shown = names.filter((n) => row.includes(n))
+    const hiddenLeft = names.indexOf(shown[0]!) > 0
+    const hiddenRight = names.indexOf(shown.at(-1)!) < names.length - 1
+    assert.equal(row.includes("‹"), hiddenLeft, `${mode}: ‹ for the hidden ones on the left: ${row}`)
+    assert.equal(row.includes("›"), hiddenRight, `${mode}: › for the hidden ones on the right: ${row}`)
+    if (hiddenRight) {
+      const y = app.screen().indexOf(row)
+      const x = [...row].lastIndexOf("›")
+      app.click(x, y)
+      await tick()
+      assert.equal(ytm.state.viz, names.indexOf(shown.at(-1)!) + 1, `› picks the next hidden tab: ${row}`)
+    }
+  }
+  await ytm.run("viz", { mode: "terrain" })
+})
+
 test("QA r3 first run M2: Q Q from the empty search field stops the music and quits", async () => {
   await home()
   ytm.state.view = "search"

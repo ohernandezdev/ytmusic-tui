@@ -563,7 +563,11 @@ export function vizPanel(v: VM, r: Rect, fullscreenHint = false): void {
     inner.y,
     inner.w + 2,
     // More tabs than fit: a window that keeps the active one in view (‹ › mark what's hidden).
-    tabWin.map((i) => ({ label: i < 0 ? (i === -1 ? "‹" : "›") : t(VIZ_LABELS[i]!), state: (v.s.viz === i ? "active" : "normal") as CState, on: v.on.act("viz", i < 0 ? {} : { mode: VIZ_NAMES[i] }) })),
+    tabWin.map((i, k) => {
+      // An arrow picks the hidden tab next to it.
+      const to = i === -1 ? tabWin[k + 1]! - 1 : i === -2 ? tabWin[k - 1]! + 1 : i
+      return { label: i < 0 ? (i === -1 ? "‹" : "›") : t(VIZ_LABELS[i]!), state: (v.s.viz === i ? "active" : "normal") as CState, on: v.on.act("viz", { mode: VIZ_NAMES[to] }) }
+    }),
   )
   // E18: the terrain fills the frame edge to edge (a cell from each side); the others keep the padding.
   const edge = v.s.viz === 0 ? 2 : 0
@@ -578,15 +582,16 @@ export function vizTabWindow(w: number, active: number): number[] {
   const fits = (ids: number[]) => underlineTabsWidth(ids.map(label)) <= w
   const all = Array.from({ length: n }, (_, i) => i)
   if (fits(all)) return all
-  // Judging #3: no ‹ › markers (the reference shows its tabs alone); the rest are a V away.
+  // §10 v1.4 (QA r3 motion M7): ‹ / › for the tabs hidden on each side (judging #3 had dropped
+  // them, and three modes were nowhere on screen).
   const ids = (s: number, e: number) => Array.from({ length: e - s }, (_, k) => s + k)
+  const withArrows = (s: number, e: number) => [...(s > 0 ? [-1] : []), ...ids(s, e), ...(e < n ? [-2] : [])]
   let start = Math.max(0, Math.min(active, n - 1))
   let end = start + 1
-  // From the first tab when the active one is in the first window (the reference's four), else
-  // grow to the right, then to the left, while it fits with the arrows it then needs.
-  while (end < n && fits(ids(start, end + 1))) end++
-  while (start > 0 && fits(ids(start - 1, end))) start--
-  return ids(start, end)
+  // Grow to the right, then to the left, while it fits with the arrows it then needs.
+  while (end < n && fits(withArrows(start, end + 1))) end++
+  while (start > 0 && fits(withArrows(start - 1, end))) start--
+  return withArrows(start, end)
 }
 
 export function vizArea(v: VM, area: Rect): void {

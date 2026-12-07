@@ -596,6 +596,11 @@ export class WavesMotion {
     this.amp = [0, 0, 0]
     this.pulse = 0
   }
+  /** C9 / QA r3 motion M5: on pause the ribbons flatten over the release (`decay` a frame), then stop. */
+  release(decay: number): void {
+    for (let k = 0; k < 3; k++) this.amp[k]! *= decay
+    this.pulse *= decay
+  }
 }
 
 /**
@@ -610,13 +615,17 @@ export function wavesRibbons(ctx: Ctx, r: Rect, p: { motion: WavesMotion }): voi
   const W = r.w * 2
   const H = r.h * 4
   const m = p.motion
+  // QA r3 motion M6: the three ribbons each in a third of the height, their swing capped inside it
+  // (they overlapped into one dotted block), a short dim glow under each.
   const layers = [
-    { k: 2, center: 0.36, span: 0.22, f1: 3.1, f2: 5.3, level: 0.62, thick: 1 },
-    { k: 1, center: 0.5, span: 0.3, f1: 1.9, f2: 3.7, level: 0.8, thick: 2 },
-    { k: 0, center: 0.64, span: 0.36, f1: 1.1, f2: 2.3, level: 0.9 + 0.1 * m.pulse, thick: 3 },
+    { k: 2, center: 1 / 6, span: 0.16, f1: 3.1, f2: 5.3, level: 0.62, thick: 1 },
+    { k: 1, center: 0.5, span: 0.16, f1: 1.9, f2: 3.7, level: 0.8, thick: 2 },
+    { k: 0, center: 5 / 6, span: 0.16, f1: 1.1, f2: 2.3, level: 0.9 + 0.1 * m.pulse, thick: 3 },
   ]
   for (const L of layers) {
-    const amp = (0.12 + 0.88 * m.amp[L.k]!) * L.span * H * (L.k === 0 ? 1 + 0.35 * m.pulse : 1)
+    // Its swing, its thickness and its glow keep inside its third with a row (4 dots) to spare.
+    const room = Math.max(0.5, (H / 3 - L.thick - 2 - 4) / 2)
+    const amp = Math.min(room, (0.15 + 0.85 * m.amp[L.k]!) * L.span * H * (L.k === 0 ? 1 + 0.25 * m.pulse : 1))
     const ph = m.phase[L.k]!
     let prev = -1
     for (let x = 0; x < W; x++) {
@@ -624,7 +633,7 @@ export function wavesRibbons(ctx: Ctx, r: Rect, p: { motion: WavesMotion }): voi
       const y = L.center * H + amp * (0.65 * Math.sin(Math.PI * 2 * L.f1 * u + ph) + 0.35 * Math.sin(Math.PI * 2 * L.f2 * u - ph * 1.3))
       const yy = Math.max(0, Math.min(H - 1, y))
       // The glow: dots under the ribbon thinning out with depth (every other column, fading).
-      for (let g = L.thick + 1; g <= L.thick + 6; g++) if ((x + g) % 2 === 0 && yy + g < H) dots.set(x, yy + g, L.level * (0.5 - g * 0.05))
+      for (let g = L.thick + 1; g <= L.thick + 2; g++) if ((x + g) % 2 === 0 && yy + g < H) dots.set(x, yy + g, L.level * (0.3 - (g - L.thick) * 0.08))
       // The ribbon itself, `thick` dots tall.
       for (let t = 0; t < L.thick; t++) if (prev >= 0) dots.line(x - 1, prev + t, x, yy + t, L.level)
       prev = yy
