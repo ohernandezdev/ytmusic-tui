@@ -92,7 +92,8 @@ export const rowHeight = (tall: boolean) => (tall ? 2 : 1)
 
 /**
  * Draws a track row whose content row is y, `w` wide. Tall (E14, the reference's): the content
- * row and the rule row under it, the thumbnail a square about 1.4 rows tall over both; the playing
+ * row and the rule row under it, the thumbnail a square 1.6 rows tall centered on the content row
+ * (its image spans the row above too, clipped inside the band between the rules); the playing
  * row (E15) a rounded accent outline through the rules above and below, the fill reaching it.
  */
 export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowProps): void {
@@ -118,33 +119,48 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
   // The playing row's outline runs through the rule rows above and below (where the rules are).
   const shape: ShapeStyle = { line: tk.accent, fill, outer: tk.panel, insetY: 0.5, round: 0.3 }
   const outline = { x, y: y - 1, w, h: 3 }
-  const thumbRect = { x: cx + 1, y, w: 4, h: 2 }
+  // E15 (judging #5): the thumbnail is centered on the content row (the band between the rules
+  // above and below), so its image spans the row above too: 3 rows, clipped inside the band. The
+  // row above is shared with the previous song's thumbnail (its lower edge, its outline when it
+  // plays): this image carries that part as well, since it replaces those cells.
+  const thumbRect = { x: cx + 1, y: y - 1, w: 4, h: 3 }
   let thumbDone = false
-  if (p.tall && p.sharp && !disabled && ctx.pixImage && cv.inClip(thumbRect)) {
-    // E14: the art as a square ~1.4 rows tall over the content row and the top of the rule row
-    // (clear of the rule), rounded a little, on the row's own background (the rule, or the playing
-    // row's outline and fill) in one image.
+  if (p.tall && p.sharp && !disabled && ctx.pixImage && y > 0 && cv.inClip(thumbRect)) {
     const art = p.sharp
-    const key = `thumb2|${art.id}|${playingTall ? `${shape.line},${fill}` : `${fill},${tk.rule}`}`
-    const image = ctx.pixImage(key, 4, 2, (pw, ph) => {
+    const last = lastThumb.get(cv)
+    const prev = last && last.images === cv.images && last.x === thumbRect.x && last.ruleY === y - 1 ? last : null
+    const above = (y - 1) * cv.cols + thumbRect.x
+    const aboveBg = cv.bg[above] ?? tk.panel
+    const ruleAbove = cv.ch[above] === 0x2500 ? (cv.fg[above] ?? tk.rule) : -1
+    const own = playingTall ? `${shape.line},${fill}` : `${fill},${tk.rule}`
+    const key = `thumb3|${art.id}|${own}|${prev ? `${prev.art.id},${prev.playing ? `${prev.shape.line},${prev.shape.fill}` : prev.fill}` : `${aboveBg},${ruleAbove}`}`
+    const image = ctx.pixImage(key, 4, 3, (pw, ph) => {
       if (!art.width || !art.height) return null
       const cw = Math.round(pw / 4)
-      const ch = Math.round(ph / 2)
-      const out = playingTall ? shapeCrop(outline, shape, thumbRect, cw, ch) : solid(pw, ph, fill, tk.panel, tk.rule, ch)
-      // Judging #4: about 90 % of the row's height (over the rule's middle, as the reference's).
-      composeArt(out, pw, ph, art, Math.round(ch * 1.7), Math.round(ch * 0.08))
+      const ch = Math.round(ph / 3)
+      let out: Uint8Array
+      if (playingTall) out = shapeCrop(outline, shape, thumbRect, cw, ch)
+      else {
+        out = solid(pw, ph, fill, tk.panel, tk.rule, ch, prev ? tk.panel : aboveBg, prev ? tk.rule : ruleAbove)
+        // The previous song plays: the row above is its outline's bottom row.
+        if (prev?.playing) out.set(shapeCrop(prev.outline, prev.shape, { x: thumbRect.x, y: y - 1, w: 4, h: 1 }, cw, ch), 0)
+      }
+      const g = thumbGeometry(ch)
+      if (prev) composeArt(out, pw, ph, prev.art, g.side, g.top - 2 * ch, [0, Math.min(ch - 1, g.clip[1] - 2 * ch)])
+      composeArt(out, pw, ph, art, g.side, g.top, g.clip)
       return out
     })
     if (image) {
-      cv.fill(thumbRect.x, thumbRect.y, 4, 2, 0x20, tk.text, fill)
+      cv.fill(thumbRect.x, y, 4, 2, 0x20, tk.text, fill)
       cv.images.push({ ...thumbRect, image })
       thumbDone = true
+      lastThumb.set(cv, { images: cv.images, x: thumbRect.x, ruleY: y + 1, art, playing: playingTall, outline, shape, fill })
     }
   }
   if (p.playing && p.tall) {
     // E15: the rounded accent outline around the 3 rows, the fill reaching it (image slices where
     // shown; the thumbnail's image carries its part); the box-drawing outline elsewhere.
-    if (!(playingTall && shapeBox(ctx, outline, shape, thumbDone ? { x: thumbRect.x, w: 4, bottomOnly: true } : undefined))) {
+    if (!(playingTall && shapeBox(ctx, outline, shape, thumbDone ? { x: thumbRect.x, w: 4 } : undefined))) {
       box(ctx, outline, tk.accent, tk.panel)
       const e = edges(ctx)
       cv.cell(x, y, e.left, tk.accent, fill)
@@ -198,15 +214,32 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
   hit(ctx, area, disabled ? undefined : p.on, false, p.onMenu)
 }
 
+/** The thumbnail drawn last (this frame): the next row's image carries its lower edge. */
+const lastThumb = new WeakMap<object, { images: unknown; x: number; ruleY: number; art: Image; playing: boolean; outline: { x: number; y: number; w: number; h: number }; shape: ShapeStyle; fill: number }>()
+
 /**
- * A thumbnail's 2-row background: the content row in `fill`, the rule row in `panel` with the rule
- * through its middle (2 px: images are at twice the pixels, `─` is about 1 screen px).
+ * The thumbnail in its 3-row image (cell height `ch` px): a square 1.6 rows tall whose center is
+ * the content row's (row 1), its rows clipped to the band between the rules (the middles of rows 0
+ * and 2) less the outline's width.
  */
-function solid(w: number, h: number, fill: number, panel: number, rule: number, ch: number): Uint8Array {
+function thumbGeometry(ch: number): { side: number; top: number; clip: [number, number] } {
+  const side = Math.round(ch * 1.6)
+  const lineW = Math.max(2, Math.round(ch / 14))
+  return { side, top: Math.round(ch * 1.5 - side / 2), clip: [Math.ceil(ch * 0.5) + lineW + 1, Math.floor(ch * 2.5) - lineW - 1] }
+}
+
+/**
+ * A thumbnail's 3-row background: the row above (its background, its rule), the content row in
+ * `fill`, the rule row in `panel` with the rule through its middle (2 px: images are at twice the
+ * pixels, `─` is about 1 screen px).
+ */
+function solid(w: number, h: number, fill: number, panel: number, rule: number, ch: number, aboveBg: number, ruleAbove: number): Uint8Array {
   const out = new Uint8Array(w * h * 4)
-  const mid = ch + Math.floor(ch / 2)
+  // Rows: above (its background, its rule), the content row (fill), the rule row (the rule).
+  const top = Math.floor(ch / 2)
+  const mid = 2 * ch + Math.floor(ch / 2)
   for (let py = 0; py < h; py++) {
-    const c = py >= mid - 1 && py <= mid ? rule : py < ch ? fill : panel
+    const c = py < ch ? (ruleAbove >= 0 && py >= top - 1 && py <= top ? ruleAbove : aboveBg) : py >= mid - 1 && py <= mid ? rule : py < 2 * ch ? fill : panel
     for (let px = 0; px < w; px++) {
       const i = (py * w + px) * 4
       out[i] = (c >> 16) & 255
@@ -218,8 +251,11 @@ function solid(w: number, h: number, fill: number, panel: number, rule: number, 
   return out
 }
 
-/** Draws `art` (square) as a `side` px square with slightly rounded corners, centered across, at `top`. */
-function composeArt(out: Uint8Array, w: number, h: number, art: Image, side: number, top: number): void {
+/**
+ * Draws `art` (square) as a `side` px square with slightly rounded corners, centered across, at
+ * `top`; only its rows inside `clip` [first, last] px.
+ */
+export function composeArt(out: Uint8Array, w: number, h: number, art: Image, side: number, top: number, clip: [number, number] = [0, h - 1]): void {
   const x0 = Math.round((w - side) / 2)
   const y0 = top
   const rad = side * 0.08
@@ -246,6 +282,7 @@ function composeArt(out: Uint8Array, w: number, h: number, art: Image, side: num
       const qx = Math.max(0, Math.abs(i + 0.5 - side / 2) - (side / 2 - rad))
       const qy = Math.max(0, Math.abs(j + 0.5 - side / 2) - (side / 2 - rad))
       const a = Math.max(0, Math.min(1, rad + 0.5 - Math.hypot(qx, qy)))
+      if (y0 + j < clip[0] || y0 + j > clip[1]) continue
       const o = ((y0 + j) * w + x0 + i) * 4
       if (o < 0 || o + 3 >= out.length) continue
       out[o] = out[o]! + (r / n - out[o]!) * a

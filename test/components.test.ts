@@ -583,6 +583,42 @@ describe("component details", () => {
     assert.equal(indicatorFrame(600, false), "▄▅▆")
     assert.equal(indicatorFrame(600, true), "▃▅▇")
   })
+  test("E15 thumbnails: centered on the content row by pixel, never past the band between the rules (the playing row's outline intact)", () => {
+    const CW = 16
+    const CH = 32
+    const art = { id: 7, width: 8, height: 8, pixels: new Uint8Array(8 * 8 * 4).map((_, i) => [255, 0, 255, 255][i % 4]!) }
+    for (const playing of [true, false]) {
+      const p = probe()
+      const thumbs: { w: number; h: number; px: Uint8Array }[] = []
+      p.ctx.pixImage = (key, cols, rows, drawIt) => {
+        const px = drawIt(cols * CW, rows * CH)
+        if (key.startsWith("thumb") && px) thumbs.push({ w: cols * CW, h: rows * CH, px })
+        return px ? ({ id: 1, width: cols * CW, height: rows * CH, pixels: px } as never) : null
+      }
+      const base = { index: 1, title: "A", artist: "B", duration: "1:00", tall: true, glyphs: { play: "▶", heart: ["♡", "♥"] as [string, string], agent: "◆" } }
+      trackRow(p.ctx, 0, 3, 60, { ...base, playing, sharp: art as never })
+      assert.equal(thumbs.length, 1, "one thumbnail image")
+      const t = thumbs[0]!
+      assert.equal(t.h, 3 * CH, "the image spans the row above, the content row and the rule row")
+      let top = Infinity
+      let bottom = -1
+      let accentAtBottom = 0
+      const ac = [(tk.accent >> 16) & 255, (tk.accent >> 8) & 255, tk.accent & 255]
+      for (let y = 0; y < t.h; y++) for (let x = 0; x < t.w; x++) {
+        const i = (y * t.w + x) * 4
+        const [r, g, b] = [t.px[i]!, t.px[i + 1]!, t.px[i + 2]!]
+        if (r > 200 && g < 80 && b > 200) {
+          top = Math.min(top, y)
+          bottom = Math.max(bottom, y)
+        }
+        if (y > 2.3 * CH && Math.abs(r - ac[0]!) + Math.abs(g - ac[1]!) + Math.abs(b - ac[2]!) < 60) accentAtBottom++
+      }
+      // The band between the rules runs from the middle of the row above to the middle of the rule row.
+      assert.ok(top > 0.5 * CH + 2 && bottom < 2.5 * CH - 2, `art rows ${top}–${bottom} inside ${0.5 * CH}–${2.5 * CH}`)
+      assert.ok(Math.abs((top + bottom + 1) / 2 - 1.5 * CH) <= 1, `centered on the content row: ${top}–${bottom}`)
+      if (playing) assert.ok(accentAtBottom > t.w, "the outline's bottom edge runs under the thumbnail")
+    }
+  })
   test("§6.6 selected: focused ▌ accent + raise; unfocused ▌ accent-dim, no fill", () => {
     const p = probe()
     const base = { index: 1, title: "A", artist: "B", duration: "1:00", tall: false, glyphs: { play: "▶", heart: ["♡", "♥"] as [string, string], agent: "◆" } }
