@@ -1,5 +1,6 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { artistsOf } from "./artists.ts"
 import { stateDir } from "./paths.ts"
 import { normalizeName, type Track, type YTMusic } from "./ytmusic.ts"
 
@@ -69,13 +70,7 @@ export function readHistory(): HistoryEntry[] {
   }
 }
 
-/** Each artist of a track's `artists` text ("A, B & C"). */
-export function artistsOf(text: string): string[] {
-  return text
-    .split(/,|&| and | feat\.? | ft\.? | x /i)
-    .map((a) => a.trim())
-    .filter((a) => a && a.length < 80)
-}
+export { artistsOf } from "./artists.ts"
 
 export function loadTaste(): Taste | null {
   try {

@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { Innertube, Log, Parser, Platform, UniversalCache } from "youtubei.js"
+import { rememberArtists } from "./artists.ts"
 
 // youtubei.js prints parser warnings to the console, which would draw over the screen.
 Log.setLevel(Log.Level.NONE)
@@ -133,6 +134,8 @@ export function trackOf(raw: Node): Track | null {
   const id = str(item.id ?? item.video_id)
   if (!id || (item.item_type && !["song", "video"].includes(item.item_type))) return null
   const artists = names(item.artists) || names(item.authors) || str(item.author?.name ?? item.author)
+  // QA r2 H1: a name YouTube gives as one artist stays one ("Earth, Wind & Fire").
+  for (const list of [item.artists, item.authors]) if (Array.isArray(list)) rememberArtists(list.map((a: Node) => str(a.name)))
   const config = (item.endpoint?.payload ?? item.overlay?.content?.endpoint?.payload)?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig
   const track: Track = {
     id,
