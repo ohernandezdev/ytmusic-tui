@@ -12,7 +12,7 @@ import { afOf, MOOD_PRESETS, PRESETS } from "./eq.ts"
 import { daemonAlive } from "./launch.ts"
 import { FeatureStore } from "./features.ts"
 import { callOf, KEY_MESSAGE, keyBindings, mediaKeysEnabled } from "./mediakeys.ts"
-import { findMood, firstWithinCap, type Mood, MOOD_BUDGET_MS, MOODS, resolveMood, withinCap } from "./moods.ts"
+import { dedupeKey, findMood, firstWithinCap, type Mood, MOOD_BUDGET_MS, MOODS, resolveMood, withinCap } from "./moods.ts"
 import type { MediaHost, MediaState, Mpris } from "./mpris.ts"
 import { pidPath, socketPath, stateDir } from "./paths.ts"
 import { classify, decide, locksAgents } from "./policy.ts"
@@ -1025,7 +1025,10 @@ class Daemon {
     if (!seed) throw new RpcError(-32602, "name a videoId or playlistId")
     if (source === "agent" && params.userAsked !== true) {
       const { self, rest } = await this.music.radio(seed)
-      const list = [self, ...rest].filter((t): t is Track => !!t).map((t) => this.tag(t, source, params))
+      // Songs like it after the user's picks: never the playing one again, nor a version of it.
+      const playing = this.current >= 0 ? [this.queue[this.current]!] : []
+      const list = this.without([self, ...rest].filter((t): t is Track => !!t), playing).map((t) => this.tag(t, source, params))
+      if (!list.length) throw new RpcError(-32004, "nothing new to queue", { error: "no-results" })
       const index = this.insert(list, "queue")
       this.pushUndo({ kind: "add", ids: list.map((t) => t.id), index, by: source })
       this.agentAdded("radio", list, params)
@@ -1035,6 +1038,26 @@ class Daemon {
     const tracks = [self ?? { id: seed, title: seed, artists: "", album: "", duration: 0, thumb: "", year: "" }, ...rest]
     const result = (await this.play({ tracks, when: "now" }, source)) as Record<string, unknown>
     return { ...result, queued: tracks.length, radio: true }
+  }
+
+  /**
+   * The playing song and the last ones heard: a mood or an agent's radio leaves them out, any
+   * version of them (QA r3 Now Playing M1, M2: the radio queued the playing Get Lucky again, a mood
+   * its Radio Edit).
+   */
+  private avoidNow(): Track[] {
+    const playing = this.current >= 0 ? this.queue[this.current] : undefined
+    const heard = readHistory()
+      .slice(-10)
+      .map((h) => ({ id: h.id, title: h.title, artists: h.artists, album: h.album, duration: h.duration, thumb: "", year: "" }))
+    return [...(playing ? [playing] : []), ...heard]
+  }
+
+  /** `tracks` without the ones `avoid` names, by id or as another version (dedupeKey). */
+  private without(tracks: Track[], avoid: Track[]): Track[] {
+    const ids = new Set(avoid.map((t) => t.id))
+    const keys = new Set(avoid.map(dedupeKey))
+    return tracks.filter((t) => !ids.has(t.id) && !keys.has(dedupeKey(t)))
   }
 
   private removeAt(index: number): void {
@@ -1126,12 +1149,10 @@ class Daemon {
     const cached = this.moodCache[mood.name]
     const warm = !!cached && Date.now() - cached.at < MOOD_CACHE_MS
     // The warm queue as measured (a cache saved by an older version may hold unmeasured songs).
-    let first: Track[] = warm ? cached.tracks.filter((t) => !exclude.has(t.id) && withinCap(mood, this.features.known(t.id)?.energy)) : []
-    if (!first.length) {
-      const pick = this.tastePick(mood, taste, exclude)
-      if (pick) first = [pick]
-    }
-    if (!first.length) first = await this.coldPick(mood, exclude)
+    const avoid = this.avoidNow()
+    let first: Track[] = warm ? this.without(cached.tracks, avoid).filter((t) => !exclude.has(t.id) && withinCap(mood, this.features.known(t.id)?.energy)) : []
+    if (!first.length) first = this.without([this.tastePick(mood, taste, exclude)].filter((t): t is Track => !!t), avoid)
+    if (!first.length) first = this.without(await this.coldPick(mood, exclude), avoid)
     if (!first.length) throw new RpcError(-32008, "found nothing for that mood", { error: "no-tracks" })
     const keep = this.current >= 0 ? this.queue.slice(0, this.current + 1) : []
     const picks = this.userPicks()
@@ -1164,7 +1185,7 @@ class Daemon {
       const taste = this.taste ?? (await this.refreshTaste().catch(() => null))
       const playing = this.current >= 0 ? this.queue[this.current] : undefined
       if (playing) exclude.add(playing.id)
-      const tracks = await resolveMood(mood, { music: this.music, taste, exclude, previous: null, features: this.features, log: (line) => log(`mood ${mood.name}: ${line}`) })
+      const tracks = await resolveMood(mood, { music: this.music, taste, exclude, avoid: this.avoidNow(), previous: null, features: this.features, log: (line) => log(`mood ${mood.name}: ${line}`) })
       if (serial !== this.refineSerial || this.mood !== mood.name) return
       if (!tracks.length) throw new Error("no tracks")
       const now = this.current >= 0 ? this.queue[this.current] : undefined
@@ -1212,7 +1233,7 @@ class Daemon {
     const started = performance.now()
     const taste = this.taste ?? (await this.refreshTaste().catch(() => null))
     const budgetMs = Math.max(0, MOOD_BUDGET_MS - (performance.now() - started))
-    const tracks = (await resolveMood(mood, { music: this.music, taste, exclude, previous: this.mood, features: this.features, budgetMs, log: (line) => log(`mood ${mood.name}: ${line}`) })).map((t) =>
+    const tracks = (await resolveMood(mood, { music: this.music, taste, exclude, avoid: this.avoidNow(), previous: this.mood, features: this.features, budgetMs, log: (line) => log(`mood ${mood.name}: ${line}`) })).map((t) =>
       source === "agent" ? { ...t, by: "agent" as const } : t,
     )
     if (this.eq.auto && MOOD_PRESETS[mood.name]) {

@@ -43,6 +43,11 @@ export interface MoodContext {
   taste: Taste | null
   /** Ids to leave out: played in the last 7 days, disliked, the current track. */
   exclude: Set<string>
+  /**
+   * Songs whose other versions stay out too (QA r3 Now Playing M2: the playing "Get Lucky" came
+   * back as its Radio Edit): the playing song, by artist and title without the brackets.
+   */
+  avoid?: Track[]
   /** The mood before this one, for celebrate. */
   previous: string | null
   /** Audio energy and lyrics, measured and cached per video id. */
@@ -136,7 +141,7 @@ interface Candidate {
 }
 
 const primary = (t: Track) => normalizeName(artistsOf(t.artists)[0] ?? t.artists)
-const dedupeKey = (t: Track) => `${primary(t)}|${normalizeName(t.title.replace(/\s*[([].*?[)\]]/g, ""))}`
+export const dedupeKey = (t: Track) => `${primary(t)}|${normalizeName(t.title.replace(/\s*[([].*?[)\]]/g, ""))}`
 
 /** Keyword fit to a mood: instrumental, acoustic, live, remix… in the title or album. */
 function keywordFit(t: Track, mood: Mood): number {
@@ -224,7 +229,8 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
 
   if (mood.name === "break") {
     // His liked songs, measured like any mood's (four at a time) until 12 fit the cap.
-    const liked = shuffle((taste?.liked ?? []).map((l) => ({ ...l, album: "", thumb: "", year: "" }) as Track)).filter((t) => !ctx.exclude.has(t.id) && !blocked(t, taste))
+    const avoid = new Set((ctx.avoid ?? []).map(dedupeKey))
+    const liked = shuffle((taste?.liked ?? []).map((l) => ({ ...l, album: "", thumb: "", year: "" }) as Track)).filter((t) => !ctx.exclude.has(t.id) && !avoid.has(dedupeKey(t)) && !blocked(t, taste))
     const out: Track[] = []
     for (let i = 0; i < liked.length && out.length < WANT && left() > 0; i += 4) {
       const batch = liked.slice(i, i + 4)
@@ -239,7 +245,7 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
   }
 
   const pool = new Map<string, Candidate>()
-  const seen = new Set<string>()
+  const seen = new Set<string>((ctx.avoid ?? []).map(dedupeKey))
   const relatedOk = new Map<string, string>() // normalized related name → the seed it's like
   const relatedNames: string[] = []
   const add = (t: Track, reason: string, match: Candidate["match"], base: number, rank: number) => {

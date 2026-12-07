@@ -173,3 +173,17 @@ test("first run M6: pause, resume and toggle report the state they leave (CLI te
   }
   assert.deepEqual(seen, Array(5).fill(["Paused", "false", "Paused", "false"]).flat())
 })
+
+test("Now Playing M1: an agent's radio from the playing song never queues that song again", async () => {
+  await fresh()
+  // Past the user's own 20-min lock (the play above).
+  await daemon.call("debug.advance", { ms: 21 * 60_000 })
+  const r = cli(["radio", "--agent", "--reason", "more like this", "--json"])
+  assert.equal(r.code, 0, r.stdout + r.stderr)
+  const l = await q()
+  const playing = l.tracks[l.current]!
+  assert.match(playing.title, /^Get Lucky/)
+  const again = l.tracks.slice(l.current + 1).filter((t) => t.id === playing.id || /^Get Lucky/.test(t.title))
+  assert.deepEqual(again.map((t) => `${t.title} (${t.by})`), [], "the playing song isn't queued again")
+  assert.ok(l.tracks.slice(l.current + 1).some((t) => t.by === "agent"), "the radio's songs are queued, the agent's")
+})
