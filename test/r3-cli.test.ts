@@ -91,6 +91,10 @@ test("M13: view, panel and viz with no player open say so and exit 1", async () 
   }
   const j = JSON.parse(ytm(["viz", "scope", "--json"]).stdout)
   assert.equal(j.data.error, "no-player")
+  // The fault messages say "then ytm retry": that one works with no player (the daemon's retry).
+  const retry = ytm(["retry"])
+  assert.equal(retry.code, 0, retry.stderr)
+  assert.match(retry.stdout, /^(Nothing playing|Playing|Loading|Paused)/m)
 })
 
 test("H2: with mpv missing, `ytm play` fails with the fix and `ytm now` says it first", async () => {

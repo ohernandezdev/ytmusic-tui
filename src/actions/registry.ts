@@ -999,8 +999,15 @@ export const ACTIONS: ActionDef[] = [
     keys: [{ key: "R" }],
     mouse: "click the fault's keycap",
     cli: ["retry"],
-    description: "Retry after a fault: reconnect, reload Home, Library and the last search.",
-    run: (ctx, a) => uiOnly(ctx, "retry", a),
+    description: "Retry after a fault: the playing song again (the daemon), and in an open player reconnect, reload Home, Library and the last search.",
+    // The fault messages say "then ytm retry": with no player open it's the daemon's retry alone.
+    run: async (ctx, a) => {
+      if (ctx.ui) return ui(ctx, "retry", a)
+      const s = await ctx.call("retry")
+      await ctx.call("ui.do", { action: "retry", args: a }).catch(() => undefined)
+      return s
+    },
+    format: playing,
   },
   {
     id: "login",

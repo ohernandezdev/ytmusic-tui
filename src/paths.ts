@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { delimiter, join, resolve, sep } from "node:path"
 
@@ -22,8 +22,9 @@ export function socketFits(path: string, max = SOCKET_PATH_MAX): boolean {
 export function guardRoot(dir: string, env: NodeJS.ProcessEnv = process.env): string {
   const forbid = env.YTM_TEST_FORBID
   if (!forbid) {
-    // Fail closed: under `node --test` (and what a test starts) without the guard, nothing runs.
-    if (env.NODE_TEST_CONTEXT) {
+    // Fail closed: under `node --test` (and what a test starts) without the guard, nothing runs:
+    // in a checkout (it has test/guard.ts), never in an installed ytm another project's tests run.
+    if (env.NODE_TEST_CONTEXT && existsSync(join(import.meta.dirname, "..", "test", "guard.ts"))) {
       process.stderr.write(`ytm test isolation: ${dir} from a test that didn't load test/guard.ts\n`)
       process.exit(70)
     }
