@@ -49,6 +49,15 @@ function queueLines(q: { current: number; tracks: Track[] }): string {
     .join("\n")
 }
 
+/**
+ * A queue result for the CLI and MCP: one numbering (the playing song 0, the next 1), so the
+ * `index` an add returns is the one `queue rm` / `queue jump` take (QA r2 L10, twittero).
+ */
+function positioned(r: any): any {
+  if (!r || typeof r !== "object" || typeof r.position !== "number") return r
+  return { ...r, index: r.position }
+}
+
 const statusArgs = (args: Record<string, any>) => (args.userAsked ? { userAsked: true } : {})
 
 export const ACTIONS: ActionDef[] = [
@@ -268,7 +277,7 @@ export const ACTIONS: ActionDef[] = [
         if (!t.videoId) throw new Error("name a query, videoId or playlistId")
         p.videoId = t.videoId
       }
-      return ctx.call("play", p)
+      return positioned(await ctx.call("play", p))
     },
     format: (r) => `${r.when === "now" ? "Playing" : r.when === "next" ? "Up next" : "Queued"}: ${line(r.track)}`,
   },
@@ -298,7 +307,7 @@ export const ACTIONS: ActionDef[] = [
     run: async (ctx, a) => {
       const t = a.playlistId ? {} : await target(ctx, a)
       if (!t.videoId && !a.playlistId) throw new Error("nothing to start a radio from")
-      return ctx.call("radio", { ...(a.playlistId ? { playlistId: a.playlistId } : { videoId: t.videoId }), ...statusArgs(a), ...(a.reason ? { reason: a.reason } : {}) })
+      return positioned(await ctx.call("radio", { ...(a.playlistId ? { playlistId: a.playlistId } : { videoId: t.videoId }), ...statusArgs(a), ...(a.reason ? { reason: a.reason } : {}) }))
     },
     format: (r) => `Radio: ${line(r.track)} · ${r.queued} songs`,
   },
@@ -327,7 +336,7 @@ export const ACTIONS: ActionDef[] = [
     mouse: "context menu › Add to queue",
     cli: ["queue", "add"],
     description: "Add to the queue: after your picks, before autoplay.",
-    run: (ctx, a) => ctx.call("queue.add", queueTarget(ctx, a)),
+    run: async (ctx, a) => positioned(await ctx.call("queue.add", queueTarget(ctx, a))),
     format: (r) => (r.queued > 1 ? `queued ${r.queued} songs: #${r.position}–#${r.last}` : `queued #${r.position}: ${r.track?.title ?? ""}${r.track?.artists ? ` — ${r.track.artists}` : ""}`),
   },
   {
@@ -340,7 +349,7 @@ export const ACTIONS: ActionDef[] = [
     mouse: "context menu › Play next",
     cli: ["queue", "next"],
     description: "Play next, right after the current song.",
-    run: (ctx, a) => ctx.call("queue.add", { ...queueTarget(ctx, a), when: "next" }),
+    run: async (ctx, a) => positioned(await ctx.call("queue.add", { ...queueTarget(ctx, a), when: "next" })),
     format: (r) => `Plays next: ${line(r.track)}`,
   },
   {
@@ -415,8 +424,8 @@ export const ACTIONS: ActionDef[] = [
     mouse: "double click a queue row",
     cli: ["queue", "jump"],
     description: "Play the queue from a row.",
-    run: async (ctx, a) => ctx.call("queue.jump", { index: await rowOf(ctx, Number(a.index)), ...statusArgs(a) }),
-    format: (r) => `Playing row ${r.index + 1}`,
+    run: async (ctx, a) => ({ ...(await ctx.call("queue.jump", { index: await rowOf(ctx, Number(a.index)), ...statusArgs(a) })), index: Number(a.index) }),
+    format: (r) => `Playing #${r.index}`,
   },
   // ── Browse ────────────────────────────────────────────────────────────
   {

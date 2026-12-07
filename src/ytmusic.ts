@@ -25,6 +25,8 @@ export interface Track {
   year: string
   /** Who queued it: an agent (its mood) or the user (queue add / play next), not the automix. */
   by?: "agent" | "user"
+  /** An agent's add the user asked for (userAsked): it queues like the user's own picks. */
+  asked?: boolean
   /** The album's browse id (MPRE…), when known: "Go to album". */
   albumId?: string
   /** The first artist's channel id, when known: "Go to artist". */

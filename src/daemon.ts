@@ -33,6 +33,9 @@ import {
 import { bestMatch, type Track, YTMusic } from "./ytmusic.ts"
 
 type Source = "user" | "agent"
+
+/** The user's own pick: queued by hand, or by an agent the user asked (twittero: A, B, C in order). */
+const isPick = (t: Track) => t.by === "user" || t.asked === true
 type Params = Record<string, unknown>
 
 const MINUTE = 60_000
@@ -756,7 +759,7 @@ class Daemon {
   private tag(t: Track, source: Source, params: Params): Track {
     if (source === "user") return { ...t, by: "user" }
     const reason = String(params.reason ?? "").trim()
-    return { ...t, by: "agent", ...(reason ? { reason } : {}) }
+    return { ...t, by: "agent", ...(params.userAsked === true ? { asked: true } : {}), ...(reason ? { reason } : {}) }
   }
 
   /** C5: every agent add shows (toast with undo, the DJ row) and is logged. */
@@ -770,9 +773,9 @@ class Daemon {
     this.emit("agent-action", action)
   }
 
-  /** Upcoming rows the user queued by hand: Enter, moods and radios keep them (A3). */
+  /** Upcoming rows the user queued by hand (or asked an agent to): Enter, moods and radios keep them (A3). */
   private userPicks(): Track[] {
-    return this.current >= 0 ? this.queue.slice(this.current + 1).filter((t) => t.by === "user") : []
+    return this.current >= 0 ? this.queue.slice(this.current + 1).filter(isPick) : []
   }
 
   private async play(params: Params, source: Source): Promise<unknown> {
@@ -828,7 +831,7 @@ class Daemon {
       if (when === "next") at = this.current + 1
       else {
         let last = this.current
-        for (let i = this.current + 1; i < this.queue.length; i++) if (this.queue[i]!.by === "user") last = i
+        for (let i = this.current + 1; i < this.queue.length; i++) if (isPick(this.queue[i]!)) last = i
         at = last + 1
       }
     }
