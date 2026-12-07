@@ -3,6 +3,8 @@ import { after, before, test } from "node:test"
 import { Client } from "../src/client.ts"
 import { isolate, sleep, waitFor, ytm, ytmJson } from "./helpers.ts"
 
+// Moods need a library (a taste): the demo account's, never a real one (test/guard.ts).
+process.env.YTM_DEMO = "1"
 const env = isolate("daemon")
 let client: Client
 
@@ -35,12 +37,13 @@ test("ytm queue add → `queued #N: Title — Artist`; the RPC returns the posit
   const at = q.tracks.findIndex((t: { by?: string }, i: number) => i > q.current && t.by === "user")
   assert.equal(at, q.current + 1)
   const added = q.tracks[at]
-  assert.equal(r.stdout.trim(), `queued #${at - q.current}: ${added.title} — ${added.artists}`)
+  // The player's numbers (QA r3 H3): the playing song is 1, the next 2.
+  assert.equal(r.stdout.trim(), `queued #${at - q.current + 1}: ${added.title} — ${added.artists}`)
   const rpc = await client.call("queue.add", { videoId: added.id })
-  assert.equal(rpc.position, rpc.index - q.current)
+  assert.equal(rpc.position, rpc.index - q.current + 1)
   assert.equal(rpc.track.by, "user")
   const moved = await client.call("queue.move", { from: rpc.index })
-  assert.equal(moved.position, 1)
+  assert.equal(moved.position, 2, "next: 2")
   const after = await client.call("queue.list")
   assert.equal(after.tracks[after.current + 1].id, added.id)
   await client.call("queue.remove", { index: after.current + 1 })

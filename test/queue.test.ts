@@ -38,11 +38,12 @@ test("A2: after play, queue.list is the new queue within 1 s", async () => {
 
 test("A3: a lands after your picks, before autoplay; N plays next", async () => {
   const a = await c.call("queue.add", { query: "tycho awake" })
-  assert.equal(a.position, 1, "first pick right after the playing song")
+  // The player's numbers (QA r3 H3): the playing song is 1.
+  assert.equal(a.position, 2, "first pick right after the playing song")
   const b = await c.call("queue.add", { query: "bonobo kerala" })
-  assert.equal(b.position, 2, "second pick after the first, not after 40 autoplay songs")
+  assert.equal(b.position, 3, "second pick after the first, not after 40 autoplay songs")
   const n = await c.call("queue.add", { query: "khruangbin time you and i", when: "next" })
-  assert.equal(n.position, 1)
+  assert.equal(n.position, 2)
   const up = await upcoming()
   assert.deepEqual(
     up.slice(0, 3).map((t) => t.by),

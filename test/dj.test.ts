@@ -1,27 +1,17 @@
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
-import { homedir } from "node:os"
-import { join } from "node:path"
 import { after, before, test } from "node:test"
-import { cookieHeader } from "../src/auth.ts"
+import { DemoMusic } from "../src/demo.ts"
 import { FeatureStore } from "../src/features.ts"
 import { blocked, findMood, QUALITY, resolveMood, withinCap } from "../src/moods.ts"
 import { buildTaste, type HistoryEntry, playedSince, type Taste } from "../src/taste.ts"
-import { normalizeName, type Track, YTMusic } from "../src/ytmusic.ts"
+import { normalizeName, type Track } from "../src/ytmusic.ts"
 import { isolate } from "./helpers.ts"
 
-// The owner's real history (read only): what he played in the last 7 days must not come back.
-let history: HistoryEntry[] = []
-try {
-  history = readFileSync(join(homedir(), ".local", "state", "ytm", "history.jsonl"), "utf8")
-    .split("\n")
-    .filter(Boolean)
-    .map((l) => JSON.parse(l) as HistoryEntry)
-} catch {
-  // No history yet.
-}
+// The test's own history (test/guard.ts: never the user's): empty, so nothing is excluded by it.
+const history: HistoryEntry[] = []
 const env = isolate("dj")
-const music = new YTMusic(cookieHeader())
+// A library to build a taste from: the demo account's (made up), never a real one.
+const music = new DemoMusic("en")
 let taste: Taste
 let features: FeatureStore
 

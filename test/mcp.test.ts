@@ -7,6 +7,8 @@ import { mcpName } from "../src/actions/types.ts"
 import { Client } from "../src/client.ts"
 import { isolate, waitFor, YTM, ytm } from "./helpers.ts"
 
+// Moods need a library (a taste): the demo account's, never a real one (test/guard.ts).
+process.env.YTM_DEMO = "1"
 const env = isolate("mcp")
 after(() => env.cleanup())
 
