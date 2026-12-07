@@ -210,7 +210,7 @@ export class OfflineMusic extends DemoMusic {
 
   override async artistId(name: string): Promise<string | null> {
     const key = slug(name)
-    return this.catalog().find((t) => t.artists.split(",").some((a) => slug(a) === key))?.artistId ?? null
+    return this.catalog().some((t) => t.artists.split(",").some((a) => slug(a) === key)) ? `UCoffline-${key}` : null
   }
 
   override async artist(id: string, limit = 25): Promise<import("./ytmusic.ts").ArtistPage> {

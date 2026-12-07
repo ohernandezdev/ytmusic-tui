@@ -224,6 +224,11 @@ export const localReason = (reason: string) => translateReason(reason)
 /** A mood's name in the UI's language. */
 export const moodName = (m: string) => (hasString(`mood.${m}`) ? t(`mood.${m}` as StringId) : m)
 
+/** Where a label's text starts: `x`, or centered as padTo centers it (the ellipsized text). */
+function textStart(text: string, x: number, w: number, align: "left" | "center"): number {
+  return align === "center" ? x + Math.floor(Math.max(0, w - width(ellipsize(text, w))) / 2) : x
+}
+
 function titleBlock(v: VM, x: number, y: number, w: number, opts: { album: boolean; center?: boolean; room: number; spaced?: boolean; measure?: boolean }): number {
   // `measure`: only count the rows (layouts place the block with it).
   const draw = !opts.measure
@@ -244,7 +249,7 @@ function titleBlock(v: VM, x: number, y: number, w: number, opts: { album: boole
   // E6: the title bold in text, the artist in text, the album a step down in text-2.
   // E6 (judging #3): the artist near-white, one step under the bold title (text at ~88 %); the
   // album stays text-2.
-  if (draw) label(v.ctx, x, ty + step, { level: "body", text: tr.artists, w, align, on: v.on.artist(tr) })
+  if (draw) label(v.ctx, x, ty + step, { level: "body", text: tr.artists, w, align, on: v.on.artist(tr, textStart(tr.artists, x, w, align)) })
   let rows = lines.length + step
   const sameAsTitle = tr.album && tr.album.replace(/\s*\(feat\..*?\)/i, "").toLowerCase() === tr.title.replace(/\s*\(feat\..*?\)/i, "").toLowerCase()
   if (opts.album && tr.album && !sameAsTitle) {
@@ -559,12 +564,28 @@ export function eqPanel(v: VM, r: Rect, presets: string[]): void {
     const focused = v.focused("eq") && v.s.eqBand === b
     vslider(v.ctx, x, inner.y + 1, h, { value: (g + 12) / 24, state: !eq.on ? "disabled" : focused ? "hover" : "normal", preview: t("eq.db", { db: g > 0 ? `+${g}` : g }), on: v.on.eqBand(b, rect) })
   })
+  // QA r2 M7: each band's frequency under its slider (Pre, 31 … 16k), when there's the row.
+  if (inner.h >= 6) {
+    EQ_BANDS.forEach((f, b) => {
+      const x = inner.x + b * gap + 1
+      const focused = v.focused("eq") && v.s.eqBand === b
+      label(v.ctx, x - 1, inner.y + 1 + h, { level: focused ? "body" : "meta", text: b === 0 ? t("eq.preamp") : f, w: 3, align: "center" })
+    })
+  }
+  // The presets that fit, from the one that keeps the active preset in view (11 don't fit).
+  const fits = (from: number, upTo: number) => presets.slice(from, upTo + 1).reduce((w, n) => w + pillWidth(n) + 1, 0) <= inner.w + 1
+  const active = Math.max(0, presets.indexOf(eq.preset))
+  let first = 0
+  while (first < active && !fits(first, active)) first++
   let px = inner.x
-  for (const name of presets) {
+  for (const name of presets.slice(first)) {
     if (px + pillWidth(name) > inner.x + inner.w) break
     px += pill(v.ctx, px, inner.y + inner.h - 1, { label: name, state: eq.preset === name ? "active" : "normal", on: v.on.eqPreset(name) }) + 1
   }
 }
+
+/** The EQ's bands: the preamp (its label from t()), then 31 Hz … 16 kHz (§8.9). */
+const EQ_BANDS = ["", "31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"]
 
 /** A row's glyphs. */
 const glyphs = (v: VM) => ({ play: icon(v.ctx, "play"), heart: [icon(v.ctx, "heart"), icon(v.ctx, "heartFull")] as [string, string], agent: icon(v.ctx, "agent") })
@@ -728,7 +749,10 @@ function pageView(v: VM, r: Rect, tall: boolean): void {
 
 /** The content panel (§8.1 right frame; §8.2 with fewer tabs). */
 export function contentPanel(v: VM, r: Rect, opts: { tabs: "all" | "short" | "none" }): void {
-  const inner = frame(v.ctx, r, { state: v.focused("list") || v.focused("search") ? "hover" : "normal" })
+  // §16 #2 (QA r2 M4): an artist or album page is one frame titled `◉ {album}` / `{artist}`.
+  const page = v.s.view === "page" && v.s.page && v.s.page.title ? v.s.page : null
+  const titled = page ? { title: page.title, ...(page.kind === "album" ? { icon: icon(v.ctx, "album"), iconName: "album" as IconName } : {}) } : {}
+  const inner = frame(v.ctx, r, { state: v.focused("list") || v.focused("search") ? "hover" : "normal", ...titled })
   const area = { x: inner.x - 1, y: inner.y, w: inner.w + 2, h: inner.h }
   const tall = true
   const s = v.s
@@ -795,6 +819,8 @@ export function hints(v: VM): Hint[] {
   const row = cur ? v.rows(cur)[list(s, cur).cursor] : undefined
   if (f === "search") out.push({ key: t("key.enter"), desc: t("key.search") }, { key: "↑ ↓", desc: t("key.suggestions") }, { key: t("key.esc"), desc: t("key.leave") })
   else if (f === "viz") out.push({ key: keyOf("viz"), desc: t("key.mode") }, { key: keyOf("fullscreen"), desc: t("key.fullscreen") })
+  // QA r2 M7: the EQ's own keys while it has the focus (← → aren't Previous/Next there).
+  else if (f === "eq") out.push({ key: "← →", desc: t("key.band") }, { key: "↑ ↓", desc: t("key.db") }, { key: t("key.esc"), desc: t("key.leave") })
   else if (f === "list" && cur === "queue")
     out.push({ key: t("key.enter"), desc: t("key.jumpHere") }, { key: keyOf("queue.remove"), desc: t("key.remove") }, { key: joinCaps([capOf("S-up"), capOf("S-down")]), desc: t("key.move") }, { key: keyOf("queue.undo"), desc: t("key.undo") })
   else if (f === "list" && row?.kind === "mood") out.push({ key: t("key.enter"), desc: t("key.moodHint") })
@@ -901,7 +927,7 @@ export function mobileCard(v: VM, inner: Rect): void {
   if (tr) {
     // E21: 2 cols of margin each side; the artist near-white, a step under the title (E6).
     label(v.ctx, inner.x + 2, y, { level: "h1", text: `${tr.by === "agent" ? "◆ " : ""}${tr.title}`, w: inner.w - 4, align: "center" })
-    label(v.ctx, inner.x + 2, y + 1, { level: "body", text: tr.artists, w: inner.w - 4, align: "center", on: v.on.artist(tr) })
+    label(v.ctx, inner.x + 2, y + 1, { level: "body", text: tr.artists, w: inner.w - 4, align: "center", on: v.on.artist(tr, textStart(tr.artists, inner.x + 2, inner.w - 4, "center")) })
     // #13: an agent's pick says so (and why) under the artist when the column has the rows.
     if (tr.by === "agent" && v.s.remote.dj && y + 8 <= inner.y + inner.h) {
       const tag = t("dj.pickTag")

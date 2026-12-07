@@ -38,3 +38,14 @@ test("the taste built from the demo account counts Earth, Wind & Fire once, as i
   assert.ok(names.includes("Earth, Wind & Fire"), names.join(" | "))
   for (const split of ["Earth", "Wind", "Fire"]) assert.ok(!names.includes(split), `${split} isn't an artist of his: ${names.join(" | ")}`)
 })
+
+test("artistAt: the artist under a column of the artists text (QA r2 core M6)", async () => {
+  const { artistAt } = await import("../src/artists.ts")
+  const text = "Daft Punk, Pharrell Williams, Nile Rodgers"
+  assert.equal(artistAt(text, 0), "Daft Punk")
+  assert.equal(artistAt(text, 9), "Daft Punk", "its comma")
+  assert.equal(artistAt(text, 11), "Pharrell Williams")
+  assert.equal(artistAt(text, 30), "Nile Rodgers")
+  assert.equal(artistAt(text, 99), "Nile Rodgers")
+  assert.equal(artistAt("Earth, Wind & Fire, Calvin Harris", 8), "Earth, Wind & Fire")
+})

@@ -33,8 +33,10 @@ import {
   toast,
   toastAlive,
   width,
+  ellipsize,
   mark,
 } from "../../ui/components/index.ts"
+import { wrap } from "tui"
 import { coverImageRect } from "../../ui/components/cover.ts"
 import { PRESETS } from "../../eq.ts"
 import { cardRows, contentPanel, panelHeader, mobileCard, tabletCard, eqPanel, faultHelp, fitCard, hintFrame, hints, localReason, NAV, nowPlaying, progressBlock, rail, rowList, sidebar, status, transport, vizArea, vizPanel } from "./parts.ts"
@@ -446,14 +448,21 @@ function helpOverlay(v: VM): void {
   groups.sort((a, b) => (a.group === first ? -1 : b.group === first ? 1 : 0))
   const cols = inner.w >= 64 ? 2 : 1
   const colW = Math.floor((inner.w - 1) / cols)
-  // Lines per column: a heading, its rows, a blank.
-  type Line = { heading?: string; key?: string; label?: string }
+  // Lines per column: a heading, its rows, a blank. QA r2 M8: each group's keycaps take its own
+  // widest cap (not the column's), and a description too long wraps to a second row, never "…".
+  type Line = { heading?: string; key?: string; label?: string; keyW?: number }
   const columns: Line[][] = Array.from({ length: cols }, () => [])
   const order = cols === 2 ? [[groups[0]!, groups[2]!], [groups[1]!, groups[3]!]] : [groups]
   order.forEach((gs, c) => {
     for (const g of gs) {
       columns[c]!.push({ heading: g.title })
-      for (const row of g.rows) columns[c]!.push({ key: row.key, label: row.label })
+      const keyW = Math.min(18, Math.max(...g.rows.map((row) => width(row.key) + 2))) + 1
+      const textW = colW - keyW - 1
+      for (const row of g.rows) {
+        const lines = width(row.label) > textW ? wrap(row.label, textW) : [row.label]
+        const shown = lines.length > 2 ? [lines[0]!, ellipsize(lines.slice(1).join(" "), textW)] : lines
+        shown.forEach((text, i) => columns[c]!.push({ ...(i === 0 ? { key: row.key } : {}), label: text, keyW }))
+      }
       columns[c]!.push({})
     }
   })
@@ -463,13 +472,13 @@ function helpOverlay(v: VM): void {
   v.s.helpTop = top
   columns.forEach((lines, c) => {
     const x = inner.x + c * colW
-    const keyW = Math.min(18, Math.max(...lines.map((l) => (l.key ? width(l.key) + 2 : 0)))) + 1
     lines.slice(top, top + visible).forEach((l, i) => {
       const y = inner.y + i
+      const keyW = l.keyW ?? 0
       if (l.heading) label(v.ctx, x, y, { level: "h2", text: l.heading, w: colW - 1 })
-      else if (l.key) {
-        keycap(v.ctx, x, y, { key: width(l.key) > keyW - 3 ? l.key.slice(0, keyW - 3) : l.key })
-        label(v.ctx, x + keyW, y, { level: "meta", text: l.label ?? "", w: colW - keyW - 1 })
+      else if (l.label !== undefined) {
+        if (l.key) keycap(v.ctx, x, y, { key: width(l.key) > keyW - 3 ? l.key.slice(0, keyW - 3) : l.key })
+        label(v.ctx, x + keyW, y, { level: "meta", text: l.label, w: colW - keyW - 1 })
       }
     })
   })

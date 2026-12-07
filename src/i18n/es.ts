@@ -83,6 +83,8 @@ export const es: Record<StringId, string> = {
   "key.moodHint": "Las próximas canciones siguen este mood",
   "key.suggestions": "Sugerencias",
   "key.leave": "Salir",
+  "key.band": "Banda",
+  "key.db": "±1 dB",
   "key.mode": "Modo",
   "key.fullscreen": "Pantalla completa",
   "key.retry": "Reintentar",

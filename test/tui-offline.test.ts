@@ -142,3 +142,78 @@ test("QA r2 core M3 / Now Playing M5: a toast covers neither a border, / Search,
     assert.ok(x > 0 && y > 0 && y < h - 1, `${w}×${h}: inside the shell (${x}, ${y})`)
   }
 })
+
+test("QA r2 M4: an artist's and an album's page is a frame titled with its name (◉ for an album)", async () => {
+  await home()
+  await ytm.run("open.album", { query: "MPREoffline-discovery" })
+  await waitFor(() => ytm.state.page?.title === "Discovery" && !ytm.state.page.loading, 5000, "Discovery")
+  await tick()
+  assert.match(app.screen()[3]!, /╭━ ◉ Discovery ━+╮/)
+  await ytm.run("open.artist", { name: "Kavinsky" })
+  await waitFor(() => ytm.state.page?.title === "Kavinsky" && !ytm.state.page.loading, 5000, "Kavinsky")
+  await tick()
+  assert.match(app.screen()[3]!, /╭━ Kavinsky ━+╮/)
+})
+
+test("QA r2 M6: clicking the second artist in Now Playing opens that artist", async () => {
+  await home()
+  await daemon.call("play", { query: "get lucky", when: "now" })
+  await waitFor(() => ytm.state.remote.track?.title.startsWith("Get Lucky"), 5000, "Get Lucky")
+  await tick()
+  // Now Playing's column (left of the queue's frame at x 84).
+  const lines = app.screen()
+  const y = lines.findIndex((l) => l.slice(0, 84).includes("Daft Punk, Pharrell"))
+  assert.ok(y > 0, "the artists line")
+  const x = [...lines[y]!.slice(0, lines[y]!.indexOf("Pharrell"))].length
+  app.click(x + 2, y)
+  await waitFor(() => ytm.state.page?.kind === "artist" && !ytm.state.page.loading, 5000, "an artist page")
+  assert.equal(ytm.state.page!.title, "Pharrell Williams")
+  // The first artist still opens the first one.
+  await home()
+  app.click([...lines[y]!.slice(0, lines[y]!.indexOf("Daft Punk, Pharrell"))].length + 1, y)
+  await waitFor(() => ytm.state.page?.kind === "artist" && !ytm.state.page.loading, 5000, "an artist page")
+  assert.equal(ytm.state.page!.title, "Daft Punk")
+})
+
+test("QA r2 M7: the EQ shows its own keys, each band's frequency, and the active preset", async () => {
+  await home()
+  app.press("alt+g")
+  await tick()
+  while (ytm.state.focus !== "eq") app.press("tab")
+  await tick()
+  const text = screen()
+  assert.match(text, /← →│ Band/, "← → Band in the hint bar")
+  assert.match(text, /↑ ↓│ ±1 dB/)
+  assert.match(text, /Esc│ Leave/)
+  assert.ok(!/Previous \/ Next/.test(text), "not the player's keys")
+  assert.match(text, /Pre +31 +62 +125 +250 +500 +1k +2k +4k +8k +16k/, "the bands' labels")
+  // The last preset, active, is in view (11 don't fit the frame).
+  const { PRESETS } = await import("../src/eq.ts")
+  const last = PRESETS.at(-1)!.name
+  await daemon.call("eq.set", { preset: last })
+  await waitFor(() => ytm.state.remote.eq.preset === last, 3000, "the preset")
+  await tick()
+  assert.ok(app.screen().some((l) => l.includes(`▐ ${last} ▌`)), `${last} shows, active`)
+  app.press("escape")
+  assert.equal(ytm.state.focus, "player", "Esc leaves the EQ")
+  await daemon.call("eq.set", { preset: "Flat" })
+  app.press("alt+g")
+})
+
+test("QA r2 M8: the keys overlay wraps a long description to a second row, never …", async () => {
+  await home()
+  app.press("?")
+  await tick()
+  const seen: string[] = []
+  for (let top = 0; top < 60; top += 5) {
+    ytm.state.helpTop = top
+    await tick()
+    // The overlay: 76×22, centered; inside its frame.
+    seen.push(...app.screen().slice(14, 34).map((l) => [...l].slice(43, 117).join("")))
+  }
+  app.press("escape")
+  const text = seen.join("\n")
+  for (const words of ["Play next", "Page up / down", "Type to search"]) assert.ok(text.replace(/\s+/g, " ").includes(words) || text.includes(words.split(" ")[0]!), words)
+  const cut = seen.filter((l) => /\p{L}…/u.test(l))
+  assert.deepEqual(cut, [], "no description cut with …")
+})

@@ -81,6 +81,8 @@ export const en = {
   "key.moodHint": "The next songs follow this mood",
   "key.suggestions": "Suggestions",
   "key.leave": "Leave",
+  "key.band": "Band",
+  "key.db": "±1 dB",
   "key.mode": "Mode",
   "key.fullscreen": "Fullscreen",
   "key.retry": "Retry",

@@ -11,6 +11,7 @@ import { capOf, KeyMap, panelCap } from "../actions/keys.ts"
 import { ACTIONS } from "../actions/registry.ts"
 import type { ActionCtx, UiHost } from "../actions/types.ts"
 import { Art } from "../art.ts"
+import { artistAt, artistsOf } from "../artists.ts"
 import { Client } from "../client.ts"
 import { hasCookies } from "../config.ts"
 import { PRESETS } from "../eq.ts"
@@ -1633,6 +1634,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     if (key.name === "escape" || (key.name === "backspace" && s.focus !== "search")) {
       if (s.fullscreen) s.fullscreen = false
       else if (s.vizOverlay) s.vizOverlay = false
+      // QA r2 M7: Esc leaves the EQ (its hint says so).
+      else if (s.focus === "eq") s.focus = "player"
       else if (goBack()) return true
       // A21: Esc in the results goes back to the input, keeping the text.
       else if (s.view === "search" && s.focus === "list" && key.name === "escape") focusSearch(true)
@@ -2209,8 +2212,12 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     closeOverlay: (_x, _y, phase) => {
       if (phase === "down") s.overlay = null
     },
-    artist: (tr) => (_x, _y, phase) => {
-      if (phase === "down") openPage("artist", tr.artistId ?? "", "", "", tr.artists.split(",")[0]!.trim())
+    artist: (tr, textX) => (x, _y, phase) => {
+      if (phase !== "down") return
+      // QA r2 M6: the artist under the click; only the first one has an id, the others by name.
+      const first = artistsOf(tr.artists)[0] ?? tr.artists
+      const name = textX === undefined ? first : artistAt(tr.artists, x - textX)
+      openPage("artist", name === first ? (tr.artistId ?? "") : "", "", "", name)
     },
     album: (tr) => (_x, _y, phase) => {
       if (phase === "down") openPage("album", tr.albumId ?? "", `${tr.album} ${tr.artists.split(",")[0]}`)

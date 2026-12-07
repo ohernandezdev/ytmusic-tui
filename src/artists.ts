@@ -79,3 +79,24 @@ export function artistsOf(text: string): string[] {
     .map((a) => a.trim().replace(/\u0000(\d+)\u0000/g, (_, i: string) => kept[Number(i)]!))
     .filter((a) => a && a.length < 80)
 }
+
+/**
+ * The artist under column `offset` of a track's artists text as drawn (QA r2 core M6: a click on
+ * the second artist opened the first). Past the end, the last one.
+ */
+export function artistAt(text: string, offset: number): string {
+  const names = artistsOf(text)
+  if (!names.length) return text
+  // Each name owns the columns from its start to the next name's (its separator included).
+  let from = 0
+  const starts = names.map((name) => {
+    const at = text.indexOf(name, from)
+    from = at >= 0 ? at + name.length : from
+    return at >= 0 ? [...text.slice(0, at)].length : Infinity
+  })
+  let found = names[0]!
+  starts.forEach((start, i) => {
+    if (offset >= start) found = names[i]!
+  })
+  return found
+}

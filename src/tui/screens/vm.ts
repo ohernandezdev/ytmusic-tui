@@ -50,7 +50,8 @@ export interface Handlers {
   focusSearch: OnHit
   menuItem: (i: number) => OnHit
   closeOverlay: OnHit
-  artist: (t: Track) => OnHit
+  /** `textX`: where the artists text starts on screen, so a click opens the artist under it. */
+  artist: (t: Track, textX?: number) => OnHit
   album: (t: Track) => OnHit
   mood: (name: string) => OnHit
   eqBand: (band: number, r: Rect) => OnHit
