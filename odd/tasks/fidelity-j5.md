@@ -18,4 +18,19 @@ Coordinator msg_2252f921ce92. Judges: the owner's mockups
 
 ## Evidence
 
+- a81a63b thumbnails: 3-row image centered on the content row, clipped to the band; the shared
+  row carries the previous song's edge and outline. components.test "E15 thumbnails" checks the
+  art inside the band, centered ±1 px, the outline under it.
+- 9c9c4b8 waveform: one sample a bar, bars half the pitch, stubs as the dotted baseline, mini
+  with grey dashes both ends; demo audio with uneven phrases.
+- a8aa8c5 terrain: irregular range (uneven peaks, asymmetric slopes, shoulders, rough crests).
+- 8d526cb gallery: navItem/progress hover, keycap room + active fill, pages break between
+  entries, real thumbs, rail/bottom nav icons, 10x21 cell (no seam), icon render retries.
+- cfd0e3a NP text: "(feat. …)" dropped when it doesn't fit, tight block when wrapped, 2-col gap;
+  laptop cover 42 %; pale footer; tier pill room.
+- Suite: components, tui, static, icon-safe-area, kitty-store, arcade-tui, images-perf, actions:
+  286/286. images-perf 160x48 p95 5.4 ms, 250x80 6.1 ms.
+
 ## Next step
+
+Report "Ready for judging #6"; then Arcade captures + GIF while judges run.
