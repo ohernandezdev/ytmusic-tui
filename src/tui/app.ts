@@ -1150,6 +1150,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       const r = arcade.results
       arcade.record = recordResult(arcade.trackId, { title: arcade.title, artists: arcade.artists, score: r.score, maxCombo: r.maxCombo, accuracy: r.accuracy, grade: r.grade, difficulty: arcade.difficulty, at: new Date().toISOString() })
     }
+    // The results card: its own frame (nothing else may draw once the song is over).
+    redraw()
   }
   function arcadeTick(): void {
     const a = arcade

@@ -167,6 +167,24 @@ test("J opens Arcade; notes from the song; presses on time score Perfecto; p95 â
   assert.equal(ytm.debug.arcade(), null)
 })
 
+test("a round that ends draws its results card at once (nothing else has to draw)", async () => {
+  await waitFor(() => !!ytm.state.remote.track && !ytm.state.remote.loading, 30_000, "a song")
+  app.type("J")
+  await waitFor(() => !!ytm.debug.arcade(), 2000, "Arcade open")
+  await waitFor(() => (ytm.debug.arcade()?.game.notes.length ?? 0) > 0, 15_000, "the chart")
+  // The song ends (another one starts): every pending frame is drawn as soon as it's asked, so
+  // only the round's own end can draw the card (it drew it when a stray frame happened to come).
+  await ytm.run("next")
+  await waitFor(() => {
+    app.advance(16)
+    return !!ytm.debug.arcade()?.results
+  }, 5000, "the round's results", 1)
+  app.advance(16)
+  assert.match(app.screen().join("\n"), /Resultados|Results/)
+  app.press("escape")
+  assert.equal(ytm.debug.arcade(), null)
+})
+
 test("Mobile plays 3 lanes; a smaller window says Arcade needs room; Esc leaves", async () => {
   app.resize(56, 28)
   app.type("J")
