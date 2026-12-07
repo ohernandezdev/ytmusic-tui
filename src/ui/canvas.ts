@@ -297,6 +297,63 @@ export class Canvas {
     this.placed = this.images
   }
 
+  /**
+   * Every character through `map` (a terminal's fonts lack some: macGlyph). A wide one mapped to a
+   * narrow one leaves a space in its right half.
+   */
+  mapGlyphs(map: (cp: number) => number): void {
+    const n = this.cols * this.rows
+    for (let i = 0; i < n; i++) {
+      const ch = this.ch[i]!
+      if (ch > 0x7e) {
+        const to = map(ch)
+        if (to !== ch) this.ch[i] = to
+      } else if (ch === CLUSTER) {
+        const s = this.clusters.get(i)
+        if (!s) continue
+        let out = ""
+        for (const c of s) out += String.fromCodePoint(map(c.codePointAt(0)!))
+        if (out === s) continue
+        if (widthOf(out) < widthOf(s) && this.ch[i + 1] === CONT) this.ch[i + 1] = SPACE
+        if ([...out].length === 1) {
+          this.ch[i] = out.codePointAt(0)!
+          this.clusters.delete(i)
+        } else this.clusters.set(i, out)
+      }
+    }
+  }
+
+  /**
+   * The cells of row `y` from `x`, `w` wide, as the bytes that draw them (cursor placed, 24-bit
+   * SGR): what tui drew there, written again after something outside tui (a sixel erase) wiped it.
+   */
+  ansiCells(x: number, y: number, w: number): string {
+    if (y < 0 || y >= this.rows) return ""
+    const x0 = Math.max(0, x)
+    const x1 = Math.min(this.cols, x + w)
+    if (x1 <= x0) return ""
+    // A wide character's right half: start at its left half.
+    let start = x0
+    while (start > 0 && this.ch[y * this.cols + start] === CONT) start--
+    let out = `\x1b[${y + 1};${start + 1}H`
+    let last = -1
+    for (let cx = start; cx < x1; cx++) {
+      const i = y * this.cols + cx
+      const ch = this.ch[i]!
+      if (ch === CONT) continue
+      const fg = this.fg[i]!
+      const bg = this.bg[i]!
+      const bold = (this.at[i]! & BOLD) !== 0 && !(this.at[i]! & (PIX | PIXX))
+      const key = (bold ? 1 : 0) * 281474976710656 + fg * 16777216 + bg
+      if (key !== last) {
+        out += `\x1b[0;${bold ? "1;" : ""}38;2;${(fg >> 16) & 255};${(fg >> 8) & 255};${fg & 255};48;2;${(bg >> 16) & 255};${(bg >> 8) & 255};${bg & 255}m`
+        last = key
+      }
+      out += ch === CLUSTER ? (this.clusters.get(i) ?? " ") : ch <= 0 ? " " : String.fromCodePoint(ch)
+    }
+    return out + "\x1b[0m"
+  }
+
   /** After the app has read `changed`: this flush becomes the previous one. */
   settle(): void {
     const n = this.cols * this.rows

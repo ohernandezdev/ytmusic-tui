@@ -35,20 +35,30 @@ export interface Profile {
   wedges: boolean
   /** The terminal's fonts have sextants (U+1FB00): else covers in half blocks, bars in eighths. */
   sextants: boolean
-  /** "kitty": the kitty graphics protocol; "probe": sixel when DA1 says so; "none". */
-  images: "kitty" | "probe" | "none"
+  /**
+   * "kitty": the kitty graphics protocol; "probe": sixel when DA1 says so; "iterm": iTerm2's inline
+   * images (OSC 1337) from 3.5 on (doNotMoveCursor); "none".
+   */
+  images: "kitty" | "probe" | "iterm" | "none"
   /** The color depth when the environment doesn't say (COLORTERM, TERM). */
   colors?: ColorDepth
   /** Captured on a real terminal (shots); the others follow their documentation. */
   tested: boolean
+  /**
+   * "mac": only what SF Mono and Menlo have (src/ui/glyphs.ts): no macOS font has the
+   * legacy-computing blocks or octants, which show as "?" boxes there. "any": the profile's flags.
+   */
+  glyphs: "mac" | "any"
 }
 
-const P = (id: ProfileId, name: string, heavyFrames: boolean, octants: boolean, images: Profile["images"], tested: boolean, colors?: ColorDepth): Profile => ({ id, name, heavyFrames, octants, wedges: WEDGES.has(id), sextants: !NO_SEXTANTS.has(id), images, tested, ...(colors ? { colors } : {}) })
+const P = (id: ProfileId, name: string, heavyFrames: boolean, octants: boolean, images: Profile["images"], tested: boolean, colors?: ColorDepth): Profile => ({ id, name, heavyFrames, octants, wedges: WEDGES.has(id), sextants: !NO_SEXTANTS.has(id), images, tested, glyphs: MAC.has(id) ? "mac" : "any", ...(colors ? { colors } : {}) })
 
 /** Terminals that draw the wedge blocks themselves (VTE checked in Ptyxis; xterm draws them from fonts). */
 const WEDGES = new Set<ProfileId>(["ghostty", "kitty", "wezterm", "foot", "vte"])
-/** Menlo and SF Mono lack sextants and octants (docs/PLATFORMS.md X2): Terminal.app. */
-const NO_SEXTANTS = new Set<ProfileId>(["apple"])
+/** Menlo and SF Mono lack sextants and octants (docs/PLATFORMS.md X2): Terminal.app, iTerm2. */
+const NO_SEXTANTS = new Set<ProfileId>(["apple", "iterm"])
+/** macOS terminals on their default fonts (owner captures 2026-12-07: "?" boxes for U+1FBxx). */
+const MAC = new Set<ProfileId>(["apple", "iterm"])
 
 export const PROFILES: Record<ProfileId, Profile> = {
   ghostty: P("ghostty", "Ghostty", true, true, "kitty", true, "truecolor"),
@@ -62,8 +72,8 @@ export const PROFILES: Record<ProfileId, Profile> = {
   alacritty: P("alacritty", "Alacritty", false, false, "none", false, "truecolor"),
   tmux: P("tmux", "tmux / screen", false, false, "none", false),
   apple: P("apple", "Terminal.app", false, false, "none", false, "256"),
-  // iTerm2 advertises sixel, but places it unlike xterm (PLATFORMS.md X3): cells until a Mac shows it.
-  iterm: P("iterm", "iTerm2", false, false, "none", false, "truecolor"),
+  // iTerm2 advertises sixel, but places it unlike xterm (PLATFORMS.md X3): its own inline images.
+  iterm: P("iterm", "iTerm2", false, false, "iterm", false, "truecolor"),
   warp: P("warp", "Warp", false, false, "none", false, "truecolor"),
   "windows-terminal": P("windows-terminal", "Windows Terminal", false, false, "probe", false, "truecolor"),
   conhost: P("conhost", "Windows console", false, false, "none", false, "truecolor"),
@@ -134,4 +144,72 @@ export function fontTipOf(id: ProfileId): "ghostty" | "vte" | "apple" | "xtermjs
   if (id === "xtermjs" || id === "windows-terminal") return "xtermjs"
   if (id === "kitty") return "kitty"
   return "generic"
+}
+
+/**
+ * The cell size images are drawn for. xterm.js (Orca, VS Code) answers CSI 16t with its cell
+ * rounded to whole css px (SF Mono 14: 8.66 said 9) while it places a sixel pixel per css px over
+ * the real cell: an image sized from 9 overruns its cells. XTSMGRAPHICS (CSI ? 2 ; 1 S) there
+ * answers the canvas, cols × the real cell: trusted when it agrees with CSI 16t to the px
+ * (xterm's own answer is a limit, not the window).
+ */
+export function exactCell(profile: Profile, reported: { w: number; h: number }, geometry: { w: number; h: number; cols: number; rows: number } | null): { w: number; h: number } | null {
+  if (!geometry || profile.id !== "xtermjs" || !geometry.cols || !geometry.rows) return null
+  const w = geometry.w / geometry.cols
+  const h = geometry.h / geometry.rows
+  if (reported.w && Math.abs(w - reported.w) >= 1) return null
+  if (reported.h && Math.abs(h - reported.h) >= 1) return null
+  return { w, h }
+}
+
+/** The terminal's answers in a chunk of input: CSI 16t, CSI 14t, XTSMGRAPHICS, XTVERSION, DA1. */
+export function parseReplies(text: string): { cell?: { w: number; h: number }; window?: { w: number; h: number }; geometry?: { w: number; h: number }; xtversion?: string; da1?: string[] } {
+  const out: ReturnType<typeof parseReplies> = {}
+  const cell = /\x1b\[6;(\d+);(\d+)t/.exec(text)
+  if (cell) out.cell = { w: Number(cell[2]), h: Number(cell[1]) }
+  const win = /\x1b\[4;(\d+);(\d+)t/.exec(text)
+  if (win) out.window = { w: Number(win[2]), h: Number(win[1]) }
+  const geo = /\x1b\[\?2;0;(\d+);(\d+)S/.exec(text)
+  if (geo) out.geometry = { w: Number(geo[1]), h: Number(geo[2]) }
+  const v = parseXtversion(text)
+  if (v) out.xtversion = v.name
+  const da = /\x1b\[\?([\d;]+)c/.exec(text)
+  if (da) out.da1 = da[1]!.split(";")
+  return out
+}
+
+export interface TerminalReport {
+  profile: Profile
+  /** The cell size images are drawn for. */
+  cellPx: { w: number; h: number }
+  /** CSI 16t's answer (0 × 0: none). */
+  reported: { w: number; h: number }
+  /** XTSMGRAPHICS' answer and the grid it was for. */
+  geometry: { w: number; h: number; cols: number; rows: number } | null
+  sixel: boolean
+  kitty: boolean
+  xtversion: string
+  images: "kitty" | "sixel" | "iterm" | "cells"
+}
+
+/** What ytm detected about its terminal, as lines (`ytm doctor --terminal`, `ytm dev keycaps`). */
+export function terminalLines(r: TerminalReport, env: Record<string, string | undefined> = process.env): string[] {
+  const px = (c: { w: number; h: number }) => `${Number(c.w.toFixed(3))}×${Number(c.h.toFixed(3))} px`
+  return [
+    `terminal: ${r.profile.name} (profile ${r.profile.id}${r.xtversion ? `, XTVERSION "${r.xtversion}"` : ""}); TERM=${env.TERM ?? ""} TERM_PROGRAM=${env.TERM_PROGRAM ?? ""} ${env.TERM_PROGRAM_VERSION ?? ""}`.trimEnd(),
+    `cell: ${px(r.cellPx)} for images; CSI 16t said ${r.reported.w ? px(r.reported) : "nothing"}; XTSMGRAPHICS ${r.geometry ? `${r.geometry.w}×${r.geometry.h} px over ${r.geometry.cols}×${r.geometry.rows} cells` : "nothing"}`,
+    `images: ${r.images} (kitty ${r.kitty ? "yes" : "no"}, sixel in DA1 ${r.sixel ? "yes" : "no"}); glyphs: ${r.profile.glyphs === "mac" ? "SF Mono ∩ Menlo only" : "the profile's"}; octants ${r.profile.octants ? "yes" : "no"}, sextants ${r.profile.sextants ? "yes" : "no"}`,
+    "DPR: terminals don't report it; on a Retina Mac it is 2 (cell px above are the terminal's own, points or css px)",
+  ]
+}
+
+/**
+ * Whether iTerm2 is 3.5 or later (inline images with doNotMoveCursor: an image on the last rows
+ * would scroll the screen without it): LC_TERMINAL_VERSION, TERM_PROGRAM_VERSION or XTVERSION.
+ */
+export function itermImagesOk(env: Record<string, string | undefined>, xtversion = ""): boolean {
+  const v = /iterm2\s+(\d+)\.(\d+)/i.exec(xtversion) ?? /^(\d+)\.(\d+)/.exec(env.LC_TERMINAL_VERSION ?? "") ?? (env.TERM_PROGRAM === "iTerm.app" ? /^(\d+)\.(\d+)/.exec(env.TERM_PROGRAM_VERSION ?? "") : null)
+  if (!v) return false
+  const major = Number(v[1])
+  return major > 3 || (major === 3 && Number(v[2]) >= 5)
 }

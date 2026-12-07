@@ -74,7 +74,56 @@ async function login(args: string[]): Promise<number> {
 const TIER_NAMES: Record<Tier, string> = { premium: "Premium", free: "Free", "signed-out": "signed out" }
 
 /** Requirements, sign-in and tier; exits 1 only when a requirement is missing. */
+/**
+ * `ytm doctor --terminal`: asks the terminal what ytm asks it when the player opens (cell px, the
+ * window and sixel geometry, its name, DA1) and prints what ytm makes of it, for a terminal that
+ * draws ytm wrong (docs/PLATFORMS.md §5).
+ */
+async function doctorTerminal(json: boolean): Promise<number> {
+  const { detectTerminal, exactCell, itermImagesOk, parseReplies, terminalLines } = await import("./ui/terminal.ts")
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    process.stderr.write("ytm doctor --terminal: run it in the terminal to check (not piped)\n")
+    return 2
+  }
+  process.stdin.setRawMode(true)
+  process.stdin.resume()
+  let raw = ""
+  const onData = (b: Buffer) => {
+    raw += b.toString("latin1")
+  }
+  process.stdin.on("data", onData)
+  // DA1 last: every terminal answers it, so its answer means the others came (or never will).
+  process.stdout.write("\x1b[16t\x1b[14t\x1b[?2;1S\x1b[>q\x1b[c")
+  const until = Date.now() + 1500
+  while (Date.now() < until && !/\x1b\[\?[\d;]+c/.test(raw)) await new Promise((r) => setTimeout(r, 20))
+  await new Promise((r) => setTimeout(r, 100))
+  process.stdin.off("data", onData)
+  process.stdin.setRawMode(false)
+  process.stdin.pause()
+  const r = parseReplies(raw)
+  const profile = detectTerminal(process.env, r.xtversion ?? "")
+  const cols = process.stdout.columns
+  const rows = process.stdout.rows
+  const geometry = r.geometry ? { ...r.geometry, cols, rows } : null
+  const reported = r.cell ?? { w: 0, h: 0 }
+  const cell = exactCell(profile, reported, geometry) ?? (r.cell ?? { w: 10, h: 20 })
+  const env = process.env
+  const kitty = !env.TMUX && !env.STY && (env.TERM === "xterm-kitty" || env.TERM === "xterm-ghostty")
+  const sixel = !!r.da1?.includes("4") && profile.images === "probe" && !kitty
+  const iterm = profile.images === "iterm" && itermImagesOk(env, r.xtversion ?? "")
+  const report = { profile, cellPx: cell, reported, geometry, sixel: !!r.da1?.includes("4"), kitty, xtversion: r.xtversion ?? "", images: (kitty ? "kitty" : sixel ? "sixel" : iterm ? "iterm" : "cells") as "kitty" | "sixel" | "iterm" | "cells" }
+  const escaped = JSON.stringify(raw).slice(1, -1).replaceAll("\\u001b", "ESC")
+  if (json) {
+    process.stdout.write(JSON.stringify({ ...report, profile: profile.id, size: { cols, rows }, window: r.window ?? null, da1: r.da1 ?? null, replies: raw, platform: process.platform }, null, 2) + "\n")
+    return 0
+  }
+  const lines = [...terminalLines(report), `window: ${r.window ? `${r.window.w}×${r.window.h} px` : "CSI 14t not answered"} for ${cols}×${rows} cells; DA1 ${r.da1 ? r.da1.join(";") : "not answered"}`, `replies: ${escaped || "(none)"}`]
+  process.stdout.write(lines.join("\n") + "\n")
+  return 0
+}
+
 async function doctor(args: string[]): Promise<number> {
+  if (args.includes("--terminal")) return doctorTerminal(args.includes("--json"))
   const { cookieHeader } = await import("./auth.ts")
   const { checks, passes } = await import("./doctor.ts")
   const { detectTier } = await import("./tier.ts")
@@ -178,7 +227,8 @@ const USAGE = `Usage:
   ytm view home|search|library|playlists|liked|queue|explore|now
   ytm panel visualizer|queue|sidebar|hints|eq [on|off] | windows | fullscreen | viz [<mode>] | viz-overlay
   ytm arcade [scores|keys <keys>|calibrate]  the rhythm mode (J in the player), its bests, the audio offset
-  ytm fonts install | keys --debug | dev components [--print]
+  ytm fonts install | keys --debug | dev components [--print] | dev keycaps
+  ytm doctor --terminal       what ytm detects about this terminal (profile, cell px, images)
   ytm daemon [--detach] | mcp | agent install|uninstall | --version
   Every command: --json prints raw results; --agent calls as an agent (with --user-asked when the
   user asked, --reason "..." to say why). YTM_DEMO=1 shows a made-up library (no sign-in).
@@ -255,8 +305,16 @@ async function main(): Promise<number> {
       return agentCommand(rest)
     }
     case "dev": {
+      if (rest[0] === "keycaps") {
+        if (!process.stdout.isTTY) {
+          process.stderr.write("Usage: ytm dev keycaps (in a terminal)\n")
+          return 2
+        }
+        const { start } = await import("./tui/app.ts")
+        return start({ devKeycaps: true })
+      }
       if (rest[0] !== "components") {
-        process.stderr.write("Usage: ytm dev components [--print] [--cols N]\n")
+        process.stderr.write("Usage: ytm dev components [--print] [--cols N] | dev keycaps\n")
         return 2
       }
       const { loadUi } = await import("./ui/settings.ts")

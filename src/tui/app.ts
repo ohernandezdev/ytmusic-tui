@@ -25,7 +25,9 @@ import { imageEngine } from "../ui/engine.ts"
 import { IconImages } from "../ui/icons/raster.ts"
 import { ByteLru } from "../art.ts"
 import { nerdFontInstalled, nerdMonoAvailable } from "../fonts.ts"
-import { colorDepth, detectTerminal, fontTipOf, FRAME_SETTINGS, type FrameSetting, frameStyle, parseXtversion } from "../ui/terminal.ts"
+import { macGlyph } from "../ui/glyphs.ts"
+import { encodeIterm } from "../ui/iterm.ts"
+import { colorDepth, detectTerminal, exactCell as exactCellOf, fontTipOf, FRAME_SETTINGS, type FrameSetting, frameStyle, itermImagesOk, parseXtversion, type TerminalReport, terminalLines } from "../ui/terminal.ts"
 import { encodeSixel, fitPixels } from "../ui/sixel.ts"
 import { KittyStore } from "../ui/kitty-store.ts"
 import type { Onset } from "../arcade/chart.ts"
@@ -91,6 +93,10 @@ export interface Ytm {
   sixelSupported: () => void
   /** The terminal's XTVERSION reply (CSI > q): its name and version. */
   terminalVersion: (name: string) => void
+  /** XTSMGRAPHICS' sixel geometry answer (CSI ? 2 ; 0 ; w ; h S): xterm.js' canvas in px. */
+  graphicsGeometry: (w: number, h: number) => void
+  /** What ytm detected about its terminal (`ytm doctor --terminal`, the keycaps screen). */
+  terminalReport: () => TerminalReport
   /** The sixel bytes to write after the frame tui just wrote. */
   takeSixel: () => string
 }
@@ -99,6 +105,8 @@ export interface YtmOptions {
   onQuit?: () => void
   /** Open with Arcade on (`ytm arcade`). */
   arcade?: boolean
+  /** `ytm dev keycaps`: the keycaps, buttons and transport sheet instead of the player. */
+  devKeycaps?: boolean
 }
 
 export function createYtm(options: YtmOptions = {}): Ytm {
@@ -109,6 +117,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   let nerdOk = ui.icons === "nerd" ? nerdFontInstalled() : ui.icons === "auto" ? nerdMonoAvailable() : false
   // The terminal's profile (odd/tasks/terminal-profiles.md); XTVERSION refines it when it answers.
   let terminal = detectTerminal(process.env)
+  /** The terminal's XTVERSION reply ("" until it answers). */
+  let xtversionName = ""
   const depth = () => colorDepth(process.env, terminal)
   const iconSet = (): IconSet => ((ui.icons === "nerd" || ui.icons === "auto") && nerdOk ? "nerd" : "unicode")
   const s: State = {
@@ -185,8 +195,10 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   const surfaces = new Surfaces()
   const kittyStore = new KittyStore(Number(process.env.YTM_KITTY_BUDGET) > 0 ? Number(process.env.YTM_KITTY_BUDGET) * 1048576 : undefined)
   const pixImage = (key: string, cols: number, rows: number, draw: (w: number, h: number) => Uint8Array | null): Image | null => {
-    const w = Math.max(4, Math.round(cols * cellPx.w * 2))
-    const h = Math.max(4, Math.round(rows * cellPx.h * 2))
+    // Whole px a cell (the drawers crop by cell: a fractional cell, xterm.js' 8.66 px, would shear
+    // them); the sixel path then fits the image to the cells' exact px.
+    const w = Math.max(4, cols * Math.round(cellPx.w * 2))
+    const h = Math.max(4, rows * Math.round(cellPx.h * 2))
     const k = `${key}|${w}x${h}`
     const found = pixImages.get(k)
     if (found) return found
@@ -1284,6 +1296,11 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   // ── Keys ─────────────────────────────────────────────────────────────────
   function keys(key: Key): boolean {
     if (key.event === "release") return false
+    // `ytm dev keycaps`: a sheet to look at; q, Esc or Ctrl+C close it.
+    if (options.devKeycaps && key.name !== "mouse" && key.name !== "focus" && key.name !== "blur") {
+      if (key.name === "escape" || (key.name === "char" && (key.text === "q" || (key.ctrl && key.text.toLowerCase() === "c")))) close()
+      return true
+    }
     if (key.name === "mouse") return mouse(key)
     if (key.name === "focus" || key.name === "blur") {
       focusChanged(key.name === "focus")
@@ -2396,9 +2413,11 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   /** Level 2: sixel, when the terminal says it has it (DA1 attribute 4) and kitty isn't there. */
   let sixelOk = false
   // The profile can rule images out (Terminal.app, tmux, Alacritty), whatever DA1 says.
-  const sixel = (): boolean => (ui.images === "auto" || ui.images === "sixel") && sixelOk && !kitty() && terminal.images !== "none"
+  const sixel = (): boolean => (ui.images === "auto" || ui.images === "sixel") && sixelOk && !kitty() && terminal.images === "probe"
+  /** iTerm2 3.5+: its inline images (OSC 1337), sent like sixel (after the frame, erased the same). */
+  const iterm = (): boolean => (ui.images === "auto" || ui.images === "iterm") && terminal.images === "iterm" && itermImagesOk(process.env, xtversionName)
   /** Images of any kind (covers, thumbnails, icons). */
-  const images = () => kitty() || sixel()
+  const images = () => kitty() || sixel() || iterm()
   // sixel and iTerm2 aren't drawable through tui: they fall back to sextants (DESIGN-ISSUES #12).
   // Fonts without sextants (Terminal.app): half blocks unless a cell engine is chosen.
   const engine = (): CellEngine | null => (ui.images === "off" ? null : ui.images === "half" ? "half" : ui.images === "octant" ? "octant" : ui.images === "sextant" || terminal.sextants ? "sextant" : "half")
@@ -2444,47 +2463,102 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   let visibleViz = false
   /** The terminal's cell size in pixels (CSI 16t), for images. */
   const cellPx = { w: 10, h: 20 }
+  /** CSI 16t's answer as it came: xterm.js and Orca round the cell to whole px. */
+  const reported = { w: 0, h: 0 }
+  /** XTSMGRAPHICS' sixel geometry (CSI ? 2 ; 1 S): xterm.js' addon-image answers its canvas in css px. */
+  let geometry: { w: number; h: number; cols: number; rows: number } | null = null
+  /**
+   * xterm.js (Orca, VS Code) places a sixel pixel per css px over cells of a fractional width (SF
+   * Mono 14: 8.66 px) but says 9 to CSI 16t: an image sized from 9 overruns its cells by a third of
+   * a px a cell (a 100-cell row outline: 4 cells). Its canvas size over the grid gives the cell
+   * exactly; trusted when it agrees with CSI 16t to the px (xterm's own XTSMGRAPHICS is a limit).
+   */
+  function exactCell(): void {
+    const exact = exactCellOf(terminal, reported, geometry)
+    if (!exact || (cellPx.w === exact.w && cellPx.h === exact.h)) return
+    cellPx.w = exact.w
+    cellPx.h = exact.h
+    // Every image is placed again at the new size (its key holds the cell), the old ones erased.
+    redraw()
+  }
 
   // ── Sixel (level 2) ─────────────────────────────────────────────────────
   /** What the last frame sent, by placement; what goes out after the next frame's bytes. */
-  let sixelPlaced = new Map<string, { x: number; y: number; w: number; h: number }>()
+  let sixelPlaced = new Map<string, { x: number; y: number; w: number; h: number; pw: number; ph: number }>()
   let sixelOut = ""
   const sixelCache = new Map<string, string>()
   function queueSixel(): void {
-    const now = new Map<string, { x: number; y: number; w: number; h: number; image: (typeof canvas.placed)[number]["image"] }>()
-    for (const im of canvas.placed) now.set(`${im.image.id}|${im.x},${im.y},${im.w}x${im.h}`, im)
-    // First erase the images that are gone (tui won't rewrite cells it thinks unchanged)…
+    type Rect = { x: number; y: number; w: number; h: number }
+    const now = new Map<string, Rect & { image: (typeof canvas.placed)[number]["image"] }>()
+    for (const im of canvas.placed) now.set(`${im.image.id}|${im.x},${im.y},${im.w}x${im.h}|${cellPx.w}x${cellPx.h}`, im)
+    const pxOf = (im: Rect) => ({ pw: Math.max(1, Math.round((im.x + im.w) * cellPx.w) - Math.round(im.x * cellPx.w)), ph: Math.max(1, Math.round((im.y + im.h) * cellPx.h) - Math.round(im.y * cellPx.h)) })
+    // What an image really covers: xterm.js (Orca, VS Code) answers CSI 16t with the cell rounded
+    // (SF Mono 14: 8.66 px said 9), and addon-image places a sixel over ceil(px / cell) cells, so
+    // an image can claim one column and one row more than ytm drew it in (its spill).
+    const spill = (r: Rect): Rect => ({ x: r.x, y: r.y, w: r.w + 1, h: r.h + 1 })
+    const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+    // First erase the images that are gone, spill included (tui won't rewrite cells it thinks
+    // unchanged), then draw those cells again from the canvas: the erase runs after tui wrote this
+    // frame's text, which may already sit there (a hint bar whose keycaps moved).
     let out = ""
-    const erased: { x: number; y: number; w: number; h: number }[] = []
+    const erased: Rect[] = []
     for (const [key, r] of sixelPlaced) {
       if (now.has(key)) continue
-      erased.push(r)
-      for (let y = r.y; y < r.y + r.h; y++) {
-        const bg = canvas.bg[y * canvas.cols + r.x] ?? 0
-        out += `\x1b[${y + 1};${r.x + 1}H\x1b[48;2;${(bg >> 16) & 255};${(bg >> 8) & 255};${bg & 255}m\x1b[${r.w}X`
+      // Sent at another cell size, it covers ceil(px / cell) cells now, plus the spill.
+      const e = spill({ x: r.x, y: r.y, w: Math.max(r.w, Math.ceil(r.pw / cellPx.w)), h: Math.max(r.h, Math.ceil(r.ph / cellPx.h)) })
+      erased.push(e)
+      for (let y = e.y; y < Math.min(canvas.rows, e.y + e.h); y++) {
+        const w = Math.min(e.w, canvas.cols - e.x)
+        if (w <= 0) continue
+        const bg = canvas.bg[y * canvas.cols + e.x] ?? 0
+        out += `\x1b[${y + 1};${e.x + 1}H\x1b[48;2;${(bg >> 16) & 255};${(bg >> 8) & 255};${bg & 255}m\x1b[${w}X`
+        out += canvas.ansiCells(e.x, y, w)
       }
     }
     // …then send every image that is new, moved, had text drawn over it (which erases sixel
-    // pixels) or sits where an erase just ran: a hover swaps an icon for another in the same
-    // cells, and erasing after sending would wipe the new one.
-    const overlaps = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
-    for (const [key, im] of now) {
-      if (sixelPlaced.has(key) && !canvas.changed(im) && !erased.some((r) => overlaps(r, im))) continue
-      const pw = Math.round(im.w * cellPx.w)
-      const ph = Math.round(im.h * cellPx.h)
+    // pixels), sits where an erase just ran (a hover swaps an icon for another in the same cells,
+    // and erasing after sending would wipe the new one), or under the spill of one being sent (its
+    // first column replaced by that spill): until nothing more joins.
+    const send = new Set<string>()
+    for (const [key, im] of now) if (!sixelPlaced.has(key) || canvas.changed(im) || erased.some((r) => overlaps(r, im))) send.add(key)
+    for (let grew = true; grew; ) {
+      grew = false
+      for (const [key, im] of now) {
+        if (send.has(key)) continue
+        if ([...send].some((k) => overlaps(spill(now.get(k)!), im))) {
+          send.add(key)
+          grew = true
+        }
+      }
+    }
+    // Top-left first: a later image's tiles replace the spill of an earlier one, never the reverse.
+    const order = [...send].map((k) => now.get(k)!).sort((a, b) => a.y - b.y || a.x - b.x)
+    for (const im of order) {
+      // Sized from the cell grid's own pixel edges: with a fractional cell (Orca's SF Mono 14: 8.66
+      // px) slices side by side meet without a gap, and none reaches past its last cell by ≥ 1 px.
+      const { pw, ph } = pxOf(im)
       const ck = `${im.image.id}|${pw}x${ph}`
       let seq = sixelCache.get(ck)
       if (!seq) {
         const bg = canvas.bg[im.y * canvas.cols + im.x] ?? 0
-        seq = encodeSixel(fitPixels(im.image, pw, ph, bg), pw, ph, bg)
+        // iTerm2 stretches the image to the cells itself: drawn at the image's own px (2× the cell).
+        seq = iterm() ? encodeIterm(im.image.pixels, im.image.width, im.image.height, im.w, im.h, bg) : encodeSixel(fitPixels(im.image, pw, ph, bg), pw, ph, bg)
         sixelCache.set(ck, seq)
         if (sixelCache.size > 200) sixelCache.delete(sixelCache.keys().next().value!)
       }
       out += `\x1b[${im.y + 1};${im.x + 1}H${seq}`
     }
-    sixelPlaced = new Map([...now].map(([k, im]) => [k, { x: im.x, y: im.y, w: im.w, h: im.h }]))
+    sixelPlaced = new Map([...now].map(([k, im]) => [k, { x: im.x, y: im.y, w: im.w, h: im.h, ...pxOf(im) }]))
     // Saved and restored around it: the cursor and the colors tui left.
     if (out) sixelOut += `\x1b7${out}\x1b8`
+  }
+  /** The sheet's line about the terminal (`ytm dev keycaps`): what `ytm doctor --terminal` prints. */
+  function keycapsInfo(): string[] {
+    const r = report()
+    return terminalLines(r)
+  }
+  function report(): TerminalReport {
+    return { profile: terminal, cellPx: { ...cellPx }, reported: { ...reported }, geometry, sixel: sixelOk, kitty: kitty(), xtversion: xtversionName, images: kitty() ? "kitty" : sixel() ? "sixel" : iterm() ? "iterm" : "cells" }
   }
   let terrainWasOn = false
   let lastView = performance.now()
@@ -2614,6 +2688,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       },
       focused: (what) => (what === "list" ? s.focus === "list" || s.focus === "search" : s.focus === what),
       arcade: arcadeView(now),
+      keycaps: options.devKeycaps ? keycapsInfo() : null,
     }
     canvas.begin(W, H)
     menuFns = new WeakSet()
@@ -2636,13 +2711,16 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     lastFit = new Map(Object.entries(s.lists).map(([id, l]) => [id, Math.max(1, l.fit ?? 10)]))
     // 16 colors: terminals show bold dark text in its bright variant (black → grey): no bold there.
     if (depth() === "16") canvas.unboldDark(BASIC_16.slice(0, 8))
-    canvas.imageMode = sixel() ? "sixel" : "kitty"
+    // iTerm2's inline images go out the sixel way (after the frame, erased by ytm).
+    canvas.imageMode = sixel() || iterm() ? "sixel" : "kitty"
     // Kitty: the deletes that keep the terminal's image storage bounded go out before this
     // frame's images (a placement never outlives its image: kitty-store.ts).
     if (canvas.imageMode === "kitty" && kitty()) {
       const pre = kittyStore.frame(canvas.images.map((i) => i.image)) + surfaces.frame()
       if (pre) process.stdout.write(pre)
     }
+    // macOS terminals: only what their fonts draw (src/ui/glyphs.ts).
+    if (terminal.glyphs === "mac") canvas.mapGlyphs(macGlyph)
     canvas.flush(f)
     if (canvas.imageMode === "sixel") queueSixel()
     canvas.settle()
@@ -2737,6 +2815,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       redraw()
     },
     terminalVersion: (name: string) => {
+      xtversionName = name
       const next = detectTerminal(process.env, name)
       if (next.id === terminal.id) return
       terminal = next
@@ -2749,12 +2828,23 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     },
     cellPixels: (w: number, h: number) => {
       if (w > 0 && h > 0) {
+        reported.w = w
+        reported.h = h
         cellPx.w = w
         cellPx.h = h
+        exactCell()
       }
     },
+    graphicsGeometry: (w: number, h: number) => {
+      geometry = { w, h, cols: process.stdout.columns || W, rows: process.stdout.rows || H }
+      exactCell()
+    },
+    terminalReport: report,
   }
 }
+
+/** The cell's size in pixels (CSI 16t) and the sixel geometry (XTSMGRAPHICS, read). */
+const CELL_QUERIES = "\x1b[16t\x1b[?2;1S"
 
 /** What tui writes for a frame identical to the last one. */
 const UNCHANGED_FRAME = "\x1b[?2026h\x1b[?25l\x1b[?2026l"
@@ -2764,7 +2854,7 @@ const FOCUS_IN = "\x1b[I"
 const FOCUS_OUT = "\x1b[O"
 
 /** stdin for tui, minus the focus reports, which go to `onFocus` (C11: blurred ≤ 20 fps). */
-export function focusInput(stdin: NodeJS.ReadStream, onFocus: (focused: boolean) => void, onCellSize?: (w: number, h: number) => void, onSixel?: () => void, onVersion?: (name: string) => void): NodeJS.ReadStream {
+export function focusInput(stdin: NodeJS.ReadStream, onFocus: (focused: boolean) => void, onCellSize?: (w: number, h: number) => void, onSixel?: () => void, onVersion?: (name: string) => void, onGeometry?: (w: number, h: number) => void): NodeJS.ReadStream {
   const wrapped = new Map<(chunk: Uint8Array) => void, (chunk: Buffer) => void>()
   const proxy = {
     isTTY: stdin.isTTY,
@@ -2789,6 +2879,16 @@ export function focusInput(stdin: NodeJS.ReadStream, onFocus: (focused: boolean)
         if (version) {
           onVersion?.(version.name)
           text = text.replace(version.match, "")
+          if (!text) return
+          chunk = Buffer.from(text, "latin1")
+        }
+        // The answer to XTSMGRAPHICS (CSI ? 2 ; 1 S): ESC [ ? 2 ; status ; width ; height S.
+        // Any XTSMGRAPHICS reply is cut out (an error carries 1 or 3 fields): only a success counts.
+        const geo = /\x1b\[\?\d+(?:;\d*)*S/.exec(text)
+        if (geo) {
+          const f = geo[0].slice(3, -1).split(";")
+          if (f[0] === "2" && f[1] === "0" && Number(f[2]) > 0 && Number(f[3]) > 0) onGeometry?.(Number(f[2]), Number(f[3]))
+          text = text.replace(geo[0], "")
           if (!text) return
           chunk = Buffer.from(text, "latin1")
         }
@@ -2866,18 +2966,22 @@ function throttledOutput(out: NodeJS.WriteStream, after: () => string = () => ""
 }
 
 /** Runs the player until q q (closes the UI; music keeps playing) or Q (stops it). */
-export async function start(opts: { arcade?: boolean } = {}): Promise<number> {
+export async function start(opts: { arcade?: boolean; devKeycaps?: boolean } = {}): Promise<number> {
   // A14: signed out (and not the demo), say so before the UI.
   if (!hasCookies() && !DEMO) process.stdout.write(t("exit.signedOut") + "\n")
   let app: ReturnType<typeof runApp> | null = null
-  const ytm = createYtm({ onQuit: () => app?.exit(0), arcade: opts.arcade })
-  app = runApp({ ...ytm.options, output: throttledOutput(process.stdout, () => ytm.takeSixel()) as never, input: focusInput(process.stdin, (f) => ytm.focusChanged(f), (w, h) => ytm.cellPixels(w, h), () => ytm.sixelSupported(), (name) => ytm.terminalVersion(name)) as never })
+  const ytm = createYtm({ onQuit: () => app?.exit(0), arcade: opts.arcade, devKeycaps: opts.devKeycaps })
+  app = runApp({ ...ytm.options, output: throttledOutput(process.stdout, () => ytm.takeSixel()) as never, input: focusInput(process.stdin, (f) => ytm.focusChanged(f), (w, h) => ytm.cellPixels(w, h), () => ytm.sixelSupported(), (name) => ytm.terminalVersion(name), (w, h) => ytm.graphicsGeometry(w, h)) as never })
   // Focus reporting on (C11: a window in the background draws at ≤ 20 fps).
   // …and ask for the cell's size in pixels (images are decoded to fit it).
   // …the cell's size in pixels, and the device attributes (sixel); sixel leaves the cursor right of
   // an image instead of scrolling (8452).
   // …and the terminal's name and version (XTVERSION), which refines its profile.
-  if (process.stdout.isTTY) process.stdout.write("\x1b[?1004h\x1b[16t\x1b[>q\x1b[c\x1b[?8452h")
+  // …and the sixel geometry (XTSMGRAPHICS): xterm.js answers its canvas, the exact cell over the grid.
+  if (process.stdout.isTTY) process.stdout.write(`\x1b[?1004h${CELL_QUERIES}\x1b[>q\x1b[c\x1b[?8452h`)
+  // A new size (a font zoom changes the cell too): ask again.
+  const requery = () => process.stdout.isTTY && process.stdout.write(CELL_QUERIES)
+  process.stdout.on("resize", requery)
   const end = () => {
     ytm.dispose()
     app?.exit(0)
@@ -2885,6 +2989,7 @@ export async function start(opts: { arcade?: boolean } = {}): Promise<number> {
   process.once("SIGTERM", end)
   process.once("SIGHUP", end)
   const code = await app.done()
+  process.stdout.off("resize", requery)
   if (process.stdout.isTTY) process.stdout.write("\x1b[?1004l\x1b[?8452l")
   // A15: the music keeps playing; say so after the alternate screen is gone.
   const message = ytm.exitMessage()

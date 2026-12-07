@@ -106,6 +106,8 @@ export interface VM {
   focused: (what: string) => boolean
   /** The Arcade when it's open (it takes the screen). */
   arcade: ArcadeView | null
+  /** `ytm dev keycaps`: the sheet (it takes the screen) and its lines about the terminal. */
+  keycaps: string[] | null
 }
 
 export type { Rect }

@@ -53,7 +53,7 @@ test("XTVERSION replies are found and cut out of the input", () => {
   assert.equal(parseXtversion("plain"), null)
 })
 
-test("macOS profiles: Terminal.app has no sextants (half-block covers), iTerm2 keeps cells", () => {
+test("macOS profiles: Terminal.app has no sextants (half-block covers), iTerm2 its inline images; both SF Mono ∩ Menlo glyphs", () => {
   const apple = detectTerminal({ TERM: "xterm-256color", TERM_PROGRAM: "Apple_Terminal" }, "", "darwin")
   assert.equal(apple.id, "apple")
   assert.equal(apple.sextants, false)
@@ -62,7 +62,11 @@ test("macOS profiles: Terminal.app has no sextants (half-block covers), iTerm2 k
   assert.equal(colorDepth({ TERM: "xterm-256color", COLORTERM: "truecolor" }, apple), "truecolor")
   const iterm = detectTerminal({ TERM: "xterm-256color", LC_TERMINAL: "iTerm2" }, "", "darwin")
   assert.equal(iterm.id, "iterm")
-  assert.equal(iterm.images, "none", "its sixel places unlike xterm's: cells until a Mac shows it right")
+  assert.equal(iterm.images, "iterm", "OSC 1337, not its sixel (which places unlike xterm's)")
+  assert.equal(iterm.sextants, false, "Menlo has no sextants: \"?\" boxes in the owner's iTerm2")
+  assert.equal(apple.glyphs, "mac")
+  assert.equal(iterm.glyphs, "mac")
+  assert.equal(PROFILES.ghostty.glyphs, "any")
   assert.equal(colorDepth({ TERM: "xterm-256color" }, iterm), "truecolor")
   assert.equal(PROFILES.ghostty.sextants, true)
 })

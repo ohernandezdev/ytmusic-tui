@@ -251,6 +251,12 @@ export const en = {
   "eq.db": "{db} dB",
 
   "gallery.title": "Components",
+  "dev.keycaps.title": "ytm dev keycaps",
+  "dev.keycaps.panel": "hint panel (Desktop)",
+  "dev.keycaps.bar": "hint bar (1 row)",
+  "dev.keycaps.buttons": "buttons: big (images where shown) · boxed · bare",
+  "dev.keycaps.icons": "transport icons: shuffle prev play pause next repeat",
+  "dev.keycaps.transport": "transport",
   "gallery.state.normal": "Normal",
   "gallery.state.hover": "Hover/Focus",
   "gallery.state.active": "Active",

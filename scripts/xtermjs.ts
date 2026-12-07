@@ -53,6 +53,12 @@ export interface XtermJsOptions {
   rows: number
   env: Record<string, string | undefined>
   fontSize?: number
+  /** CSS font-family (default DejaVu Sans Mono, Linux Orca's). */
+  fontFamily?: string
+  /** A font file loaded as that family first (e.g. SF Mono, macOS Orca's default). */
+  fontFile?: string
+  /** devicePixelRatio (2: a Retina Mac). */
+  dpr?: number
 }
 
 export class XtermJs {
@@ -63,6 +69,8 @@ export class XtermJs {
   private queue: Buffer[] = []
   private writing = false
   private lastOutput = Date.now()
+  /** Output held back from the reference terminal: an image block not closed yet. */
+  private refHeld = ""
   /** Cell size in px, as xterm.js measured it. */
   cell = { w: 0, h: 0 }
 
@@ -87,22 +95,27 @@ export class XtermJs {
     const xtermCss = readFileSync(require.resolve("@xterm/xterm/css/xterm.css"), "utf8")
     const imageJs = readFileSync(require.resolve("@xterm/addon-image/lib/addon-image.js"), "utf8")
     this.browser = await chromium.launch({ executablePath: shell, args: ["--font-render-hinting=none"] })
-    this.page = await this.browser.newPage({ deviceScaleFactor: 1, viewport: { width: 2600, height: 1600 } })
+    this.page = await this.browser.newPage({ deviceScaleFactor: o.dpr ?? 1, viewport: { width: 2600, height: 1600 } })
     await this.page.exposeFunction("ptyWrite", (data: string) => this.relay?.stdin?.write(Buffer.from(data, "binary")))
-    await this.page.setContent(`<!doctype html><html><head><style>${xtermCss} body{margin:0;background:#000} #t{display:inline-block}</style></head><body><div id="t"></div><script>${xtermJs}</script><script>${imageJs}</script></body></html>`)
+    const face = o.fontFile ? `@font-face{font-family:'${o.fontFamily}';src:url(data:font/otf;base64,${readFileSync(o.fontFile).toString("base64")})}` : ""
+    await this.page.setContent(`<!doctype html><html><head><style>${face}${xtermCss} body{margin:0;background:#000} #t{display:inline-block}</style></head><body><div id="t"></div><script>${xtermJs}</script><script>${imageJs}</script></body></html>`)
+    if (o.fontFile) await this.page.evaluate((f) => (document as any).fonts.load(`14px '${f}'`), o.fontFamily!)
     this.cell = await this.page.evaluate(
-      ({ cols, rows, fontSize }) => {
+      ({ cols, rows, fontSize, fontFamily }) => {
         const w = window as any
-        const term = new w.Terminal({ cols, rows, fontFamily: "'DejaVu Sans Mono', monospace", fontSize, lineHeight: 1, customGlyphs: true, allowProposedApi: true, windowOptions: { getCellSizePixels: true, getWinSizePixels: true }, theme: { background: "#000000", cursor: "#000000" } })
+        const term = new w.Terminal({ cols, rows, fontFamily, fontSize, lineHeight: 1, customGlyphs: true, allowProposedApi: true, windowOptions: { getCellSizePixels: true, getWinSizePixels: true }, theme: { background: "#000000", cursor: "#000000" } })
         term.loadAddon(new w.ImageAddon.ImageAddon({ sixelSupport: true, iipSupport: true }))
         term.open(document.getElementById("t"))
         term.onData((d: string) => w.ptyWrite(d))
         term.onBinary((d: string) => w.ptyWrite(d))
         w.term = term
+        // The reference: the same output without ytm's image blocks (ESC 7 … ESC 8 around sixel and
+        // its erases), never shown: its text is what tui wrote, whatever the images did to it.
+        w.ref = new w.Terminal({ cols, rows, allowProposedApi: true })
         const dims = term._core._renderService.dimensions.css.cell
         return { w: dims.width, h: dims.height }
       },
-      { cols: o.cols, rows: o.rows, fontSize: o.fontSize ?? 14 },
+      { cols: o.cols, rows: o.rows, fontSize: o.fontSize ?? 14, fontFamily: o.fontFamily ? `'${o.fontFamily}', monospace` : "'DejaVu Sans Mono', monospace" },
     )
     const relay = join(this.dir, "relay.py")
     writeFileSync(relay, RELAY)
@@ -121,13 +134,52 @@ export class XtermJs {
       while (this.queue.length) {
         const chunk = Buffer.concat(this.queue.splice(0))
         const data = chunk.toString("base64")
-        await this.page.evaluate((d) => new Promise<void>((r) => (window as any).term.write(Uint8Array.from(atob(d), (c) => c.charCodeAt(0)), () => r())), data)
+        const ref = Buffer.from(this.textOnly(chunk.toString("latin1")), "latin1").toString("base64")
+        await this.page.evaluate(
+          ([d, t]) =>
+            Promise.all([
+              new Promise<void>((r) => (window as any).term.write(Uint8Array.from(atob(d!), (c) => c.charCodeAt(0)), () => r())),
+              new Promise<void>((r) => (window as any).ref.write(Uint8Array.from(atob(t!), (c) => c.charCodeAt(0)), () => r())),
+            ]),
+          [data, ref],
+        )
       }
     } catch {
       // The page closed.
     } finally {
       this.writing = false
     }
+  }
+
+  /** The output minus ytm's image blocks (ESC 7 … ESC 8); an unfinished block waits for its end. */
+  private textOnly(text: string): string {
+    let s = this.refHeld + text
+    this.refHeld = ""
+    let out = ""
+    for (;;) {
+      const a = s.indexOf("\x1b7")
+      if (a < 0) break
+      const b = s.indexOf("\x1b8", a)
+      if (b < 0) {
+        this.refHeld = s.slice(a)
+        s = s.slice(0, a)
+        break
+      }
+      out += s.slice(0, a)
+      s = s.slice(b + 2)
+    }
+    return out + s
+  }
+
+  /** What tui wrote, row by row (the reference terminal: no image or image erase touched it). */
+  async intended(): Promise<string[]> {
+    return this.page.evaluate(() => {
+      const term = (window as any).ref
+      const b = term.buffer.active
+      const lines: string[] = []
+      for (let y = 0; y < term.rows; y++) lines.push(b.getLine(b.viewportY + y)?.translateToString(true) ?? "")
+      return lines
+    })
   }
 
   /** Waits `ms`, then until the output has been quiet for `quiet` ms (at most `ms` more). */

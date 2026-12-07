@@ -43,12 +43,14 @@ import { cardRows, contentPanel, panelHeader, mobileCard, tabletCard, eqPanel, f
 import type { VM } from "./vm.ts"
 import { hintBar } from "../../ui/components/keycap.ts"
 import { arcadeArea } from "../../ui/components/arcade.ts"
+import { keycapsSheet } from "./keycaps.ts"
 
 const PRESET_NAMES = PRESETS.map((p) => p.name)
 
 /** Draws the whole screen for the VM's layout. */
 export function drawScreen(v: VM): void {
   clearRect(v.ctx, { x: 0, y: 0, w: v.W, h: v.H }, v.ctx.tk.bg)
+  if (v.keycaps) return keycapsSheet(v, v.keycaps)
   if (v.arcade) {
     // The Arcade takes the screen: the shell and the status bar, the game inside.
     const roomy = v.layout === "desktop" || v.layout === "laptop" || v.layout === "tablet" || v.layout === "mobile"

@@ -97,8 +97,9 @@ Line numbers are on this branch (feat/macos); "was" points at main before it.
 | # | Terminal (TERM_PROGRAM / TERM) | Colors | Images | Notes |
 |---|---|---|---|---|
 | X1 | Terminal.app (`Apple_Terminal` / xterm-256color) | No COLORTERM → the renderer (tui `colorDepthOf`) uses 256 colors. macOS 26 Terminal is reported to draw 24-bit color, but reports conflict by build (466 vs 470) and nothing confirms it sets COLORTERM. | No kitty, no sixel → sextants. | Owner checks `echo $COLORTERM $TERM_PROGRAM_VERSION` (§5). |
-| X2 | Terminal.app | | Menlo and SF Mono lack the sextant block (U+1FB00) and octants (U+1CD00): CoreText fallback may draw them from another font, with a different width or not at all. PLAUSIBLE. | Profile suggestion: `half` (▀, in Menlo) for Apple_Terminal until the screenshot says sextants look right. |
-| X3 | iTerm2 (`iTerm.app`, LC_TERMINAL=iTerm2 / xterm-256color) | COLORTERM=truecolor | DA1 advertises sixel (attribute 4), so `auto` picks sixel; recent reports say its sixel doesn't move the cursor like xterm's. Its own protocol is OSC 1337 inline images (the `iterm` setting, not drawn yet). | Needs the Mac: the cover in `auto`. |
+| X2 | Terminal.app | | CONFIRMED (owner capture 2026-12-07): no macOS font has the legacy-computing blocks (U+1FB00…) or octants: "?" boxes on the button sides, the pause, shuffle/repeat, the waveform and the meters. | Profile `glyphs: "mac"`: only SF Mono ∩ Menlo (their cmaps, test/fixtures/macos-fonts.json), braille, Nerd icons and song text (src/ui/glyphs.ts; test/macos-glyphs.test.ts). |
+| X3 | iTerm2 (`iTerm.app`, LC_TERMINAL=iTerm2 / xterm-256color) | COLORTERM=truecolor | Same "?" boxes as X2 (Menlo). Images: its own OSC 1337 inline images from 3.5 on (stretched to the cells, `doNotMoveCursor`), never its sixel. | Needs the Mac: §5 step 0. |
+| X10 | Orca's terminal (xterm.js + addon-image) | truecolor | CONFIRMED in xterm.js with SF Mono 14: CSI 16t says 9 px for an 8.66 px cell, so images overran their cells; erased images wiped the hint bar's new letters. ytm reads the exact cell from XTSMGRAPHICS and redraws erased cells. Homebrew's ffmpeg has no librsvg: icons fell back to glyphs; ytm now rasterizes them itself. | `npm run check:keycaps`. |
 | X4 | Ghostty (`ghostty` / xterm-ghostty) | truecolor | kitty graphics (same as Linux). | Same code path as the owner's Linux Ghostty. |
 | X5 | kitty (xterm-kitty) | truecolor | kitty graphics. | Same as Linux. |
 | X6 | WezTerm (`WezTerm` / xterm-256color) | truecolor | tui sends kitty only for kitty/Ghostty → sextants (sixel when DA1 says so). | Could be `sixel` by profile. |
@@ -167,6 +168,30 @@ Already Windows-neutral: `getuid?.()`, PATHEXT lookup, `isNode`, `windowsHide`, 
 `os.tmpdir()`, `path.join` everywhere, and check:macos rejects new Unix-only calls.
 
 ## 5. macOS test plan (owner, on the Mac)
+
+**0. Terminal check, first (2026-12-07; odd/tasks/macos-terminals.md).** In each of Orca's
+terminal, Terminal.app, iTerm2 and Ghostty, at 160×48 or larger, run:
+
+```sh
+echo "$TERM_PROGRAM $TERM_PROGRAM_VERSION $LC_TERMINAL $LC_TERMINAL_VERSION $COLORTERM"
+ffmpeg -hide_banner -decoders | grep -i svg    # empty: no librsvg (Homebrew's ffmpeg); ytm draws its icons itself
+ytm doctor --terminal                          # profile, cell px (CSI 16t vs exact), images, glyph set, raw replies
+ytm dev keycaps                                # every keycap, button and transport control; q closes
+```
+
+Screenshot the `ytm dev keycaps` sheet in each (`keycaps-orca.png`, `keycaps-terminal.png`,
+`keycaps-iterm.png`, `keycaps-ghostty.png`) and paste the `ytm doctor --terminal` output. What each
+should show:
+
+| Terminal | `doctor --terminal` | The sheet |
+|---|---|---|
+| Orca (xterm.js) | profile `xtermjs`, images `sixel`, cell e.g. `8.656×16` with "CSI 16t said 9×16" | Every key letter inside its rounded cap and the word after it whole; ♡ + ⋯ as images of one size; shuffle, prev, next, repeat images of one size; no slivers of old caps after Tab moves the focus. |
+| Terminal.app | profile `apple`, images `cells`, glyphs "SF Mono ∩ Menlo only" | No "?" boxes anywhere: button sides `▕ ▎`, the waveform and meters in `▀ ▄ █ ━`, covers in half blocks. |
+| iTerm2 | profile `iterm`, images `iterm` (3.5+; `cells` before) | Covers and thumbnails sharp (inline images), no "?" boxes, buttons as images. |
+| Ghostty | profile `ghostty`, images `kitty` | Same as Linux Ghostty. |
+
+Anything else is a finding: send the screenshot and the `doctor --terminal` lines. To compare by
+hand, `ytm config set images half` turns images off (back with `ytm config set images auto`).
 
 Use a terminal you don't mind changing settings in. Screenshots: ⌘⇧4, then Space, then click the
 window (keeps the window's own frame). Put them in `docs/screens/macos/` with the names below.

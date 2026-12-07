@@ -253,6 +253,12 @@ export const es: Record<StringId, string> = {
   "eq.db": "{db} dB",
 
   "gallery.title": "Componentes",
+  "dev.keycaps.title": "ytm dev keycaps",
+  "dev.keycaps.panel": "panel de atajos (Desktop)",
+  "dev.keycaps.bar": "barra de atajos (1 fila)",
+  "dev.keycaps.buttons": "botones: grandes (imágenes donde se ven) · en caja · sueltos",
+  "dev.keycaps.icons": "iconos de transporte: aleatorio anterior reproducir pausa siguiente repetir",
+  "dev.keycaps.transport": "transporte",
   "gallery.state.normal": "Normal",
   "gallery.state.hover": "Hover/Foco",
   "gallery.state.active": "Activo",

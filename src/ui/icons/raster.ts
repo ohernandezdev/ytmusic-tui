@@ -13,6 +13,7 @@ import type { Image } from "tui"
 import { ByteLru } from "../../art.ts"
 import { resolveTool } from "../../deps.ts"
 import { FILLED, LUCIDE } from "./lucide.ts"
+import { rasterIcon } from "./svg-raster.ts"
 
 const PARALLEL = 6
 
@@ -43,8 +44,13 @@ export class IconImages {
   private failed = new Map<string, { n: number; at: number }>()
   private queue: (() => Promise<void>)[] = []
   private running = 0
-  // SVG needs ffmpeg's librsvg: ytm's own ffmpeg has none (docs/PROVISIONING.md), so the glyphs stay.
+  // SVG needs ffmpeg's librsvg: ytm's own ffmpeg has none (docs/PROVISIONING.md), nor Homebrew's.
   private ffmpeg = ((r) => (r.source === "system" ? r.path : null))(resolveTool("ffmpeg"))
+  /**
+   * ffmpeg couldn't read an SVG (Homebrew's has no librsvg since 2026): the built-in rasterizer
+   * draws the icons from then on (svg-raster.ts; within 8 % of librsvg's ink).
+   */
+  private svgFailed = false
   private onReady: () => void
   private makeImage: (pixels: Uint8Array, width: number, height: number) => Image
 
@@ -69,7 +75,7 @@ export class IconImages {
     const mk = `${name}|${w}x${h}|${stroke}|${fill}`
     const found = this.masks.get(mk)
     if (found) return found
-    if (!this.ffmpeg || !LUCIDE[name] || this.pending.has(mk) || this.gaveUp(mk)) return null
+    if (!LUCIDE[name] || this.pending.has(mk) || this.gaveUp(mk)) return null
     this.pending.add(mk)
     this.queue.push(async () => {
       try {
@@ -110,7 +116,7 @@ export class IconImages {
       this.images.set(key, image, rgba.length)
       return image
     }
-    if (!this.ffmpeg || !LUCIDE[name] || this.pending.has(mk) || this.gaveUp(mk)) return null
+    if (!LUCIDE[name] || this.pending.has(mk) || this.gaveUp(mk)) return null
     this.pending.add(mk)
     this.queue.push(async () => {
       try {
@@ -155,6 +161,16 @@ export class IconImages {
   }
 
   private async render(name: string, w: number, h: number, color: number, bg: number, stroke = 1.75, fill = 0.9): Promise<Uint8Array> {
+    if (!this.ffmpeg || this.svgFailed) return tint(rasterIcon(LUCIDE[name]!, w, h, stroke, fill, FILLED.has(name)), color, bg)
+    try {
+      return await this.renderFfmpeg(name, w, h, color, bg, stroke, fill)
+    } catch {
+      this.svgFailed = true
+      return tint(rasterIcon(LUCIDE[name]!, w, h, stroke, fill, FILLED.has(name)), color, bg)
+    }
+  }
+
+  private async renderFfmpeg(name: string, w: number, h: number, color: number, bg: number, stroke: number, fill: number): Promise<Uint8Array> {
     const svg = iconSvg(name, w, h, color, bg, stroke, fill)!
     const dir = cacheDir()
     const id = createHash("sha1").update(svg).digest("hex")

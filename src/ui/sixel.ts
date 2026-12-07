@@ -21,8 +21,12 @@ export function fitPixels(img: Pixels, w: number, h: number, bg: number): Uint8A
   }
   if (!img.width || !img.height) return out
   const scale = Math.min(w / img.width, h / img.height)
-  const tw = Math.max(1, Math.round(img.width * scale))
-  const th = Math.max(1, Math.round(img.height * scale))
+  // Drawn for these cells (a slice, a button) at a cell size off by a fraction of a px: stretched to
+  // fill them exactly, else neighbouring slices would show a 1 px seam. Other shapes (a square cover
+  // in a 2:1 cell rect) keep theirs, centered.
+  const close = Math.abs((w / h) * (img.height / img.width) - 1) < 0.08
+  const tw = close ? w : Math.max(1, Math.round(img.width * scale))
+  const th = close ? h : Math.max(1, Math.round(img.height * scale))
   const ox = Math.floor((w - tw) / 2)
   const oy = Math.floor((h - th) / 2)
   for (let y = 0; y < th; y++) {
