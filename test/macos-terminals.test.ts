@@ -197,3 +197,30 @@ test("macOS transport without images: five equal boxes, glyphs from SF Mono or M
   for (const g of ["⇄", "◀◀", "▐ ▌", "▶▶", "↻"]) assert.ok(mid.includes(g), `${g} in ${mid}`)
   for (const c of [...row(0), ...row(1), ...row(2)]) if (c > 0x7e) assert.ok(macFontHas(c), `U+${c.toString(16)}`)
 })
+
+test("the owner's Orca replies (macOS, xterm.js 6.1): cell 8×16 px, xtermjs profile, sixel", async () => {
+  const line = "\x1b[6;16;8t\x1b[4;912;1488t\x1b[?2;0;1488;912S\x1bP>|xterm.js(6.1.0-beta.340)\x1b\\\x1b[?1;2;4c"
+  const r = parseReplies(line)
+  assert.deepEqual(r.cell, { w: 8, h: 16 }, "CSI 6 ; height ; width t")
+  assert.deepEqual(r.window, { w: 1488, h: 912 })
+  assert.deepEqual(r.geometry, { w: 1488, h: 912 })
+  assert.equal(r.xtversion, "xterm.js(6.1.0-beta.340)")
+  assert.ok(r.da1!.includes("4"), "sixel")
+  const profile = detectTerminal({ TERM: "xterm-256color" }, r.xtversion!, "darwin")
+  assert.equal(profile.id, "xtermjs")
+  // 1488×912 px is 186×57 cells of 8×16: the exact cell agrees with CSI 16t.
+  assert.deepEqual(exactCell(profile, r.cell!, { ...r.geometry!, cols: 186, rows: 57 }), { w: 8, h: 16 })
+  // The same line through the TUI's input: the cell, the geometry and the sixel answer, no keys.
+  const { EventEmitter } = await import("node:events")
+  const { focusInput } = await import("../src/tui/app.ts")
+  const stdin = new EventEmitter() as never as NodeJS.ReadStream
+  const seen: string[] = []
+  const keys: string[] = []
+  const input = focusInput(stdin, () => undefined, (w, h) => seen.push(`cell ${w}x${h}`), () => seen.push("sixel"), (name) => seen.push(`version ${name}`), (w, h) => seen.push(`geometry ${w}x${h}`))
+  input.on("data", (b: Uint8Array) => keys.push(Buffer.from(b).toString("latin1")))
+  ;(stdin as unknown as InstanceType<typeof EventEmitter>).emit("data", Buffer.from(line, "latin1"))
+  assert.ok(seen.includes("cell 8x16"), seen.join(", "))
+  assert.ok(seen.includes("geometry 1488x912"), seen.join(", "))
+  assert.ok(seen.includes("sixel") && seen.includes("version xterm.js(6.1.0-beta.340)"), seen.join(", "))
+  assert.deepEqual(keys.filter((k) => !k.startsWith("\x1b[4;")), [], "no reply reaches the keys")
+})

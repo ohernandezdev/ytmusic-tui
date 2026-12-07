@@ -5,6 +5,7 @@
  */
 import { EventEmitter } from "node:events"
 import { readFileSync, writeFileSync, writeSync } from "node:fs"
+import { noteBrokenImage } from "../ui/image-log.ts"
 import { join } from "node:path"
 import { type AppOptions, createImage, type Frame, type Image, type Key, runApp } from "tui"
 import { capOf, KeyMap, panelCap } from "../actions/keys.ts"
@@ -51,6 +52,13 @@ const DOUBLE_MS = 400
 const UNDO_MS = 5000
 const QUIT_MS = 1500
 const MARKS = process.env.YTM_MARKS ?? ""
+/** Tests: the action buttons' images lose their pixels (an image no path can encode). */
+const BROKEN_IMAGE = process.env.YTM_TEST_BROKEN_IMAGE === "1"
+
+/** An image whose pixels are all there (width × height RGBA): any other can't be drawn or dimmed. */
+function drawable(image: Image | null | undefined): image is Image {
+  return !!image && image.width > 0 && image.height > 0 && !!image.pixels && image.pixels.length >= image.width * image.height * 4
+}
 let marksWritten = ""
 /** C15: how long the fullscreen info row stays. */
 const INFO_MS = 4000
@@ -80,6 +88,8 @@ export interface Ytm {
     hits: () => Hit[]
     tokens: () => Tokens
     canvas: Canvas
+    /** Images dropped or skipped because they couldn't be drawn (no pixels, a failed encode). */
+    brokenImages: () => number
     /** The waveform's loudness history (samples). */
     loudness: () => number
     /** Ondas' three ribbon amplitudes. */
@@ -211,6 +221,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     const rgba = draw(w, h)
     if (!rgba) return null
     const image = createImage(rgba, w, h)
+    // Tests (test/modal-images.test.ts): an image whose pixels are gone, the owner's Mac crash.
+    if (BROKEN_IMAGE && key.startsWith("button2")) (image as { pixels?: Uint8Array }).pixels = undefined
     pixImages.set(k, image, rgba.length)
     return image
   }
@@ -2680,7 +2692,13 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       if (!seq) {
         const bg = canvas.bg[im.y * canvas.cols + im.x] ?? 0
         // iTerm2 stretches the image to the cells itself: drawn at the image's own px (2× the cell).
-        seq = iterm() ? encodeIterm(im.image.pixels, im.image.width, im.image.height, im.w, im.h, bg) : encodeSixel(fitPixels(im.image, pw, ph, bg), pw, ph, bg)
+        // One that fails to encode is skipped (its cells keep their text): never a dead TUI.
+        try {
+          seq = iterm() ? encodeIterm(im.image.pixels, im.image.width, im.image.height, im.w, im.h, bg) : encodeSixel(fitPixels(im.image, pw, ph, bg), pw, ph, bg)
+        } catch {
+          brokenImages++
+          continue
+        }
         sixelCache.set(ck, seq)
         if (sixelCache.size > 200) sixelCache.delete(sixelCache.keys().next().value!)
       }
@@ -2698,9 +2716,15 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   function report(): TerminalReport {
     return { profile: terminal, cellPx: { ...cellPx }, reported: { ...reported }, geometry, sixel: sixelOk, kitty: kitty(), xtversion: xtversionName, images: kitty() ? "kitty" : sixel() ? "sixel" : iterm() ? "iterm" : "cells" }
   }
+  /** Images dropped or skipped because they couldn't be drawn (`debug.brokenImages`, tests). */
+  let brokenImages = 0
+  let brokenNoted = 0
   /** Dimmed copies of images (a modal's backdrop), one per image and look, while the image lives. */
   const dimmedCopies = new WeakMap<Image, { key: string; image: Image }>()
   function dimmedImage(image: Image, k: number, to: number): Image {
+    // The owner's Mac (f19f360): an image without pixels threw here and killed the TUI on every
+    // modal. One that can't be dimmed is shown as it is.
+    if (!drawable(image)) return image
     const key = `${k},${to}`
     const found = dimmedCopies.get(image)
     if (found?.key === key) return found.image
@@ -2904,8 +2928,30 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     if (depth() === "16") canvas.unboldDark(BASIC_16.slice(0, 8))
     // iTerm2's inline images go out the sixel way (after the frame, erased by ytm).
     // A modal's backdrop: the images behind it as dimmed copies (a placement can't be dimmed).
-    const dim = canvas.dimmed
-    if (dim) canvas.images = canvas.images.map((im, i) => (i < dim.at ? { ...im, image: dimmedImage(im.image, dim.k, dim.to) } : im))
+    // No image may kill the TUI: one without pixels is dropped (its cells keep their text), and a
+    // failure anywhere in the images' handling draws this frame without images.
+    try {
+      const bad = canvas.images.filter((im) => !drawable(im.image)).length
+      if (bad) {
+        for (const im of canvas.images) if (!drawable(im.image) && brokenNoted++ < 5) noteBrokenImage(im, terminal.id, kitty() ? "kitty" : sixel() ? "sixel" : iterm() ? "iterm" : "cells")
+        canvas.images = canvas.images.filter((im) => drawable(im.image))
+        brokenImages += bad
+      }
+      const dim = canvas.dimmed
+      if (dim) {
+        canvas.images = canvas.images.map((im, i) => {
+          if (i >= dim.at) return im
+          try {
+            return { ...im, image: dimmedImage(im.image, dim.k, dim.to) }
+          } catch {
+            return im
+          }
+        })
+      }
+    } catch {
+      canvas.images = []
+      brokenImages++
+    }
     canvas.imageMode = sixel() || iterm() ? "sixel" : "kitty"
     // Kitty: the deletes that keep the terminal's image storage bounded go out before this
     // frame's images (a placement never outlives its image: kitty-store.ts).
@@ -2999,6 +3045,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       hits: () => canvas.hits,
       tokens: () => quantize(fade.at(performance.now()), depth()),
       canvas,
+      brokenImages: () => brokenImages,
       /** The waveform's loudness history (samples). */
       loudness: () => loud.length,
       waves: () => wavesMotion.amp.slice(),
