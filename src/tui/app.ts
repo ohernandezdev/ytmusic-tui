@@ -589,7 +589,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
           page.title = v.name || title
           if (v.id) page.id = v.id
           page.tracks = v.tracks
-          page.meta = [kind === "album" ? t("page.album") : "", v.owner, t("page.songs", { n: v.count.match(/[\d.,]+/)?.[0] ?? v.tracks.length })].filter(Boolean).join(" · ")
+          page.meta = [kind === "album" ? t("page.album") : "", v.owner, songsOf(v.count.match(/[\d.,]+/)?.[0] ?? v.tracks.length)].filter(Boolean).join(" · ")
         })
         .catch((error) => {
           page.error = errorText(error)
@@ -612,6 +612,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     }
     return false
   }
+
+  /** "1 canción", "12 canciones" (QA r3 flows L1: "1 canciones"). */
+  const songsOf = (n: string | number) => (String(n) === "1" ? t("page.song") : t("page.songs", { n }))
 
   // ── Rows ─────────────────────────────────────────────────────────────────
   const songRows = (tracks: Track[]): Row[] => tracks.map((track) => ({ kind: "song", track }))
@@ -652,7 +655,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         return s.search.suggestions.map((x) => ({ kind: "heading", title: x }))
       case "lib.playlists":
       case "playlists":
-        return s.library.playlists.map((p) => ({ kind: "playlist", id: p.id, title: p.name, meta: p.count.match(/[\d.,]+/) ? t("page.songs", { n: p.count.match(/[\d.,]+/)![0] }) : "", thumb: p.thumb }))
+        return s.library.playlists.map((p) => ({ kind: "playlist", id: p.id, title: p.name, meta: p.count.match(/[\d.,]+/) ? songsOf(p.count.match(/[\d.,]+/)![0]) : "", thumb: p.thumb }))
       case "lib.songs":
       case "liked":
         return songRows(s.library.liked)
@@ -777,7 +780,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         s.undoAt = performance.now()
         break
       case "queue.undo":
-        toast(r.undone ? (r.undone === "mood" ? t("toast.restored") : `↶ ${t("toast.restored")}`) : t("toast.nothingToUndo"))
+        // §6.13: one glyph (QA r3 flows L15: "↶ ✓ Cola restaurada").
+        toast(r.undone ? t("toast.restored") : t("toast.nothingToUndo"))
         break
       case "dj":
         s.remote.dj = r.dj
@@ -840,7 +844,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         if (name === "queue" && (cls === "tablet" || cls === "mobile")) {
           const on = typeof args.on === "boolean" ? args.on : !(s.view === "home" && s.tabletTab === "queue")
           showQueueTab(on)
-          toast(t(on ? "toast.panelOn" : "toast.panelOff", { name: title }))
+          toast(t(`toast.${on ? "shown" : "hidden"}.${name}` as StringId))
           break
         }
         // A panel this size can't draw: never "shown" for something that isn't.
@@ -853,7 +857,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         saveUi({ panels: s.panels })
         // QA r2 H1: a hidden panel never keeps the focus (its keys would act on what nobody sees).
         fixFocus()
-        toast(t(on ? "toast.panelOn" : "toast.panelOff", { name: title }))
+        toast(t(`toast.${on ? "shown" : "hidden"}.${name}` as StringId))
         break
       }
       case "playlist.new":

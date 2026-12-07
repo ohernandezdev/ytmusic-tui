@@ -5,7 +5,7 @@ Low-severity findings from the QA rounds, and known limits. Nothing here blocks 
 | # | From | What | Notes |
 |---|---|---|---|
 | 1 | build | Sixel and iTerm2 inline images | The renderer (tui) has no path for them; covers fall back to sextants (DESIGN-ISSUES #12). |
-| 2 | build | "Añadir a playlist (P)" in the song menu is disabled | No playlist-edit RPC yet. |
+| 2 | build | "Añadir a playlist (P)" in the song menu is disabled | Fixed in QA r3 (flows H2): P and the menu item open the + picker. |
 | 3 | build | No-vocals moods can still be mostly vocal | When the owner's taste has few instrumental versions, the queue fills with the calmest vocal songs (energy cap holds). |
 | 4 | R1 visual L1 | List row spacing: the artist runs into the heart; 1 col between thumb and title | §6.6 column widths. |
 | 5 | R1 visual L2 | §3.2's default-value column doesn't match its formulas | DESIGN-ISSUES #7 covers on-accent; the rest is the doc's table. |
@@ -19,12 +19,12 @@ Low-severity findings from the QA rounds, and known limits. Nothing here blocks 
 | 13 | R1 visual L11 | Compact track row "Active" lacks ▶, accent number and ▂▅▃ | Gallery sample. |
 | 14 | R1 visual L12 | Gallery samples: ES agent tag "taste: Bonobo" unlocalized; status sample "v0.1.0" | Gallery only. |
 | 15 | R1 first run F14 | While Home loads, "Home failed" flashes | Show `Cargando…` until the first answer. |
-| 16 | R1 first run F15 | Audio fault: the playing row's indicator still animates | The fault freezes it. |
+| 16 | R1 first run F15 | Audio fault: the playing row's indicator still animates | Fixed in QA r3 (visual M7; also r3 first run L2). |
 | 17 | R1 first run F17 | The mpv-missing help shows literal backticks and assumes apt | Per-OS hint without markup. |
 | 18 | R1 first run F18, R3 first run L11 | After R restarts a dead daemon the queue is gone; the toast lingers up to 6 s | Persist the queue in state.json; clear the toast on reconnect. R3: the orphaned mpv is stopped now (H1), the queue is still lost. |
 | 19 | R1 first run F20 | With `?` open the hint bar still shows the player's hints | `Esc Cerrar` while an overlay is open. |
-| 20 | R1 flows L1 | ES panel toasts with the wrong gender ("Cola oculto") | Per-panel strings. |
-| 21 | R1 flows L2 | Undo toast "↶ ✓ Cola restaurada": two glyphs | §6.13 says "✓ Cola restaurada". |
+| 20 | R1 flows L1 | ES panel toasts with the wrong gender ("Cola oculto") | Fixed in QA r3 (flows L2): per-panel strings. |
+| 21 | R1 flows L2 | Undo toast "↶ ✓ Cola restaurada": two glyphs | Fixed in QA r3 (flows L15, Now Playing L3). |
 | 22 | R1 flows L3 | Shift+↑↓ (move) gives no toast | |
 | 23 | R1 flows L7 | `ytm view queue` with no open player prints `{"delivered": 0}` and exits 0 | Fixed in QA r3 (first run M13). |
 | 24 | R1 flows L8 | One thumbnail never loads (empty outline) | PLAUSIBLE, single URL. |
@@ -52,3 +52,28 @@ Low-severity findings from the QA rounds, and known limits. Nothing here blocks 
 | 46 | R3 Now Playing L15 | An agent's "play next" of a song already further down (autoplay) leaves the duplicate | Move the existing row instead of adding a copy. |
 | 47 | R3 motion L3 | Flaky under load: images-perf (paused frames, 160×48 p95), tui-offline r2 NP M4/M6 toasts, tui.test frame p95, memory.test's ffmpeg burst | Wait on state, not time; frame budgets in CPU time (the test-split branch does this); a fixed decoder-burst allowance. |
 | 48 | R3 live tests | Signed out (every test since r3: test/guard.ts), YouTube answers some stream requests with its bot check, so the live play / analysis / mood-quality tests fail when it does | The recorded suite (npm test replaying fixtures, npm run test:live for the real E2E) replaces them. |
+| 49 | R3 flows L4 | Artist/album page pills (Reproducir · Aleatorio · Radio) can't be reached by keyboard; the page's hint bar lacks `H` | Make the pill row a focus stop above the list; `H Aleatorio` in song-list hints on pages. |
+| 50 | R3 flows L10 | Reopening search with `/` shows the empty field over the previous results | Clear the results when the field empties, or show the first-run shelf. |
+| 51 | R3 flows L11 | `Shift+↑/↓` (move) gives no feedback (same as #22) | `↕ {title} · posición {n}` toast. |
+| 52 | R3 first run L1 | The fault keycap label `Reintentar` is warn for error faults (mpv, audio, daemon) | The label in the fault's color. |
+| 53 | R3 first run L3, R1 F17 | fault.mpv help shows literal backticks (see #17) | No markup; the command as a keycap or code style. |
+| 54 | R3 first run L4 | Offline: the status bar's network icon stays accent beside "● Sin conexión" | warn (or hidden) while offline. |
+| 55 | R3 first run L5 | First run: closing `?` with Esc leaves the search field unfocused | Restore the previous focus on close. |
+| 56 | R3 first run L6, visual L1, Now Playing L8 | Mini's up-next rows: the heart touches the truncated title/artist (§17 safe cell) | Title column one cell narrower. |
+| 57 | R3 first run L7 | 20×1: `?` shows only "? Teclas", no keys | In Micro, `?` shows one scrolling line of keycaps. |
+| 58 | R3 first run L14 | Mobile placeholder truncates to "…artists · /…" | Drop the "· / para buscar" suffix when it doesn't fit whole. |
+| 59 | R3 first run L15 | Desktop's "Cola (0)" tab shows Home's shelf under the `# Título Artista Duración` header instead of the empty-queue line (§11.5) | The shelf without the queue's header, or the empty line. |
+| 60 | R3 visual L2, Now Playing L12 | Laptop rail: each icon on a panel-colored tile over the rail's bg | Paint the slots with the rail's bg. |
+| 61 | R3 visual L3 | Mini transport one column off-center (11 left / 13 right at 40×10) | Center on the inner width with ❚❚ as 2 cells. |
+| 62 | R3 visual L4 | Library › Playlists: two rules in a row under the tab strip | Drop the second when there's no column header. |
+| 63 | R3 visual L5 | Settings background swatches invisible (Medianoche = the panel; the others ≈ 1.1:1) | A 1-cell text-3 outline around each swatch. |
+| 64 | R3 visual L8 | `images off`: a playing song's cover is the same empty outline as "nothing playing" | The ◉ album glyph centered in the outline. |
+| 65 | R3 visual L9 | EN visualizer tabs: "Oscilloscope" ends 1 column from the frame (§2: 2) | Tighter gaps in EN (the ‹ › strip may already cover it). |
+| 66 | R3 Now Playing L2 | Sidebar DJ queued row "◆ Focus · después" drops "DJ ·" when narrow | §6.13's short form; or fit "◆ DJ · Focus" first. |
+| 67 | R3 Now Playing L4 | Arcade at 96×30: "3 Difícil" clipped, the paused/hint lines truncated though the right column has room | Wrap them in the right column. |
+| 68 | R3 Now Playing L9 | DJ on/off from the CLI or MCP shows no toast in the open player (only `D` does) | A dj-changed event the TUI toasts. |
+| 69 | R3 Now Playing L10 | `U` still undoes an agent mood 6.2 s after its toast (§6.13: 5 s) | Expire the agent undo with the toast. |
+| 70 | R3 Now Playing L11 | The README never mentions Arcade (`J`, `ytm arcade`, calibrate/keys/scores) | A README section. |
+| 71 | R3 motion L1 | The focused search field's caret redraws at 2 Hz while idle, also where no field is drawn (Mini, Micro) | A solid caret, or no blink while idle; never wake for a field off screen. |
+| 72 | R3 motion L2 | Mobile's progress image is sent uncompressed (~213 kB a knob step) | Send it with o=z as the surfaces are, or draw the 1-row bar in cells. |
+| 73 | R3 motion M10 (code part) | The next song's URL is prefetched only once the playhead passes 10 s or at URL time: a skip in the first seconds waits ~6 s signed out | Prefetch as soon as the autoplay/radio queue lands. |

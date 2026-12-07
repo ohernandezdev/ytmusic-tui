@@ -891,6 +891,28 @@ test("QA r3 motion M8: every visualizer draws in ≤ 1.3 ms (p95) at 250×80 (§
   console.log(`250×80 draw p95 (ms): ${got.join(" · ")}`)
 })
 
+test("QA r3 lows: panel toasts agree in gender (ES), one-song counts are singular, the undo toast has one glyph", async () => {
+  // Spanish: Cola, Barra lateral, Barra de teclas are feminine.
+  assert.equal(es["toast.hidden.queue"], "Cola oculta")
+  assert.equal(es["toast.hidden.sidebar"], "Barra lateral oculta")
+  assert.equal(es["toast.hidden.hints"], "Barra de teclas oculta")
+  assert.equal(es["toast.hidden.visualizer"], "Visualizador oculto")
+  await playing()
+  await home()
+  ytm.state.library.playlists = [{ id: "VLPLone", name: "One", count: "1 songs", thumb: "" }, ...ytm.state.library.playlists.filter((p) => p.id !== "VLPLone")]
+  ytm.state.view = "playlists"
+  draw()
+  assert.match(screen(), /One\s.*1 song\b/)
+  assert.ok(!/1 songs/.test(screen()))
+  ytm.state.view = "home"
+  // An undo: one glyph.
+  await daemon.call("queue.add", { query: "awake" })
+  await waitFor(() => ytm.state.queue.some((q) => q.title === "Awake"), 3000, "Awake queued")
+  await ytm.run("queue.undo")
+  await waitFor(() => /restored|Nothing/.test(ytm.state.toast?.text ?? ""), 3000, "the undo toast")
+  assert.ok(!(ytm.state.toast?.text ?? "").includes("↶"), ytm.state.toast?.text)
+})
+
 test("QA r3 first run M2: Q Q from the empty search field stops the music and quits", async () => {
   await home()
   ytm.state.view = "search"
