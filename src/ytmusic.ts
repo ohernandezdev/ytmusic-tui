@@ -560,6 +560,27 @@ function audioFormats(info: Node): { itag: number; bitrate: number }[] {
 }
 
 /** A name for matching: lowercase, no accents, no punctuation. */
+/**
+ * The song a query names, from the first five songs YouTube Music found: the one whose title (its
+ * name, without the "(feat. …)" or "- Remastered" parts) is most in the query; YouTube's order on
+ * a tie. Its ranking moves from search to search: "get lucky daft punk pharrell" once put "Lose
+ * Yourself to Dance" first, "Get Lucky" second.
+ */
+export function bestMatch<T extends { title: string }>(query: string, songs: T[]): T | undefined {
+  const words = new Set(normalizeName(query).split(" ").filter(Boolean))
+  const score = (t: T) => {
+    const name = normalizeName(t.title.replace(/\s*[([].*$/, "").replace(/\s+-\s+.*$/, "")).split(" ").filter(Boolean)
+    return name.length ? name.filter((w) => words.has(w)).length / name.length : 0
+  }
+  let best: T | undefined
+  let bestScore = -1
+  for (const t of songs.slice(0, 5)) {
+    const s = score(t)
+    if (s > bestScore) [best, bestScore] = [t, s]
+  }
+  return best
+}
+
 export function normalizeName(name: string): string {
   return name
     .normalize("NFD")

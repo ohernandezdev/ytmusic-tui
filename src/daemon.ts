@@ -30,7 +30,7 @@ import {
   tasteIsStale,
   toEntry,
 } from "./taste.ts"
-import { type Track, YTMusic } from "./ytmusic.ts"
+import { bestMatch, type Track, YTMusic } from "./ytmusic.ts"
 
 type Source = "user" | "agent"
 type Params = Record<string, unknown>
@@ -745,7 +745,7 @@ class Daemon {
       return view.tracks
     }
     if (typeof params.query === "string" && params.query.trim()) {
-      const [top] = await this.music.search(params.query)
+      const top = bestMatch(params.query, await this.music.search(params.query))
       if (!top) throw new RpcError(-32004, `No results for "${params.query}"`, { error: "no-results" })
       return [top]
     }
