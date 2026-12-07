@@ -26,6 +26,7 @@ import {
   menu,
   menuSize,
   overlayArea,
+  promptPanel,
   separator,
   settingsPanel,
   shellFrame,
@@ -430,26 +431,7 @@ function promptOverlay(v: VM): void {
   if (o?.kind !== "prompt") return
   const w = Math.min(v.W, 48)
   const h = Math.min(v.H, 6)
-  const r = { x: Math.floor((v.W - w) / 2), y: Math.floor((v.H - h) / 2), w, h }
-  overlayArea(v.ctx, r)
-  const inner = frame(v.ctx, r, { title: o.title, icon: icon(v.ctx, "add"), state: "hover" })
-  const empty = !o.value
-  // The field on a raise fill, a solid caret (no blink: nothing redraws while it waits).
-  const tk = v.ctx.tk
-  const fieldW = inner.w
-  const text = empty ? o.placeholder : o.value
-  const shown = width(text) + 3 > fieldW ? `…${[...text].slice(-(fieldW - 4)).join("")}` : text
-  if (inner.h >= 1) {
-    v.ctx.cv.fill(inner.x - 1, inner.y, fieldW + 2, 1, 0x20, tk.text, tk.raise)
-    if (empty) {
-      label(v.ctx, inner.x, inner.y, { level: "body", text: "▏", w: 1, fg: tk.accent, bg: tk.raise })
-      label(v.ctx, inner.x + 1, inner.y, { level: "meta", text: shown, w: fieldW - 1, bg: tk.raise })
-    } else {
-      const used = label(v.ctx, inner.x, inner.y, { level: "body", text: shown, w: fieldW - 1, bg: tk.raise })
-      label(v.ctx, inner.x + used, inner.y, { level: "body", text: "▏", w: 1, fg: tk.accent, bg: tk.raise })
-    }
-  }
-  if (inner.h >= 3) label(v.ctx, inner.x, inner.y + 2, { level: "caption", text: t("prompt.enterCreates"), w: fieldW })
+  promptPanel(v.ctx, { x: Math.floor((v.W - w) / 2), y: Math.floor((v.H - h) / 2), w, h }, { title: o.title, icon: icon(v.ctx, "add"), value: o.value, placeholder: o.placeholder, hint: t("prompt.enterCreates") })
 }
 
 /** §18 Settings: a centered 64×24 frame; the whole screen when smaller or on Mobile/Mini. */

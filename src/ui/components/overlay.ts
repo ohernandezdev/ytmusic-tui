@@ -178,6 +178,35 @@ export function overlayArea(ctx: Ctx, r: Rect): void {
   ctx.cv.coverImages(r)
 }
 
+/**
+ * A name to type (QA r3 flows H1, + Nueva playlist): a §6.12 frame titled with what it makes, the
+ * field on a raise fill with a solid caret (no blink: nothing redraws while it waits), the
+ * placeholder in text-3 until a key, the keys under it.
+ */
+export function promptPanel(ctx: Ctx, r: Rect, p: { title: string; icon?: string; value: string; placeholder: string; hint: string }): void {
+  const { cv, tk } = ctx
+  cv.coverImages(r)
+  cv.fill(r.x, r.y, r.w, r.h, 0x20, tk.text, tk.panel)
+  box(ctx, r, tk.accent, tk.panel)
+  cv.put(r.x + 2, r.y, ` ${ellipsize(`${p.icon ? `${p.icon} ` : ""}${p.title}`, r.w - 6)} `, tk.accent, tk.panel, BOLD)
+  const x = r.x + 3
+  const y = r.y + 1
+  const w = Math.max(1, r.w - 6)
+  if (r.h < 3) return
+  const empty = !p.value
+  const text = empty ? p.placeholder : p.value
+  const shown = width(text) + 3 > w ? `…${[...text].slice(-(w - 4)).join("")}` : text
+  cv.fill(x - 1, y, w + 2, 1, 0x20, tk.text, tk.raise)
+  if (empty) {
+    cv.put(x, y, "▏", tk.accent, tk.raise)
+    cv.put(x + 1, y, ellipsize(shown, w - 1), tk.text3, tk.raise)
+  } else {
+    const end = cv.put(x, y, ellipsize(shown, w - 1), tk.text, tk.raise)
+    cv.put(end, y, "▏", tk.accent, tk.raise)
+  }
+  if (r.h >= 5) cv.put(x, y + 2, ellipsize(p.hint, w), tk.text3, tk.panel)
+}
+
 /** One row of the Settings panel (§18). */
 export interface SettingsItem {
   label: string
