@@ -193,3 +193,12 @@ test("harness: with YTM_VOLUME set, `ytm theme` saves what it says it saved", as
   assert.equal(saved.ui.accent, colorOf("cyan", "accent"))
   assert.equal(saved.ui.bg, colorOf("deepBlue", "bg"))
 })
+
+test("lows in the same code: a queued playlist says how many songs (flows L9); 1 track, not 1 tracks (Now Playing L13)", async () => {
+  const { ACTIONS } = await import("../src/actions/registry.ts")
+  const of = (id: string) => ACTIONS.find((a) => a.id === id)!.format!
+  const track = { id: "a", title: "Harder, Better, Faster, Stronger", artists: "Daft Punk", duration: 224 }
+  assert.equal(of("play")({ when: "queue", queued: 6, track }, {}), "Queued: 6 songs, from Harder, Better, Faster, Stronger · Daft Punk  3:44")
+  assert.equal(of("play")({ when: "queue", queued: 1, track }, {}), "Queued: Harder, Better, Faster, Stronger · Daft Punk  3:44")
+  assert.match(of("mood.set")({ mood: "coding", when: "next", added: 1, tracks: [] }, {}), /^Mood coding: 1 track up next$/)
+})

@@ -338,7 +338,8 @@ export const ACTIONS: ActionDef[] = [
       await started(ctx, r)
       return r
     },
-    format: (r) => `${r.when === "now" ? "Playing" : r.when === "next" ? "Up next" : "Queued"}: ${line(r.track)}`,
+    // QA r3 flows L9: a playlist or album queued says how many songs went in, not just the first.
+    format: (r) => (r.when !== "now" && r.queued > 1 ? `${r.when === "next" ? "Up next" : "Queued"}: ${r.queued} songs, from ${line(r.track)}` : `${r.when === "now" ? "Playing" : r.when === "next" ? "Up next" : "Queued"}: ${line(r.track)}`),
   },
   {
     id: "shuffle-play",
@@ -621,7 +622,7 @@ export const ACTIONS: ActionDef[] = [
     format: (r) =>
       r.when === "now" && !r.tracks
         ? [`Mood ${r.mood}: playing ${line(r.current)}${r.current?.reason ? `   ← ${r.current.reason}` : ""}${r.reason ? ` (${r.reason})` : ""}`, r.refining ? "  more songs on the way" : `  ${r.added} track${r.added === 1 ? "" : "s"} in the mood`].join("\n")
-        : [`Mood ${r.mood}: ${r.added} tracks up next${r.reason ? ` (${r.reason})` : ""}`, ...(r.tracks ?? []).map((t: Track) => `  ${line(t)}${t.reason ? `   ← ${t.reason}` : ""}`)].join("\n"),
+        : [`Mood ${r.mood}: ${r.added} track${r.added === 1 ? "" : "s"} up next${r.reason ? ` (${r.reason})` : ""}`, ...(r.tracks ?? []).map((t: Track) => `  ${line(t)}${t.reason ? `   ← ${t.reason}` : ""}`)].join("\n"),
   },
   {
     id: "moods",
