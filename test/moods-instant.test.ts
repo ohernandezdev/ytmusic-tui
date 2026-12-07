@@ -47,8 +47,11 @@ async function clickMood(label: string): Promise<number> {
   ytm.state.search.focused = false
   ytm.state.view = "home"
   app.advance(16)
-  const at = app.find(label)
-  assert.ok(at && at.x < 25, `${label} in the sidebar`)
+  // The sidebar's row (a toast or a title may name the mood too, further right).
+  const lines = app.screen()
+  const y = lines.findIndex((l) => { const x = l.indexOf(label); return x >= 0 && x < 25 })
+  const at = y >= 0 ? { x: [...lines[y]!.slice(0, lines[y]!.indexOf(label))].length, y } : null
+  assert.ok(at, `${label} in the sidebar:\n${lines.join("\n")}`)
   const before = (await c.call("status")).track?.id
   const t0 = performance.now()
   app.click(at.x, at.y)
@@ -65,26 +68,28 @@ async function clickMood(label: string): Promise<number> {
 test("§18: a sidebar mood plays at once (warm ≤ 1.5 s, cold ≤ 3 s); the queue is refined later; it stays active", { timeout: 300_000 }, async () => {
   await waitFor(() => ytm.state.connected && !ytm.state.home.loading, 30_000, "the TUI")
   const c = await Client.connect(false)
-  // Warm: Focus's queue built ahead (what the daemon does in the background after it starts).
+
+  // Cold: nothing measured yet. A song measured within the cap plays at once; the rest is refined.
+  const coldMs = await clickMood("Focus")
+  console.log(`cold mood → audio in ${coldMs.toFixed(0)} ms`)
+  assert.ok(coldMs <= 3000, `cold: ${coldMs.toFixed(0)} ms`)
+  assert.equal(ytm.state.moodPending ?? ytm.state.remote.mood, "focus", "active the instant it's clicked")
+  const playing = (await c.call("status")).track.id
+  await waitFor(() => ytm.state.moodRefining === null, 240_000, "the refined queue")
+  const q = await c.call("queue.list")
+  assert.ok(q.tracks.length - q.current - 1 >= 5, `${q.tracks.length - q.current - 1} songs after the playing one`)
+  assert.equal((await c.call("status")).track.id, playing, "the playing song wasn't interrupted")
+  assert.equal(ytm.state.remote.mood, "focus", "Focus stays the mood")
+
+  // Warm: a queue from measured songs only (QA r2 M7), so a mood resolved before warms it.
   const warm = await c.call("mood.warm", { mood: "focus" })
   assert.ok(warm.cached >= 5, `focus warmed with ${warm.cached}`)
+  await clickMood("Workout")
+  assert.equal(ytm.state.moodPending ?? ytm.state.remote.mood, "workout", "Workout is the mood")
   const warmMs = await clickMood("Focus")
   console.log(`warm mood → audio in ${warmMs.toFixed(0)} ms`)
   assert.ok(warmMs <= 1500, `warm: ${warmMs.toFixed(0)} ms`)
   assert.equal(ytm.state.remote.mood, "focus", "Focus is the mood")
   await waitFor(() => /✓/.test(ytm.state.toast?.text ?? ""), 5000, "the ✓ toast")
-
-  // Cold: Workout has no warm queue.
-  const coldMs = await clickMood("Workout")
-  console.log(`cold mood → audio in ${coldMs.toFixed(0)} ms`)
-  assert.ok(coldMs <= 3000, `cold: ${coldMs.toFixed(0)} ms`)
-  assert.equal(ytm.state.moodPending ?? ytm.state.remote.mood, "workout", "active the instant it's clicked")
-  const playing = (await c.call("status")).track.id
-  // Refined in the background: more songs after the playing one, which plays on.
-  await waitFor(() => ytm.state.moodRefining === null, 240_000, "the refined queue")
-  const q = await c.call("queue.list")
-  assert.ok(q.tracks.length - q.current - 1 >= 5, `${q.tracks.length - q.current - 1} songs after the playing one`)
-  assert.equal((await c.call("status")).track.id, playing, "the playing song wasn't interrupted")
-  assert.equal(ytm.state.remote.mood, "workout", "Workout stays the mood")
   c.close()
 })

@@ -54,6 +54,15 @@ export interface MoodContext {
 }
 
 const WANT = 12
+
+/**
+ * The mood's energy is a cap (its energy + 0.2, README): a song plays in a mood only measured at
+ * or under it. Unmeasured songs don't (QA r2 M7), and none fill in when the cap leaves fewer than
+ * 12: a shorter queue instead.
+ */
+export function withinCap(mood: Mood, energy: number | undefined): boolean {
+  return energy !== undefined && Number.isFinite(energy) && energy <= mood.energy + 0.2
+}
 /**
  * An agent's ytm_set_mood waits for the whole resolution, and MCP clients give a request 60 s:
  * past this budget nothing more is asked of YouTube, the tracks rank on what's measured. A healthy
@@ -179,11 +188,19 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
   const tasteNames = new Set(tasteArtists.map((a) => normalizeName(a.name)))
 
   if (mood.name === "break") {
-    const liked = (taste?.liked ?? []).map((l) => ({ ...l, album: "", thumb: "", year: "" }) as Track)
-    return shuffle(liked)
-      .filter((t) => !ctx.exclude.has(t.id) && !blocked(t, taste))
-      .slice(0, WANT)
-      .map((t) => ({ ...t, reason: "from your liked songs" }))
+    // His liked songs, measured like any mood's (four at a time) until 12 fit the cap.
+    const liked = shuffle((taste?.liked ?? []).map((l) => ({ ...l, album: "", thumb: "", year: "" }) as Track)).filter((t) => !ctx.exclude.has(t.id) && !blocked(t, taste))
+    const out: Track[] = []
+    for (let i = 0; i < liked.length && out.length < WANT && left() > 0; i += 4) {
+      const batch = liked.slice(i, i + 4)
+      const measured = await Promise.all(batch.map((t) => bounded(() => ctx.features.audio(t.id), null)))
+      batch.forEach((t, k) => {
+        const f = measured[k]
+        if (out.length < WANT && f && withinCap(mood, f.energy)) out.push({ ...t, reason: `from your liked songs · ${energyWord(f.energy)}` })
+      })
+    }
+    ctx.features.save()
+    return out
   }
 
   const pool = new Map<string, Candidate>()
@@ -256,7 +273,31 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
     }
   }
 
-  await gather(6)
+  // His and similar artists' instrumental or acoustic versions: the calm songs a low cap needs,
+  // before anything generic, and cheap (one search an artist). Each artist once.
+  const versioned = new Set<string>()
+  const versions = async () => {
+    const names = [...usedSeeds, ...relatedNames].filter((n) => !versioned.has(n)).slice(0, 6)
+    for (const n of names) versioned.add(n)
+    if (!names.length) return
+    log(`instrumental and acoustic versions: ${names.join(", ")}`)
+    await limited(names, 4, async (name) => {
+      const hits = await bounded(() => music.search(`${name} ${mood.vocals === "no" ? "instrumental" : mood.energy <= 0.45 ? "acústico" : "acoustic"}`), [] as Track[])
+      hits.slice(0, 6).forEach((t, rank) => {
+        const m = matchOf(t)
+        const kind = /instrumental/i.test(t.title) ? " (instrumental)" : /ac[uú]stic|unplugged/i.test(t.title) ? " (acoustic)" : ""
+        const who = artistsOf(t.artists)[0] ?? name
+        const like = relatedOk.get(normalizeName(who))
+        if (m === "taste") add(t, `taste: ${who}${kind}`, m, 0.7, rank)
+        else if (m === "related") add(t, `similar to ${like ?? name}${kind}`, m, 0.65, rank)
+      })
+    })
+  }
+  // Calm or quiet moods need those versions most: searched while the artist pages load.
+  if (mood.vocals !== "yes" || mood.energy <= 0.45) {
+    const pages = gather(6)
+    await Promise.all([pages, versions()])
+  } else await gather(6)
 
   // 2. Radio from two of his liked songs that fit the mood.
   const liked = (taste?.liked ?? []).filter((l) => tasteNames.has(primary({ artists: l.artists } as Track)) || known.has(primary({ artists: l.artists } as Track)))
@@ -281,15 +322,21 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
     const perArtist = new Map<string, number>()
     const shortlist: Candidate[] = []
     for (const c of all) {
+      // Already measured over the cap: it can't be picked, so it takes no slot from a new one.
+      const known = ctx.features.known(c.track.id)
+      if (known && Number.isFinite(known.energy) && !withinCap(mood, known.energy)) continue
       const a = primary(c.track)
       if ((perArtist.get(a) ?? 0) >= 4) continue
       perArtist.set(a, (perArtist.get(a) ?? 0) + 1)
       shortlist.push(c)
       if (shortlist.length >= size) break
     }
-    // Four at a time: each one a decoder and its PCM in the daemon (the memory budget).
-    await limited(shortlist, 4, async (c) => {
-      const f = await bounded(() => ctx.features.audio(c.track.id), null)
+    // Six at a time: each one an ffmpeg and a 441 kB PCM buffer in the daemon (the memory budget
+    // holds: test/memory.test.ts); the cap keeps only measured songs, so measuring is the pace.
+    await limited(shortlist, 6, async (c) => {
+      // Measured before (this resolution or an earlier one): read, even past the budget.
+      const cached = ctx.features.known(c.track.id)
+      const f = cached && Number.isFinite(cached.energy) ? cached : await bounded(() => ctx.features.audio(c.track.id), null)
       if (f) c.energy = f.energy
       if (f) {
         if (!c.track.duration) c.track.duration = f.duration
@@ -298,7 +345,7 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
       }
       if (mood.vocals !== "yes") {
         // An "(Instrumental)" title wins over the lyrics YT Music maps from the original song.
-        const vocals = /instrumental/i.test(c.track.title) ? false : await bounded(() => ctx.features.vocals(c.track.id), null)
+        const vocals = /instrumental/i.test(c.track.title) ? false : (cached?.vocals ?? (await bounded(() => ctx.features.vocals(c.track.id), null)))
         // Unknown (the lyrics didn't come in time): no signal either way.
         if (vocals === null) return
         c.vocals = vocals === true
@@ -315,11 +362,8 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
   /** A11: the mood is a rule, not a hint, once enough candidates follow it. */
   const instrumental = (c: Candidate) => !c.vocals && /instrumental|piano|acoustic|ac[uú]stic|lo-?fi|ambient|orchestral|unplugged/i.test(`${c.track.title} ${c.track.album}`)
   const enforce = (ranked: Candidate[]): Candidate[] => {
-    // Energy is capped at the mood's + 0.2; short of tracks, the closest above the cap fill in.
-    const cap = mood.energy + 0.2
-    const within = (c: Candidate) => c.energy === undefined || c.energy <= cap
-    let list = ranked.filter(within)
-    if (list.length < WANT) list = [...list, ...ranked.filter((c) => !within(c)).sort((a, b) => a.energy! - b.energy!)]
+    // Only songs measured within the energy cap (withinCap): never one above it, nor unmeasured.
+    let list = ranked.filter((c) => withinCap(mood, c.energy))
     if (mood.vocals === "no") {
       // A11: no lyrics is a weak signal on YT Music ("Lose Yourself" has none): it takes a marker too.
       const quiet = (c: Candidate) => !c.vocals && instrumental(c)
@@ -350,31 +394,20 @@ export async function resolveMood(mood: Mood, ctx: MoodContext): Promise<Track[]
 
   let chosen = pick(await rank())
   const goodShare = (list: Candidate[]) => list.filter((c) => c.match !== "other").length / Math.max(1, list.length)
-  const overCap = (list: Candidate[]) => list.filter((c) => (c.energy ?? 0) > mood.energy + 0.2).length
-  // 5. Quality gate: widen the taste seeds (and measure more of them) before anything else.
-  for (let round = 0; (chosen.length < WANT || goodShare(chosen) < QUALITY || overCap(chosen) > 2) && round < 2; round++) {
-    log(`quality ${Math.round(goodShare(chosen) * 100)} % with ${chosen.length} tracks, ${overCap(chosen)} over the energy cap: widening the seeds`)
-    await gather(6)
-    chosen = pick(await rank(60))
-  }
-  // Instrumental moods short of tracks without vocals: his and similar artists' instrumental or
-  // acoustic versions, before anything generic.
   const quiet = (list: Candidate[]) => list.filter((c) => ctx.features.known(c.track.id)?.vocals === false).length
-  if ((mood.vocals !== "yes" && (chosen.length < WANT || quiet(chosen) < WANT / 2)) || overCap(chosen) > 2) {
-    log(`${quiet(chosen)} tracks without vocals: adding instrumental and acoustic versions`)
-    const names = [...usedSeeds, ...relatedNames].slice(0, 6)
-    await limited(names, 4, async (name) => {
-      const hits = await bounded(() => music.search(`${name} ${mood.vocals === "no" ? "instrumental" : mood.energy <= 0.45 ? "acústico" : "acoustic"}`), [] as Track[])
-      hits.slice(0, 6).forEach((t, rank) => {
-        const m = matchOf(t)
-        const kind = /instrumental/i.test(t.title) ? " (instrumental)" : /ac[uú]stic|unplugged/i.test(t.title) ? " (acoustic)" : ""
-        const who = artistsOf(t.artists)[0] ?? name
-        const like = relatedOk.get(normalizeName(who))
-        if (m === "taste") add(t, `taste: ${who}${kind}`, m, 0.7, rank)
-        else if (m === "related") add(t, `similar to ${like ?? name}${kind}`, m, 0.65, rank)
-      })
-    })
-    chosen = pick(await rank(60))
+  const short = () => chosen.length < WANT || goodShare(chosen) < QUALITY
+  /** A later round never leaves fewer songs (one cut short by the budget measures fewer). */
+  const better = (was: Candidate[], now: Candidate[]) => (now.length >= was.length ? now : was)
+  // 5. Quality gate: the versions first, then wider taste seeds (and their versions), measured.
+  if (short() || (mood.vocals !== "yes" && quiet(chosen) < WANT / 2)) {
+    await versions()
+    chosen = better(chosen, pick(await rank(60)))
+  }
+  for (let round = 0; short() && round < 2 && left() > 0; round++) {
+    log(`quality ${Math.round(goodShare(chosen) * 100)} % with ${chosen.length} tracks within the energy cap: widening the seeds`)
+    await gather(6)
+    await versions()
+    chosen = better(chosen, pick(await rank(60)))
   }
 
   if (mood.name === "celebrate") {

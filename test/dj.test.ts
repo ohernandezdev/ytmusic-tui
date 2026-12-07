@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { after, before, test } from "node:test"
 import { cookieHeader } from "../src/auth.ts"
 import { FeatureStore } from "../src/features.ts"
-import { blocked, findMood, QUALITY, resolveMood } from "../src/moods.ts"
+import { blocked, findMood, QUALITY, resolveMood, withinCap } from "../src/moods.ts"
 import { buildTaste, type HistoryEntry, playedSince, type Taste } from "../src/taste.ts"
 import { normalizeName, type Track, YTMusic } from "../src/ytmusic.ts"
 import { isolate } from "./helpers.ts"
@@ -59,9 +59,9 @@ for (const name of ["debugging", "deep-work", "shipping", "late-night"]) {
       const f = features.known(t.id)
       if (f?.energy !== undefined) assert.match(t.reason!, / · (calm|steady|lively|intense)( · |$)/, t.reason)
     }
-    // A11: the energy cap (mood + 0.2) holds for nearly all of them.
-    const over = tracks.filter((t) => (features.known(t.id)?.energy ?? 0) > mood.energy + 0.2)
-    assert.ok(over.length <= 2, `${over.length} tracks over the energy cap: ${over.map((t) => t.title).join(", ")}`)
+    // A11 / QA r2 M7: the energy cap (mood + 0.2) holds for every one, each one measured.
+    const over = tracks.filter((t) => !((features.known(t.id)?.energy ?? Infinity) <= mood.energy + 0.2))
+    assert.equal(over.length, 0, `${over.length} tracks over the energy cap or unmeasured: ${over.map((t) => `${t.title} (${features.known(t.id)?.energy})`).join(", ")}`)
     assert.equal(new Set(tracks.map((t) => t.id)).size, tracks.length, "duplicate ids")
     const keys = tracks.map((t) => `${normalizeName(t.artists)}|${normalizeName(t.title)}`)
     assert.equal(new Set(keys).size, keys.length, "duplicate songs")
@@ -90,4 +90,25 @@ test("a stalled YouTube request holds a mood no longer than its budget (MCP clie
   const ms = Math.round(performance.now() - started)
   console.log(`stalled: ${tracks.length} tracks in ${ms} ms (budget ${budgetMs} ms)`)
   assert.ok(ms <= budgetMs + 1000, `${ms} ms`)
+})
+
+test("the energy cap is a rule: nothing over it, nothing unmeasured, even short of songs (QA r2 M7)", { timeout: 120_000 }, async () => {
+  // Real candidates from YouTube Music; their energies made up from the id: a third unmeasured,
+  // a third just over the cap (0.51–0.6 for debugging's 0.5: what used to fill in), a third calm.
+  const fake = (id: string) => [...id].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % 3
+  const energyOf = (id: string) => (fake(id) === 1 ? 0.51 + (id.charCodeAt(0) % 10) / 100 : 0.3)
+  const store = {
+    audio: async (id: string) => (fake(id) === 0 ? null : { energy: energyOf(id), rmsDb: -20, centroid: 1500, duration: 200 }),
+    vocals: async () => false,
+    known: (id: string) => (fake(id) === 0 ? undefined : { energy: energyOf(id), rmsDb: -20, centroid: 1500, duration: 200, vocals: false }),
+    save: () => undefined,
+  } as unknown as FeatureStore
+  for (const name of ["debugging", "break"]) {
+    const mood = findMood(name)!
+    const tracks = (await resolveMood(mood, { music, taste, exclude: new Set(), previous: null, features: store, budgetMs: 40_000 })) as Track[]
+    const bad = tracks.filter((t) => fake(t.id) === 0 || !withinCap(mood, energyOf(t.id)))
+    console.log(`${name}: ${tracks.length} tracks, ${bad.length} over the cap or unmeasured`)
+    assert.ok(tracks.length > 0, `${name}: some calm songs fit`)
+    assert.deepEqual(bad.map((t) => t.title), [], `${name}: over the cap or unmeasured`)
+  }
 })
