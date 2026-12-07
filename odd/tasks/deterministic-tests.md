@@ -80,12 +80,15 @@ asserting invariants only.
 
 ## Evidence
 
-- Proof (2026-12-07, after the last `npm run fixtures:record`: 723 answers and 997 covers, its
-  replay green with no miss): `npm test` three times in a row under `bwrap --unshare-net` with 16
-  busy processes (load 34 on 16 threads): 521 tests, 519 pass, 0 fail, 2 skipped (deps.test's
-  ownership checks, which can't pass in the sandbox), 0 requests without a recording, 563–571 s
-  each. `npm run test:live`: 29 tests, 29 pass, 0 skipped (no bot check that run); the daemon at
-  129 MB after a DJ mood.
+- Proof on main bf09c69 + this branch (2026-12-08, after `npm run fixtures:record`: 702 answers and
+  946 covers, its replay green with no miss): `npm test` three times in a row under
+  `bwrap --unshare-net` with 16 busy processes (load 18–31 on 16 threads): 537 tests, 535 pass,
+  0 fail, 2 skipped (deps.test's ownership checks, which can't pass in the sandbox), 0 requests
+  without a recording, 541–554 s each. `npm run test:live`: 29 tests, 26 pass, 0 fail, 3 skipped
+  with the bot check's reason (play, the agent's mood over MCP, the TUI's play); the daemon at
+  131 MB after a DJ mood. Before the last rebase: 29 of 29 passed, none skipped.
+- main's M8 draw-time test (new in bf09c69) read 1.31 and 1.41 ms against 1.3 in 2 of 3 loaded
+  runs: each frame's best of 5 runs of the same frames now, 1.09–1.19 ms loaded, 0.90–0.98 idle.
 
 - `--test-force-exit` lost tests silently: 16 of 24 runs of test/components.test.ts ended early
   (210–241 of 246 tests) and passed; 0 of 8 without it. In the suite since b55c0b8.
