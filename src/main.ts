@@ -123,16 +123,23 @@ async function doctor(args: string[]): Promise<number> {
 const USAGE = `Usage:
   ytm                         open the player
   ytm login [--browser chrome|chrome:"Profile 2"|firefox|safari|brave|edge] | logout | doctor [--fix] [--json]
-  ytm now | search "<q>" | play ["<q>"|--id <videoId>|--playlist <id>] [--next|--queue] [--user-asked] [--reason "..."]
-  ytm queue [add "<q>"|rm <n>|clear]
+  ytm now | search "<q>" | play ["<q>"|--id <videoId>|--playlist <id|name>] [--next|--queue] | shuffle-play <id|name>
+  ytm queue [list|add "<q>"|next "<q>"|rm <n>|mv <n> <to>|jump <n>|clear] | undo
   ytm pause | resume | toggle | next | prev | seek <s|+s|-s> | vol [<n>|+n|-n] | stop
-  ytm mood <mood> [--reason "..."] [--now] [--agent] | moods | taste [--refresh] | history | dj on|off | mediakeys on|off
-  ytm like | shuffle | repeat | radio | queue next|mv|undo|jump | artist | album | eq | keys
-  ytm theme <accent> [--bg <bg>] | lang es|en | panel <name> [on|off] | view <name> | viz | retry | quit
-  ytm arcade [scores|calibrate]  the rhythm mode (J in the player), its bests, the audio offset
-  ytm config set <lang|bg|accent|icons|images|viz|frames> <value> | settings | fonts install | keys --debug | dev components [--print]
+  ytm like [on|off] [--id <videoId>] | shuffle [on|off] | repeat [on|off] | radio [--id <videoId>|--playlist <id>]
+  ytm library [playlists|likes|playlist <id|name>] [--offset <n>] [--limit <n>]   read only
+  ytm playlist create ["<name>"] | playlist add <playlistId> [--id <videoId>]
+  ytm artist ["<name>"|--id <UC…>] [--show] | album ["<q>"|<MPRE…>] [--show]   --show opens it in the player
+  ytm mood <mood> [--reason "..."] [--now] | moods | taste [--refresh] | history [--limit <n>] | dj on|off | mediakeys on|off
+  ytm eq [<preset>] [--band <n> --delta <dB>] [--on|--off] | keys | settings | config set <key> <value>
+  ytm theme <accent> [--bg <bg>] | lang es|en | retry | quit
+  ytm view home|search|library|playlists|liked|queue|explore|now
+  ytm panel visualizer|queue|sidebar|hints|eq [on|off] | windows | fullscreen | viz [<mode>] | viz-overlay
+  ytm arcade [scores|keys <keys>|calibrate]  the rhythm mode (J in the player), its bests, the audio offset
+  ytm fonts install | keys --debug | dev components [--print]
   ytm daemon [--detach] | mcp | agent install|uninstall | --version
-  Add --json for raw results. YTM_DEMO=1 shows a made-up library (no sign-in).
+  Every command: --json prints raw results; --agent calls as an agent (with --user-asked when the
+  user asked, --reason "..." to say why). YTM_DEMO=1 shows a made-up library (no sign-in).
   ytm help <command> (or ytm <command> --help): its flags. ytm doctor --fix repairs what it can.
 `
 

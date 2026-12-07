@@ -844,8 +844,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       case "open.artist": {
         const tr = host.target()
         const row = selectedRow()
-        if (row?.kind === "artist") openPage("artist", row.id, row.title, row.thumb, row.title)
-        else if (typeof args.name === "string" || typeof args.artistId === "string") openPage("artist", String(args.artistId ?? ""), "", "", String(args.name ?? ""))
+        // Named (the CLI's or an agent's --show): that artist, whatever row is selected.
+        if (typeof args.name === "string" || typeof args.artistId === "string") openPage("artist", String(args.artistId ?? ""), "", "", String(args.name ?? ""))
+        else if (row?.kind === "artist") openPage("artist", row.id, row.title, row.thumb, row.title)
         else if (tr) openPage("artist", tr.artistId ?? "", "", "", tr.artists.split(",")[0]!.trim())
         else toast(t("err.noArtist"), "error")
         break
@@ -853,8 +854,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       case "open.album": {
         const tr = host.target()
         const row = selectedRow()
-        if (row?.kind === "album") openPage("album", row.id, row.title, row.thumb)
-        else if (typeof args.query === "string" && args.query) openPage("album", /^MPRE/.test(args.query) ? args.query : "", args.query)
+        if (typeof args.query === "string" && args.query) openPage("album", /^MPRE/.test(args.query) ? args.query : "", args.query)
+        else if (row?.kind === "album") openPage("album", row.id, row.title, row.thumb)
         else if (tr && (tr.albumId || tr.album)) openPage("album", tr.albumId ?? "", `${tr.album} ${tr.artists.split(",")[0]}`)
         else toast(t("err.noAlbum"), "error")
         break

@@ -14,6 +14,7 @@ const playing = (s: any) => (s?.track ? `${s.loading ? "Loading" : s.paused ? "P
 const USER_ASKED: ArgSpec = { name: "userAsked", type: "boolean", optional: true, flags: { "--user-asked": true }, description: "The user asked for this (agents only)." }
 const REASON: ArgSpec = { name: "reason", type: "string", optional: true, flags: { "--reason": "" }, description: "Why, in a few words (agents must say why they add songs; the player shows it)." }
 const VIDEO: ArgSpec = { name: "videoId", type: "string", optional: true, flags: { "--id": "" }, description: "A song's videoId; the selected or playing song when absent." }
+const SHOW: ArgSpec = { name: "show", type: "boolean", optional: true, flags: { "--show": true }, description: "Also open the page in the open player (agents: userAsked)." }
 const PANELS = ["visualizer", "queue", "sidebar", "hints", "eq"] as const
 const VIEWS = ["home", "search", "library", "playlists", "liked", "queue", "explore", "now"] as const
 const VIZ = VIZ_NAMES
@@ -495,16 +496,19 @@ export const ACTIONS: ActionDef[] = [
     cls: "read",
     label: "action.openArtist",
     group: "browse",
-    args: [{ name: "name", type: "string", optional: true, positional: true, rest: true, description: "An artist's name; the selected or playing song's artist when absent." }, { name: "artistId", type: "string", optional: true, flags: { "--id": "" }, description: "A channel id (UC…)." }],
+    args: [{ name: "name", type: "string", optional: true, positional: true, rest: true, description: "An artist's name; the selected or playing song's artist when absent." }, { name: "artistId", type: "string", optional: true, flags: { "--id": "" }, description: "A channel id (UC…)." }, SHOW, USER_ASKED],
     keys: [{ key: "G" }],
     mouse: "click an artist's name",
     cli: ["artist"],
-    description: "An artist's page: top songs, albums and related artists.",
+    description: "An artist's page: top songs, albums and related artists. show: true also opens it in the player, as G does.",
     run: async (ctx, a) => {
       if (ctx.ui && (await ctx.ui.local("open.artist", a))) return { ok: true }
       const t = a.name || a.artistId ? undefined : (await target(ctx, a)).track
       if (!a.name && !a.artistId && !t) throw new Error("nothing plays: name an artist")
-      return ctx.call("artist", { id: a.artistId ?? t?.artistId, name: a.name ?? t?.artists?.split(",")[0] })
+      const page = await ctx.call("artist", { id: a.artistId ?? t?.artistId, name: a.name ?? t?.artists?.split(",")[0] })
+      // QA r2 M5: the same result as the UI action: the page opens in the player.
+      if (a.show === true) await ctx.call("ui.do", { action: "open.artist", args: { artistId: page.id, name: page.name } })
+      return page
     },
     format: (r) => [`${r.name}`, ...r.songs.slice(0, 10).map((t: Track, i: number) => `${String(i + 1).padStart(2)}. ${line(t)}`), r.albums?.length ? `Albums: ${r.albums.map((x: any) => x.title).join(", ")}` : ""].filter(Boolean).join("\n"),
   },
@@ -513,17 +517,20 @@ export const ACTIONS: ActionDef[] = [
     cls: "read",
     label: "action.openAlbum",
     group: "browse",
-    args: [{ name: "query", type: "string", optional: true, positional: true, rest: true, description: "An album id (MPRE…) or a search; the selected or playing song's album when absent." }],
+    args: [{ name: "query", type: "string", optional: true, positional: true, rest: true, description: "An album id (MPRE…) or a search; the selected or playing song's album when absent." }, SHOW, USER_ASKED],
     keys: [{ key: "B" }],
     mouse: "click an album's name",
     cli: ["album"],
-    description: "An album's page: its songs.",
+    description: "An album's page: its songs. show: true also opens it in the player, as B does.",
     run: async (ctx, a) => {
       if (ctx.ui && (await ctx.ui.local("open.album", a))) return { ok: true }
       const q = String(a.query ?? "")
       const t = q ? undefined : (await target(ctx, a)).track
       if (!q && !t?.album) throw new Error("nothing plays: name an album")
-      return ctx.call("album", /^MPRE/.test(q) ? { id: q } : q ? { query: q } : { id: t?.albumId, query: `${t!.album} ${t!.artists.split(",")[0]}` })
+      const page = await ctx.call("album", /^MPRE/.test(q) ? { id: q } : q ? { query: q } : { id: t?.albumId, query: `${t!.album} ${t!.artists.split(",")[0]}` })
+      // QA r2 M5: the same result as the UI action: the page opens in the player.
+      if (a.show === true) await ctx.call("ui.do", { action: "open.album", args: { query: page.id } })
+      return page
     },
     format: (r) => [`${r.name}${r.owner ? ` · ${r.owner}` : ""}`, ...r.tracks.map((t: Track, i: number) => `${String(i + 1).padStart(2)}. ${line(t)}`)].join("\n"),
   },
@@ -608,19 +615,6 @@ export const ACTIONS: ActionDef[] = [
     format: (r) => (r.length ? r.map((e: any) => `${e.start.slice(0, 16).replace("T", " ")}  ${e.title} · ${e.artists}${e.skipped ? " (skipped)" : ""}${e.source === "agent" ? " [agent]" : ""}`).join("\n") : "No history yet"),
   },
   {
-    id: "dj",
-    cls: "settings",
-    label: "action.dj",
-    group: "browse",
-    args: [{ name: "on", type: "boolean", optional: true, positional: true, description: "on / off; toggles when absent." }, USER_ASKED],
-    keys: [{ key: "D" }],
-    mouse: "click the DJ row",
-    cli: ["dj"],
-    description: "DJ mode on (agents may queue) or off (agents only read).",
-    run: async (ctx, a) => ctx.call("dj", { on: typeof a.on === "boolean" ? a.on : !(await ctx.call("status")).dj }),
-    format: (r) => `DJ mode ${r.dj ? "on" : "off"}`,
-  },
-  {
     id: "library",
     cls: "read",
     label: "action.library",
@@ -659,6 +653,19 @@ export const ACTIONS: ActionDef[] = [
       const rows = r.items.map((x: any, i: number) => `${String(r.offset + i + 1).padStart(3)}. ${r.what === "playlists" ? `${x.name}${x.count ? ` · ${x.count} songs` : ""}  [${x.id}]` : `${line(x)}  [${x.id}]`}`)
       return [head, ...(rows.length ? rows : ["  (empty)"]), ...(r.next !== null ? [`  more: --offset ${r.next}`] : [])].join("\n")
     },
+  },
+  {
+    id: "dj",
+    cls: "settings",
+    label: "action.dj",
+    group: "browse",
+    args: [{ name: "on", type: "boolean", optional: true, positional: true, description: "on / off; toggles when absent." }, USER_ASKED],
+    keys: [{ key: "D" }],
+    mouse: "click the DJ row",
+    cli: ["dj"],
+    description: "DJ mode on (agents may queue) or off (agents only read).",
+    run: async (ctx, a) => ctx.call("dj", { on: typeof a.on === "boolean" ? a.on : !(await ctx.call("status")).dj }),
+    format: (r) => `DJ mode ${r.dj ? "on" : "off"}`,
   },
   {
     id: "mediakeys",
