@@ -5,6 +5,8 @@ a CLI, and an MCP server so your coding agent can DJ for you. It plays through `
 real-time visualizers driven by the actual audio, and builds mood queues from your own taste. It
 uses a fraction of what a browser tab does ([benchmark](docs/BENCHMARK.md)).
 
+Roadmap: [ROADMAP.md](ROADMAP.md)
+
 ![ytm, Desktop layout](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/main/docs/screens/desktop-home-160x48.png)
 
 > **Unofficial.** ytm is not affiliated with, endorsed by or connected to Google or YouTube.
@@ -363,6 +365,8 @@ The code: `src/ui/components/` (the design system: every component draws from th
 `src/daemon.ts` (playback, queue, moods), `src/i18n/` (the only place with other languages).
 
 Screenshots and examples use the demo library or well-known public songs, never a real account.
+
+Roadmap: [ROADMAP.md](ROADMAP.md) lists the features planned next, in order.
 
 Real end-to-end tests against YouTube Music, mpv and the daemon (no mocks), at volume 0:
 
