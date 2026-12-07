@@ -419,10 +419,22 @@ class Daemon {
       }
       case "queue.jump": {
         userEdit()
-        const index = Number(params.index)
+        let index = Number(params.index)
         if (!this.queue[index]) throw new RpcError(-32602, "no such row")
+        // QA r2 M2: your own picks above the row you jump to aren't dropped: they play after it.
+        if (index > this.current + 1) {
+          const before = this.queue.slice(0, this.current + 1)
+          const between = this.queue.slice(this.current + 1, index)
+          const picks = between.filter(isPick)
+          if (picks.length) {
+            const rest = between.filter((t) => !isPick(t))
+            this.queue = [...before, ...rest, this.queue[index]!, ...picks, ...this.queue.slice(index + 1)]
+            index = before.length + rest.length
+          }
+        }
         this.finishTrack(false)
         this.playIndex(index)
+        this.queueChanged()
         return { index }
       }
       case "pause":
@@ -811,7 +823,9 @@ class Daemon {
       }
       if ((this.shuffle || params.shuffle === true) && list.length > 2) list = [list[0]!, ...shuffled(list.slice(1))]
       const first = { ...list[0]!, by: source === "agent" ? ("agent" as const) : ("user" as const) }
-      this.queue = [first, ...picks, ...list.slice(1).filter((t) => !picks.some((p) => p.id === t.id))]
+      // QA r2 M1: a pick that starts playing (a radio from your queued song) leaves the queue.
+      const kept = picks.filter((p) => p.id !== first.id)
+      this.queue = [first, ...kept, ...list.slice(1).filter((t) => !kept.some((p) => p.id === t.id))]
       this.source = source
       this.mood = null
       this.playIndex(0)
@@ -830,7 +844,7 @@ class Daemon {
           })
           .catch(() => undefined)
       }
-      return { track: first, when, queued: this.queue.length, kept: picks.length }
+      return { track: first, when, queued: this.queue.length, kept: kept.length }
     }
     const index = this.insert(tracks, when)
     this.pushUndo({ kind: "add", ids: tracks.map((t) => t.id), index })
