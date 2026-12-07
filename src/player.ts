@@ -3,7 +3,7 @@ import { existsSync, rmSync } from "node:fs"
 import { connect, type Socket } from "node:net"
 import { join } from "node:path"
 import { caFile, jsRuntimes, toolPath } from "./deps.ts"
-import { installHint } from "./doctor.ts"
+import { findExecutable, installHint } from "./doctor.ts"
 import { toolCookies } from "./config.ts"
 import { ipcDir, runtimeDir } from "./paths.ts"
 import { HLS_FORMAT } from "./stream.ts"
@@ -106,7 +106,10 @@ export class Player {
       if (this.af) args.push(`--af=${this.af}`)
       // macOS and Windows: mpv takes the media keys unless told not to (Linux: the session bus does).
       if (!this.mediaKeys && process.platform !== "linux") args.push("--input-media-keys=no")
-      const child = spawn(mpv, args, { stdio: "ignore" })
+      // QA r3 first run H1: on Linux mpv dies with the daemon even when it's killed (SIGKILL, a
+      // crash): util-linux's setpriv sets its parent-death signal, then runs mpv itself (same pid).
+      const setpriv = process.platform === "linux" ? (findExecutable("setpriv") ?? ["/usr/bin/setpriv", "/bin/setpriv"].find((f) => existsSync(f)) ?? null) : null
+      const child = setpriv ? spawn(setpriv, ["--pdeathsig", "TERM", "--", mpv, ...args], { stdio: "ignore" }) : spawn(mpv, args, { stdio: "ignore" })
       this.process = child
       // mpv never outlives this process, even when it crashes.
       const reap = () => child.kill("SIGKILL")

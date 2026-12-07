@@ -6,6 +6,7 @@
  */
 import { execFile, spawnSync } from "node:child_process"
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { connect } from "node:net"
 import { join, resolve } from "node:path"
 import { hasCookies, toolCookies } from "./config.ts"
 import { binDir, DepsError, systemHint, type Tool, ensureTools, forgetResolved, installDir, removeInstall, jsRuntimes, progressPrinter, resolveTool, TOOLS, toolPath, verifyManaged } from "./deps.ts"
@@ -41,15 +42,71 @@ const pidOf = (file: string) => {
   }
 }
 
-/** Sockets and pidfiles nothing lives behind: ytm's own, and mpv's IPC sockets (ytm-<pid>.sock). */
-export function orphans(dir = runtimeDir(), ipc = ipcDir("ytm-0.sock")): Finding[] {
-  const out: Finding[] = []
-  const pidFile = join(dir, "ytm.pid")
-  const pid = pidOf(pidFile)
-  const sock = join(dir, "ytm.sock")
-  if (existsSync(pidFile) && !alive(pid)) out.push({ id: "orphan", text: `a pidfile for a daemon that's gone (${pid || "empty"}): ${pidFile}`, fix: "remove it", apply: () => rmSync(pidFile, { force: true }) })
-  if (existsSync(sock) && !alive(pid)) out.push({ id: "orphan", text: `a socket with no daemon behind it: ${sock}`, fix: "remove it", apply: () => rmSync(sock, { force: true }) })
-  for (const base of new Set([dir, ipc])) {
+/** Processes whose command line has `arg` as one of its words (an mpv by its IPC socket). */
+export function pidsWithArg(arg: string, platform = process.platform): number[] {
+  const out: number[] = []
+  if (platform === "linux") {
+    for (const d of readdirSync("/proc")) {
+      if (!/^\d+$/.test(d)) continue
+      try {
+        if (readFileSync(`/proc/${d}/cmdline`, "utf8").split("\0").includes(arg)) out.push(Number(d))
+      } catch {
+        // Gone, or not ours.
+      }
+    }
+    return out
+  }
+  const ps = spawnSync("ps", ["-A", "-o", "pid=,command="], { encoding: "utf8" })
+  for (const line of String(ps.stdout ?? "").split("\n")) {
+    const m = /^\s*(\d+)\s+(.*)$/.exec(line)
+    if (m && m[2]!.split(/\s+/).includes(arg)) out.push(Number(m[1]))
+  }
+  return out
+}
+
+/** The mpv still running behind an IPC socket (its pids), by its `--input-ipc-server=` word. */
+export const mpvBehind = (socket: string) => pidsWithArg(`--input-ipc-server=${socket}`)
+
+/**
+ * QA r3 first run H1: stops the mpv behind an IPC socket whose daemon is gone (it kept playing,
+ * and removing its socket made it unreachable): `quit` over the socket, then SIGTERM to what's
+ * left; only then is the socket removed. True when an mpv was running.
+ */
+export async function stopMpv(socket: string): Promise<boolean> {
+  const pids = mpvBehind(socket)
+  if (pids.length) {
+    await new Promise<void>((done) => {
+      const c = connect(socket)
+      const end = () => {
+        clearTimeout(timer)
+        c.destroy()
+        done()
+      }
+      const timer = setTimeout(end, 1000)
+      c.once("connect", () => c.write(`${JSON.stringify({ command: ["quit"] })}\n`))
+      // mpv answers, then closes: its answer is read (a paused stream never sees the end).
+      c.resume()
+      c.once("end", end)
+      c.once("close", end)
+      c.once("error", end)
+    })
+    for (let i = 0; i < 20 && mpvBehind(socket).length; i++) await new Promise((r) => setTimeout(r, 50))
+    for (const pid of mpvBehind(socket)) {
+      try {
+        process.kill(pid, "SIGTERM")
+      } catch {
+        // Gone.
+      }
+    }
+  }
+  rmSync(socket, { force: true })
+  return pids.length > 0
+}
+
+/** mpv IPC sockets (ytm-<pid>[-n].sock) in these dirs whose daemon is gone. */
+export function straySockets(dirs: string[]): string[] {
+  const out: string[] = []
+  for (const base of new Set(dirs)) {
     let names: string[] = []
     try {
       names = readdirSync(base)
@@ -58,10 +115,31 @@ export function orphans(dir = runtimeDir(), ipc = ipcDir("ytm-0.sock")): Finding
     }
     for (const name of names) {
       const m = /^ytm-(\d+)(-\d+)?\.sock$/.exec(name)
-      if (!m || alive(Number(m[1]))) continue
-      const path = join(base, name)
-      out.push({ id: "orphan", text: `an mpv socket whose daemon is gone: ${path}`, fix: "remove it", apply: () => rmSync(path, { force: true }) })
+      if (m && !alive(Number(m[1]))) out.push(join(base, name))
     }
+  }
+  return out
+}
+
+/** At a daemon's start (R, `ytm stop`, any command): the mpv a killed daemon left playing stops. */
+export async function stopStrayMpv(dirs = [runtimeDir(), ipcDir("ytm-0.sock")]): Promise<string[]> {
+  const stopped: string[] = []
+  for (const socket of straySockets(dirs)) if (await stopMpv(socket)) stopped.push(socket)
+  return stopped
+}
+
+/** Sockets and pidfiles nothing lives behind: ytm's own, and mpv's IPC sockets (ytm-<pid>.sock). */
+export function orphans(dir = runtimeDir(), ipc = ipcDir("ytm-0.sock")): Finding[] {
+  const out: Finding[] = []
+  const pidFile = join(dir, "ytm.pid")
+  const pid = pidOf(pidFile)
+  const sock = join(dir, "ytm.sock")
+  if (existsSync(pidFile) && !alive(pid)) out.push({ id: "orphan", text: `a pidfile for a daemon that's gone (${pid || "empty"}): ${pidFile}`, fix: "remove it", apply: () => rmSync(pidFile, { force: true }) })
+  if (existsSync(sock) && !alive(pid)) out.push({ id: "orphan", text: `a socket with no daemon behind it: ${sock}`, fix: "remove it", apply: () => rmSync(sock, { force: true }) })
+  for (const path of straySockets([dir, ipc])) {
+    // An mpv still behind it is still playing: stopped first, never cut off from its socket.
+    if (mpvBehind(path).length) out.push({ id: "orphan", text: `an mpv still playing whose daemon is gone (pid ${mpvBehind(path).join(", ")}): ${path}`, fix: "stop it", apply: async () => void (await stopMpv(path)) })
+    else out.push({ id: "orphan", text: `an mpv socket whose daemon is gone: ${path}`, fix: "remove it", apply: () => rmSync(path, { force: true }) })
   }
   return out
 }

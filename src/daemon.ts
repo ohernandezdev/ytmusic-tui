@@ -46,6 +46,10 @@ export async function runDaemon(): Promise<number> {
   const path = socketPath()
   if (await daemonAlive(path)) return 0
   rmSync(path, { force: true })
+  // QA r3 first run H1: an mpv a killed daemon left playing stops before this one starts its own
+  // (R in the player, `ytm stop`, any command that starts the daemon).
+  const { stopStrayMpv } = await import("./repair.ts")
+  for (const socket of await stopStrayMpv().catch(() => [] as string[])) log(`stopped the mpv a gone daemon left playing: ${socket}`)
   const daemon = new Daemon()
   await daemon.listen(path)
   writeFileSync(pidPath(), `${process.pid}\n`, { mode: 0o600 })
