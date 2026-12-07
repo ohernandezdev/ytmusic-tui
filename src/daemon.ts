@@ -15,7 +15,7 @@ import { callOf, KEY_MESSAGE, keyBindings, mediaKeysEnabled } from "./mediakeys.
 import { findMood, type Mood, MOOD_BUDGET_MS, MOODS, resolveMood, withinCap } from "./moods.ts"
 import type { MediaHost, MediaState, Mpris } from "./mpris.ts"
 import { pidPath, socketPath, stateDir } from "./paths.ts"
-import { classify, decide } from "./policy.ts"
+import { classify, decide, locksAgents } from "./policy.ts"
 import { Player } from "./player.ts"
 import { readLines, RpcError, send } from "./rpc.ts"
 import { HLS_FORMAT, Streams } from "./stream.ts"
@@ -341,10 +341,20 @@ class Daemon {
         if (typeof data.until === "string") data.until = new Date(Date.parse(data.until) - this.clockOffset).toISOString()
         throw new RpcError(POLICY_CODES[d.error] ?? -32005, d.message, data)
       }
-      if (cls !== "read" && !userAsked) this.lastAgentChange = this.now()
       // An agent's "next" lands after the user's own picks, like any agent add.
       if (cls === "safe-queue" && !userAsked && params.when === "next") params = { ...params, when: "queue" }
-    } else if (cls !== "read") this.lastUserAction = this.now()
+      // QA r2 M1: only a change that happened uses up the agent's 10 minutes; a refused or failed
+      // call (unknown mood, no results, a network error) changes nothing, so it doesn't count.
+      if (cls !== "read" && !userAsked) {
+        const result = await this.run(method, params, socket, source, userAsked)
+        this.lastAgentChange = this.now()
+        return result
+      }
+    } else if (locksAgents(method, cls)) this.lastUserAction = this.now()
+    return this.run(method, params, socket, source, userAsked)
+  }
+
+  private async run(method: string, params: Params, socket: Socket, source: Source, userAsked: boolean): Promise<unknown> {
     const userEdit = () => undefined
     switch (method) {
       case "subscribe":
@@ -595,7 +605,12 @@ class Daemon {
         return { delivered: this.subscribers.size }
       case "dj": {
         const on = params.on ?? params.state
-        if (on !== undefined) this.dj = on === true || on === "on"
+        if (on !== undefined) {
+          const was = this.dj
+          this.dj = on === true || on === "on"
+          // QA r2 M2: turning DJ on invites the agent: the user's earlier picks don't lock it out.
+          if (this.dj && !was) this.lastUserAction = -Infinity
+        }
         this.emit("state-changed", this.statusPayload())
         return { dj: this.dj }
       }
@@ -713,7 +728,7 @@ class Daemon {
       tier: this.tier,
       mood: this.mood,
       moodReason: this.moodReason,
-      source: this.source,
+      source: this.current >= 0 ? this.playSource : this.source,
       dj: this.dj,
       queueLength: this.queue.length,
       upcoming: Math.max(0, this.queue.length - this.current - 1),
@@ -1182,7 +1197,8 @@ class Daemon {
     }
     this.current = index
     this.playStarted = Date.now()
-    this.playSource = this.source
+    // QA r2 M8: who picked it follows the song (an agent's pick, or the user's: autoplay too).
+    this.playSource = track.by === "agent" ? "agent" : "user"
     this.prefetchedNext = ""
     this.analyzer.reset()
     this.vis = null

@@ -78,7 +78,9 @@ test("mood (agent) → ≥ 10 tracks after the current one, current unchanged; e
   const after = await client.call("status")
   assert.equal(after.track.id, before.track.id, "current track unchanged")
   assert.ok(q.tracks.length - q.current - 1 >= 10, `upcoming ${q.tracks.length - q.current - 1}`)
-  assert.equal(after.source, "agent")
+  // The mood is the agent's; the song that plays is still the user's (QA r2 M8: source follows the song).
+  assert.equal(q.source, "agent")
+  assert.equal(after.source, "user")
   assert.equal(after.mood, "debugging")
 
   // A second agent call within 10 min → rate-limited.

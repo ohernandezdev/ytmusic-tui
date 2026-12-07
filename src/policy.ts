@@ -93,6 +93,16 @@ export interface AgentState {
 
 export type Decision = { ok: true; cls: ActionClass } | { ok: false; cls: ActionClass; error: string; message: string; data?: Params }
 
+/**
+ * QA r2 M2: whether a user's call locks the agents out for 20 min: only changing the music does
+ * (what plays, the queue, a mood). Volume, seek, pause, settings (theme, panels, EQ, the DJ switch)
+ * and the account don't: turning DJ on invites the agent, it doesn't lock it out.
+ */
+export function locksAgents(method: string, cls: ActionClass): boolean {
+  if (cls === "safe-queue" || cls === "mood" || cls === "user-queue") return true
+  return cls === "now-playing" && ["play", "next", "prev", "queue.jump", "queue.remove", "radio", "mood.set"].includes(method)
+}
+
 /** Whether an agent's call goes through. Users always do. */
 export function decide(method: string, params: Params, s: AgentState): Decision {
   const cls = classify(method, params, s.current)
@@ -109,7 +119,8 @@ export function decide(method: string, params: Params, s: AgentState): Decision 
     if (s.now - s.lastAgentChange < RATE_MS) {
       return { ok: false, cls, error: "rate-limited", message: "one agent change per 10 minutes", data: { retryAfter: Math.ceil((s.lastAgentChange + RATE_MS - s.now) / 1000) } }
     }
-    if (cls === "safe-queue" && !String(params.reason ?? "").trim()) {
+    // QA r2 M3: a mood says why too (the player shows the reason under the DJ row).
+    if ((cls === "safe-queue" || cls === "mood") && !String(params.reason ?? "").trim()) {
       return { ok: false, cls, error: "reason-required", message: "say why in a few words (reason), e.g. \"calm music for debugging\"" }
     }
   }
