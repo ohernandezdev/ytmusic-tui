@@ -48,7 +48,7 @@ for (const p of PROFILES) {
     }
     try {
       p.setup(ytm)
-      await waitFor(() => ytm.state.connected && !ytm.state.home.loading, 20_000, "the TUI to reach the daemon")
+      await waitFor(() => ytm.state.booted && !ytm.state.home.loading, 20_000, "the TUI to reach the daemon")
       await daemon.call("play", { query: "get lucky", when: "now" })
       await waitFor(() => !!ytm.state.remote.track, 10_000, "a song")
       await tick(1500)
