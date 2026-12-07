@@ -144,6 +144,16 @@ test("A16: playing on Mobile (no visualizer, no waveform) asks no analysis and d
     await waitFor(() => ytm.state.queue.length > 5, 20_000, "the automix")
     await sleep(3000)
     app.settle()
+    // Live YouTube: a late thumbnail or stream detail draws a frame of its own. Steady means a
+    // second with only the clock's tick (≤ 2 frames), then the 2 s are measured (≤ 20 s waiting).
+    for (let tries = 0; tries < 20; tries++) {
+      const at = ytm.frames()
+      for (let i = 0; i < 10; i++) {
+        await sleep(100)
+        app.settle()
+      }
+      if (ytm.frames() - at <= 2) break
+    }
     const frames = ytm.frames()
     for (let i = 0; i < 20; i++) {
       await sleep(100)
