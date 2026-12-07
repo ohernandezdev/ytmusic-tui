@@ -85,7 +85,7 @@ export const CATALOG: Entry[] = [
   { id: "primaryButton.big", section: "§6.1", w: 10, h: 4, draw: (ctx, x, y, s) => primaryButton(ctx, x, y, { icon: icon(ctx, "pause"), big: "pause", state: s }) },
   { id: "bareIcon.big", section: "§6.2", w: 4, h: 2, draw: (ctx, x, y, s) => void bareIcon(ctx, x, y, { icon: icon(ctx, "next"), big: "next", state: s }) },
   { id: "toggle.big", section: "§6.2", w: 4, h: 2, draw: (ctx, x, y, s) => void toggleIcon(ctx, x, y, { icon: icon(ctx, "shuffle"), big: "shuffle", state: s }) },
-  { id: "heart.big", section: "§6.2", w: 2, h: 1, draw: (ctx, x, y, s) => void heart(ctx, x, y, { liked: s === "active", state: s === "active" ? "normal" : s, glyphs: glyphs(ctx).heart, big: true }) },
+  { id: "heart.big", section: "§6.2", w: 4, h: 2, draw: (ctx, x, y, s) => void heart(ctx, x, y, { liked: s === "active", state: s === "active" ? "normal" : s, glyphs: glyphs(ctx).heart, big: true, size: "lg" }) },
   { id: "iconButton", section: "§6.1", w: 5, h: 3, fallback: true, draw: (ctx, x, y, s) => iconButton(ctx, x, y, { icon: icon(ctx, "add"), state: s }) },
   { id: "primaryButton", section: "§6.1", w: 7, h: 3, fallback: true, draw: (ctx, x, y, s) => primaryButton(ctx, x, y, { icon: icon(ctx, "pause"), state: s }) },
   { id: "bareIcon", section: "§6.2", w: 3, h: 1, fallback: true, draw: (ctx, x, y, s) => void bareIcon(ctx, x, y, { icon: icon(ctx, "next"), state: s }) },

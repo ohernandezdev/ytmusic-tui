@@ -211,6 +211,8 @@ export interface HeartProps {
   glyphs: [string, string]
   /** §18: a 2×1 icon heart (tall list rows). */
   big?: boolean
+  /** The big heart's size (the gallery shows it at 4×2). */
+  size?: "sm" | "lg"
 }
 
 /** §6.2 heart: ♡ `accent-dim` = not liked; ♥ `accent` = liked (also `active`); hover ♡ `accent`. */
@@ -221,9 +223,11 @@ export function heart(ctx: Ctx, x: number, y: number, p: HeartProps): number {
   const fg = state === "disabled" ? tk.disabled : liked || state === "hover" ? tk.accent : tk.accentDim
   if (p.big) {
     // Hover shows on a tinted tile (E22: clearly not Normal).
-    pixelIcon(ctx, x, y, { name: liked ? "heartFull" : "heart", size: "sm", fg, bg: state === "hover" ? tk.activeFill : (p.bg ?? tk.panel) })
-    hit(ctx, { x, y, w: 2, h: 1 }, state === "disabled" ? undefined : p.on)
-    return 2
+    const size = p.size ?? "sm"
+    const [hw, hh] = size === "lg" ? [4, 2] : [2, 1]
+    pixelIcon(ctx, x, y, { name: liked ? "heartFull" : "heart", size, fg, bg: state === "hover" ? tk.activeFill : (p.bg ?? tk.panel) })
+    hit(ctx, { x, y, w: hw, h: hh }, state === "disabled" ? undefined : p.on)
+    return hw
   }
   ctx.cv.put(x, y, liked ? p.glyphs[1] : p.glyphs[0], fg, p.bg ?? tk.panel, state === "hover" ? BOLD : 0)
   hit(ctx, { x, y, w: 1, h: 1 }, state === "disabled" ? undefined : p.on)
@@ -253,14 +257,44 @@ export function pill(ctx: Ctx, x: number, y: number, p: PillProps): number {
   const room = (p.max ?? 999) - 4 - width(iconText)
   const label = ellipsize(p.label, Math.max(1, room))
   const { cv } = ctx
-  let cx = cv.put(x, y, fill === bg ? " " : "▐", fill, bg)
+  // Rounded ends where images show (judging #3: the pill read as a square block).
+  const cap = (side: "l" | "r") => (fill !== bg && ctx.pixImage && cv.inClip({ x, y, w: 1, h: 1 }) ? ctx.pixImage(`pillcap|${side}|${fill}|${bg}`, 1, 1, (w, h) => capPixels(w, h, fill, bg, side)) : null)
+  const capL = cap("l")
+  let cx = capL ? (cv.fill(x, y, 1, 1, 0x20, fill, bg), cv.images.push({ x, y, w: 1, h: 1, image: capL }), x + 1) : cv.put(x, y, fill === bg ? " " : "▐", fill, bg)
   cx = cv.put(cx, y, " ", fg, fill)
   if (iconText) cx = cv.put(cx, y, iconText, iconFg, fill, bold)
   cx = cv.put(cx, y, label, fg, fill, bold)
   cx = cv.put(cx, y, " ", fg, fill)
-  cx = cv.put(cx, y, fill === bg ? " " : "▌", fill, bg)
+  const capR = cap("r")
+  if (capR) {
+    cv.fill(cx, y, 1, 1, 0x20, fill, bg)
+    cv.images.push({ x: cx, y, w: 1, h: 1, image: capR })
+    cx++
+  } else cx = cv.put(cx, y, fill === bg ? " " : "▌", fill, bg)
   hit(ctx, { x, y, w: cx - x, h: 1 }, state === "disabled" ? undefined : p.on)
   return cx - x
+}
+
+/** A pill's rounded end in one cell: the fill with its outer corners rounded, anti-aliased. */
+function capPixels(w: number, h: number, fill: number, bg: number, side: "l" | "r"): Uint8Array {
+  const out = new Uint8Array(w * h * 4)
+  const F = [(fill >> 16) & 255, (fill >> 8) & 255, fill & 255]
+  const B = [(bg >> 16) & 255, (bg >> 8) & 255, bg & 255]
+  const r = Math.min(w, h * 0.42)
+  for (let py = 0; py < h; py++) {
+    for (let px = 0; px < w; px++) {
+      // Distance into the rounded end (its straight side at the cell's inner edge).
+      const x = side === "l" ? w - (px + 0.5) : px + 0.5
+      const y = py + 0.5
+      const qx = Math.max(0, x - (w - r))
+      const qy = Math.max(0, Math.abs(y - h / 2) - (h / 2 - r))
+      const a = Math.max(0, Math.min(1, r + 0.5 - Math.hypot(qx, qy)))
+      const i = (py * w + px) * 4
+      for (let c = 0; c < 3; c++) out[i + c] = B[c]! + (F[c]! - B[c]!) * a
+      out[i + 3] = 255
+    }
+  }
+  return out
 }
 
 export const pillWidth = (label: string, icon?: string) => width(label) + 4 + (icon ? width(icon) + 1 : 0)

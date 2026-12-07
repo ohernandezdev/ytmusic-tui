@@ -38,7 +38,7 @@ export function tallTabs(ctx: Ctx, x: number, y: number, w: number, tabs: Tab[],
     if (cx + tw > x + w) break
     // E12: inactive icons and labels in text (the reference's white).
     const big = () => tab.big && pixelIcon(ctx, cx + pad, y + 1, { name: tab.big, size: "sm", fg: s === "active" ? tk.onAccent : s === "disabled" ? tk.disabled : s === "hover" ? tk.accent : tk.text, bg: s === "active" ? tk.accent : bg })
-    if (s === "active" && ctx.pixImage && shapeBox(ctx, { x: cx, y, w: tw, h: 3 }, { line: tk.accent, fill: tk.accent, outer: bg, insetY: 0.72, round: 0.3, under: tk.frame })) {
+    if (s === "active" && ctx.pixImage && shapeBox(ctx, { x: cx, y, w: tw, h: 3 }, { line: tk.accent, fill: tk.accent, outer: bg, insetY: 0.5, round: 0.28, under: tk.frame })) {
       // E12: a rounded pill about 1.5 rows tall (image slices), the label on its middle row.
       cv.put(cx + pad, y + 1, label, tk.onAccent, tk.accent, BOLD)
     } else if (s === "active") {
@@ -104,7 +104,8 @@ export function underlineTabs(ctx: Ctx, x: number, y: number, w: number, tabs: T
   hline(ctx, x, y + 1, w, 0x2594, tk.frame, bg)
   const labels = tabs.map((tab) => (tab.icon ? `${tab.icon} ` : "") + tab.label)
   const spare = w - underlineTabsWidth(labels)
-  const gap = 2 + (tabs.length > 1 && spare > 0 ? Math.min(4, Math.floor(spare / (tabs.length - 1))) : 0)
+  // Space-between: the row spreads to the full width (the reference's), the last tab at its end.
+  const gap = 2 + (tabs.length > 1 && spare > 0 ? Math.floor(spare / (tabs.length - 1)) : 0)
   let cx = x
   tabs.forEach((tab, i) => {
     const pad = tab.state === "active" ? 1 : 0

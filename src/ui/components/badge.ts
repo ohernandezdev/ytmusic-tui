@@ -99,8 +99,9 @@ export function outlinedBadge(ctx: Ctx, x: number, y: number, p: BadgeProps): nu
   // A rounded pill: thin arcs and lines (they join in every terminal), the label inside.
   const cx = x + width(p.label) + 2
   // E3: a slim rounded pill (about 1.5 rows) where images show; the light arcs elsewhere.
-  if (!shapeBox(ctx, { x, y: y - 1, w: cx - x, h: 3 }, { line, fill: bg, outer: bg, insetY: 0.62, round: 0.5 })) box({ ...ctx, frames: "light" }, { x, y: y - 1, w: cx - x, h: 3 }, line, bg)
-  cv.put(x + 1, y, p.label, fg, bg, p.tier === "premium" ? BOLD : 0)
+  if (!shapeBox(ctx, { x, y: y - 1, w: cx - x, h: 3 }, { line, fill: bg, outer: bg, insetY: 0.62, round: 0.28 })) box({ ...ctx, frames: "light" }, { x, y: y - 1, w: cx - x, h: 3 }, line, bg)
+  // Judging #3: regular weight (the reference's).
+  cv.put(x + 1, y, p.label, fg, bg)
   hit(ctx, { x, y: y - 1, w: cx - x, h: 3 }, s === "disabled" ? undefined : p.on)
   return cx - x
 }

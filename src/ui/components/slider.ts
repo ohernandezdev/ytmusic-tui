@@ -94,6 +94,15 @@ export interface WaveformProps {
   state?: State
   /** E3: the right part of the strip (this fraction) only the dotted quiet baseline. */
   tail?: number
+  /**
+   * E8 (judging #3): `levels` are the song's loudness over time, the newest last: one thin bar
+   * every `pitch` columns, right-aligned (the newest at the right edge), normalized to the song's
+   * loudest moment so it swells and falls; where there's nothing yet or it's quiet, the dotted
+   * baseline.
+   */
+  series?: boolean
+  /** Columns from one bar to the next in a series (2: a half-cell bar, then a free column). */
+  pitch?: number
 }
 
 /**
@@ -104,6 +113,7 @@ export interface WaveformProps {
  * the loudest bar and curved. Where it's quiet (and in the `tail`) a continuous dotted baseline.
  */
 export function waveform(ctx: Ctx, x: number, y: number, w: number, h: number, p: WaveformProps): void {
+  if (p.series) return waveSeries(ctx, x, y, w, h, p)
   const { cv, tk } = ctx
   const s = p.state ?? "normal"
   const rows = Math.max(1, Math.min(4, h))
@@ -183,6 +193,78 @@ export function waveform(ctx: Ctx, x: number, y: number, w: number, h: number, p
   }
 }
 
+/** One cell of a bar `inRow` steps tall (octants: 4 a row, left half; sextants: 3), or the quiet dot. */
+function barCell(ctx: Ctx, inRow: number, bottom: boolean): number {
+  if (!inRow) return bottom ? (ctx.octants ? OCTANT_CHARS[64]! : sextantCell(16)) : 0x20
+  if (ctx.octants) {
+    let mask = 0
+    for (let j = 0; j < inRow; j++) mask |= 1 << (2 * (3 - j))
+    return OCTANT_CHARS[mask]!
+  }
+  let mask = 16
+  if (inRow >= 2) mask |= 4
+  if (inRow >= 3) mask |= 1
+  return sextantCell(mask)
+}
+
+function waveSeries(ctx: Ctx, x: number, y: number, w: number, h: number, p: WaveformProps): void {
+  const { cv, tk } = ctx
+  const s = p.state ?? "normal"
+  const rows = Math.max(1, Math.min(4, h))
+  const pitch = Math.max(1, p.pitch ?? 2)
+  const per = ctx.octants ? 4 : 3
+  const steps = rows * per
+  const n = p.levels.length
+  const tailCols = Math.round(w * (p.tail ?? 0))
+  // Smoothed over ±1 sample (hills, not jitter), normalized to the song's loudest so far.
+  const at = (k: number) => {
+    let sum = 0
+    let wt = 0
+    for (let d = -1; d <= 1; d++) {
+      const v = p.levels[k + d]
+      if (v === undefined) continue
+      const g = d === 0 ? 2 : 1
+      sum += v * g
+      wt += g
+    }
+    return wt ? sum / wt : 0
+  }
+  let lo = Infinity
+  let peak = 0
+  for (let k = 0; k < n; k++) {
+    const v = at(k)
+    peak = Math.max(peak, v)
+    lo = Math.min(lo, v)
+  }
+  const span = Math.max(0.02, peak - Math.min(lo, peak * 0.6))
+  const base = Math.min(lo, peak * 0.6)
+  const levelOf = (col: number): number => {
+    if (s === "disabled" || col >= w - tailCols) return 0
+    const fromRight = w - tailCols - 1 - col
+    if (fromRight % pitch !== 0) return -1
+    const k = n - 1 - fromRight / pitch
+    if (k < 0) return 0
+    const v = Math.max(0, Math.min(1, (at(k) - base) / span)) ** 1.4
+    return v < 0.05 ? 0 : Math.max(1, Math.round(v * steps))
+  }
+  const quiet = s === "disabled" ? tk.disabled : tk.accentDim
+  for (let i = 0; i < w; i++) {
+    let level = levelOf(i)
+    // A free column between bars: the baseline's dot only where its bar is quiet too.
+    const gap = level < 0
+    if (gap) level = Math.max(0, levelOf(i + 1)) ? -1 : 0
+    for (let r = 0; r < rows; r++) {
+      const cy = y + rows - 1 - r
+      if (level < 0) {
+        cv.cell(x + i, cy, 0x20, quiet, tk.panel)
+        continue
+      }
+      const inRow = Math.max(0, Math.min(per, level - r * per))
+      cv.cell(x + i, cy, barCell(ctx, inRow, r === 0), inRow ? tk.accent : quiet, tk.panel)
+    }
+  }
+}
+
 /** Fixed per-column texture (a deterministic hash, 0.72–1): neighbouring bars differ a little. */
 const TEXTURE = Array.from({ length: 61 }, (_, i) => 0.72 + 0.28 * ((((Math.sin(i * 12.9898) * 43758.5453) % 1) + 1) % 1))
 
@@ -206,7 +288,7 @@ export function progressPixels(w: number, h: number, frac: number, colors: numbe
   const [accent, track, panel, glow] = colors as [number, number, number, number]
   const out = new Uint8Array(w * h * 4)
   const cy = h / 2
-  const th = Math.max(2, h * 0.3) / 2
+  const th = Math.max(2, h * 0.36) / 2
   const kr = Math.max(3, h * 0.36)
   const kx = Math.max(kr + 1, Math.min(w - kr - 1, frac * w))
   const rgb = (c: number) => [(c >> 16) & 255, (c >> 8) & 255, c & 255]

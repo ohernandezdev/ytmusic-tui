@@ -23,6 +23,8 @@ export interface VisData {
   wave: ArrayLike<number>
   beat: number
   energy: number
+  /** E8: the song's loudness over time, a sample every ~0.3 s, the newest last (since it started). */
+  history: ArrayLike<number>
   /** C1: false when 3 s into a track there's no audio data. */
   signal: boolean
 }

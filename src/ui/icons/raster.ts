@@ -97,7 +97,10 @@ export class IconImages {
     const key = `${name}|${w}x${h}|${color}|${bg}`
     const found = this.images.get(key)
     if (found) return found
-    const mk = `${name}|${w}x${h}`
+    // One-row icons (nav, hearts, tabs, status) fill their square with a heavier stroke: at 90 % and
+    // 1.75 they read half the reference's size and dim (judging #3, E2/E12/E16).
+    const [stroke, fill] = rows === 1 ? [2.3, 1] : [1.75, 0.9]
+    const mk = `${name}|${w}x${h}|${stroke}|${fill}`
     const mask = this.masks.get(mk)
     if (mask) {
       const rgba = tint(mask, color, bg)
@@ -110,7 +113,7 @@ export class IconImages {
     this.queue.push(async () => {
       try {
         // White on black: the red channel is the coverage.
-        const rgba = await this.render(name, w, h, 0xffffff, 0x000000)
+        const rgba = await this.render(name, w, h, 0xffffff, 0x000000, stroke, fill)
         const m = new Uint8Array(w * h)
         for (let i = 0; i < m.length; i++) m[i] = rgba[i * 4]!
         this.masks.set(mk, m)

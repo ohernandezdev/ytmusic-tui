@@ -158,7 +158,8 @@ function npFrame(v: VM, r: { x: number; y: number; w: number; h: number }, cover
   const avail = inner.h - 2
   const size = fitCard(avail, covers, true)
   const rows = cardRows(size)
-  const top = inner.y + 2 + Math.max(0, Math.floor((avail - rows) / 2))
+  // E19 (judging #3): the card right under the header, not floating in the middle.
+  const top = inner.y + 2 + Math.min(1, Math.max(0, avail - rows))
   nowPlaying(v, { x: inner.x, y: top, w: inner.w, h: rows }, size)
 }
 

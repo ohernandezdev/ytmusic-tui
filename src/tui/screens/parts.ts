@@ -68,6 +68,7 @@ import {
 } from "../../ui/components/index.ts"
 import { coverImageRect } from "../../ui/components/cover.ts"
 import { VIZ_NAMES } from "../../ui/settings.ts"
+import { mix } from "../../ui/tokens.ts"
 import type { Track } from "../../ytmusic.ts"
 import { list, type Row, type View } from "../state.ts"
 import type { VM } from "./vm.ts"
@@ -106,7 +107,8 @@ export function status(v: VM, y = 0, x = 0, w = v.W): void {
     help: v.panel("hints") ? null : { key: "?", label: t("key.help") },
     // §17: the 3×2 logo where a rule row is under the bar (not Mobile); §18: 2×1 status icons,
     // and Mobile's ⚙ for Settings.
-    bigLogo: v.layout === "desktop" || v.layout === "laptop" || v.layout === "tablet",
+    // E21: Mobile too gets the outlined logo box (the glyph form is a filled block).
+    bigLogo: true,
     // E1: the reference's 2-row logo where the shell's line and the status rule frame the bar.
     tallLogo: (v.layout === "desktop" || v.layout === "laptop") && y === 1 ? { frameLine: v.ctx.tk.frame, rule: v.ctx.tk.rule } : undefined,
     bigIcons: true,
@@ -154,7 +156,8 @@ export function sidebar(v: VM, r: Rect): void {
   mark(v.ctx, "E3", { x: r.x, y: by - 2, w: r.w, h: r.y + r.h - by + 2 })
   // E3: a 2-row mini waveform, then "● YT Music" with the tier as an outlined pill at the right,
   // and the connection's state under it in accent.
-  waveform(v.ctx, inner.x, by - 1, inner.w, 2, { levels: v.vis.mini, tail: 0.3 })
+  // E3: the same loudness history, a thin bar each column, a dotted tail on the right.
+  waveform(v.ctx, inner.x, by - 1, inner.w, 2, { levels: v.vis.history, series: true, pitch: 1, tail: 0.2 })
   const conn = v.s.daemonDown ? "down" : v.s.offline ? "offline" : "connected"
   // The footer uses the frame's whole inside (1 col of padding): the pill fits beside the name.
   const fx = r.x + 2
@@ -164,7 +167,7 @@ export function sidebar(v: VM, r: Rect): void {
   const bw = width(tierLabel) + 2
   if (bw <= fw - width(t("status.connected")) - 3) outlinedBadge(v.ctx, fx + fw - bw, by + 2, { tier: tierOf(v), label: tierLabel, on: tierOf(v) === "none" ? v.on.act("login") : undefined })
   // E3: the state in plain text (not bold).
-  label(v.ctx, fx + 2, by + 3, { level: conn === "connected" ? "body" : "caption", text: t(conn === "connected" ? "status.online" : conn === "offline" ? "fault.offline.short" : "fault.daemon.short"), w: inner.w - 2 })
+  label(v.ctx, fx + 2, by + 3, { level: conn === "connected" ? "body" : "caption", fg: conn === "connected" ? mix(v.ctx.tk.accent, v.ctx.tk.text, 0.55) : undefined, text: t(conn === "connected" ? "status.online" : conn === "offline" ? "fault.offline.short" : "fault.daemon.short"), w: inner.w - 2 })
 }
 
 /** A sidebar mood's label: its name, and a spinner while its queue is being refined (§18 instant moods). */
@@ -222,8 +225,9 @@ function titleBlock(v: VM, x: number, y: number, w: number, opts: { album: boole
   if (draw) lines.forEach((l, i) => label(v.ctx, x, y + i, { level: "h1", text: l, w, align }))
   const ty = y + lines.length - 1
   // E6: the title bold in text, the artist in text, the album a step down in text-2.
-  // E6: the title bold in text, the artist a clear step down in text-2.
-  if (draw) label(v.ctx, x, ty + step, { level: "meta", text: tr.artists, w, align, on: v.on.artist(tr) })
+  // E6 (judging #3): the artist near-white, one step under the bold title (text at ~88 %); the
+  // album stays text-2.
+  if (draw) label(v.ctx, x, ty + step, { level: "body", text: tr.artists, w, align, on: v.on.artist(tr), fg: mix(v.ctx.tk.text, v.ctx.tk.panel, 0.12) })
   let rows = lines.length + step
   const sameAsTitle = tr.album && tr.album.replace(/\s*\(feat\..*?\)/i, "").toLowerCase() === tr.title.replace(/\s*\(feat\..*?\)/i, "").toLowerCase()
   if (opts.album && tr.album && !sameAsTitle) {
@@ -352,9 +356,8 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
     const tOpts = { album: size.album, room: ch - (boxed ? bh + 1 : 2), spaced }
     const need = titleBlock(v, tx, y, tw, { ...tOpts, measure: true })
     const by = Math.max(y + need, y + ch - (boxed ? bh : 1))
-    // QA (250×80): no hole of more than 2 rows between the text and the buttons: the block moves down.
-    const gap = by - (y + need)
-    const ty = gap > 2 ? y + gap - 1 : y
+    // E19 (judging #3): the text top-aligned with the cover, the buttons at its bottom (the reference's).
+    const ty = y
     titleBlock(v, tx, ty, tw, tOpts)
     // M14: + adds to a playlist (a quick menu of yours; the queue when signed out), never re-queues.
     mark(v.ctx, "E7", { x: tx, y: by, w: Math.min(tw, 28), h: bh })
@@ -377,7 +380,7 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
   const fullW = inner.w
   if (size.waveform) {
     const wr = size.wave ?? 2
-    waveform(v.ctx, inner.x, y, fullW, wr, { levels: v.vis.bands, state: showTrack ? "normal" : "disabled" })
+    waveform(v.ctx, inner.x, y, fullW, wr, { levels: v.vis.history, series: true, state: showTrack ? "normal" : "disabled" })
     mark(v.ctx, "E8", { x: inner.x, y, w: fullW, h: wr })
     y += wr + 1
   }
@@ -389,8 +392,8 @@ export function nowPlaying(v: VM, inner: Rect, size: CardSize): void {
 export function progressBlock(v: VM, x: number, y: number, w: number): void {
   const r = v.s.remote
   const dur = v.dur
-  // E9: the time in text (the reference's).
-  label(v.ctx, x, y, { level: "body", text: r.track ? `${clock(v.pos)} / ${clock(dur)}` : "", w })
+  // E9 (judging #3): the time in a soft light accent, regular weight.
+  label(v.ctx, x, y, { level: "body", fg: mix(v.ctx.tk.accent, v.ctx.tk.text, 0.45), text: r.track ? `${clock(v.pos)} / ${clock(dur)}` : "", w })
   mark(v.ctx, "E9", { x, y, w: Math.min(w, 16), h: 1 })
   mark(v.ctx, "E10", { x, y: y + 1, w, h: 1 })
   const value = dur > 0 ? v.pos / dur : 0
@@ -457,12 +460,12 @@ export function vizPanel(v: VM, r: Rect, fullscreenHint = false): void {
   mark(v.ctx, "E18", r)
   const inner = frame(v.ctx, r, { state: v.focused("viz") ? "hover" : "normal" })
   // The tab row uses the frame's inside to a cell from the border (the reference's four fit).
-  const tabWin = vizTabWindow(inner.w + 4, v.s.viz)
+  const tabWin = vizTabWindow(inner.w + 2, v.s.viz)
   underlineTabs(
     v.ctx,
-    inner.x - 2,
+    inner.x - 1,
     inner.y,
-    inner.w + 4,
+    inner.w + 2,
     // More tabs than fit: a window that keeps the active one in view (‹ › mark what's hidden).
     tabWin.map((i) => ({ label: i < 0 ? (i === -1 ? "‹" : "›") : t(VIZ_LABELS[i]!), state: (v.s.viz === i ? "active" : "normal") as CState, on: v.on.act("viz", i < 0 ? {} : { mode: VIZ_NAMES[i] }) })),
   )
@@ -479,7 +482,8 @@ export function vizTabWindow(w: number, active: number): number[] {
   const fits = (ids: number[]) => underlineTabsWidth(ids.map(label)) <= w
   const all = Array.from({ length: n }, (_, i) => i)
   if (fits(all)) return all
-  const ids = (s: number, e: number) => [...(s > 0 ? [-1] : []), ...Array.from({ length: e - s }, (_, k) => s + k), ...(e < n ? [-2] : [])]
+  // Judging #3: no ‹ › markers (the reference shows its tabs alone); the rest are a V away.
+  const ids = (s: number, e: number) => Array.from({ length: e - s }, (_, k) => s + k)
   let start = Math.max(0, Math.min(active, n - 1))
   let end = start + 1
   // From the first tab when the active one is in the first window (the reference's four), else
@@ -558,9 +562,9 @@ export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: b
     separator(v.ctx, r.x, y, w)
     y += 1
   }
-  // E14: tall rows are 3 (a blank row, the content row, a blank row with the rule at its bottom).
-  const rowH = opts.tall ? 3 : 1
-  const cy = (y0: number) => (opts.tall ? y0 + 1 : y0)
+  // E14: tall rows are 2 (the content row, the rule row): 12 in the queue, as the reference's.
+  const rowH = opts.tall ? 2 : 1
+  const cy = (y0: number) => y0
   const fit = Math.max(1, Math.floor((r.y + r.h - y) / rowH))
   ls.fit = fit
   ls.cursor = Math.max(0, Math.min(rows.length - 1, ls.cursor))
@@ -574,7 +578,7 @@ export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: b
   mark(v.ctx, "E14", { x: r.x, y: y + (opts.playing === ls.top ? rowH : 0), w, h: Math.min(r.y + r.h - y, rowH * 6) })
   for (let i = ls.top; i < rows.length && y + rowH <= r.y + r.h; i++) {
     const row = rows[i]!
-    if (i === opts.playing) mark(v.ctx, "E15", { x: r.x, y, w, h: rowH })
+    if (i === opts.playing) mark(v.ctx, "E15", { x: r.x, y: y - 1, w, h: rowH + 1 })
     const sel = i === ls.cursor ? (focused ? "focused" : "unfocused") : null
     if (row.kind === "heading") {
       // A heading: its name, then (tall) the rule the next row's frame can sit on.
@@ -603,7 +607,7 @@ export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: b
         reason: tr.reason ? localReason(tr.reason) : undefined,
         flash: v.flash(tr.id),
         thumb: opts.tall && tr.thumb ? v.cover(tr.thumb, 2, 1) : null,
-        sharp: opts.tall && tr.thumb ? v.sharp(tr.thumb, 4, 3) : null,
+        sharp: opts.tall && tr.thumb ? v.sharp(tr.thumb, 4, 2) : null,
         tall: opts.tall,
         glyphs: glyphs(v),
         on: v.on.row(id, i),
@@ -624,7 +628,7 @@ export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: b
         kindIcon: icon(v.ctx, row.kind === "album" ? "album" : row.kind === "playlist" ? "playlists" : "explore"),
         selected: sel,
         thumb: opts.tall && row.thumb ? v.cover(row.thumb, 2, 1) : null,
-        sharp: opts.tall && row.thumb ? v.sharp(row.thumb, 4, 3) : null,
+        sharp: opts.tall && row.thumb ? v.sharp(row.thumb, 4, 2) : null,
         tall: opts.tall,
         glyphs: glyphs(v),
         on: v.on.row(id, i),
@@ -824,7 +828,7 @@ export function tabletCard(v: VM, r: Rect): void {
   if (ww >= 12) {
     const wr = ch >= 10 ? 4 : 2
     const wy = y + Math.max(0, Math.floor((ch - wr - 3) / 2))
-    waveform(v.ctx, wx, wy, ww, wr, { levels: v.vis.bands, state: showTrack ? "normal" : "disabled" })
+    waveform(v.ctx, wx, wy, ww, wr, { levels: v.vis.history, series: true, state: showTrack ? "normal" : "disabled" })
     progressBlock(v, wx, wy + wr + 1, ww)
   } else progressBlock(v, tx, y + ch - 5, textW)
   transport(v, r.x, y + ch + 1, r.w, tRows === 4 ? "lg" : "md")
@@ -836,12 +840,12 @@ export function tabletCard(v: VM, r: Rect): void {
  */
 export function mobileCard(v: VM, inner: Rect): void {
   const tr = v.s.remote.track
-  // Under the cover: title, artist, time, progress, the 5-row transport (§17), gaps.
-  const free = inner.h - 10
+  // Under the cover: title, artist, a blank row, time, progress, the 5-row transport (§17), gaps.
+  const free = inner.h - 11
   const ch = Math.max(3, Math.min(12, free, Math.floor((inner.w - 10) / 2)))
   const cw = ch * 2
   const cx = inner.x + Math.floor((inner.w - cw) / 2)
-  let y = inner.y + Math.max(0, Math.floor((inner.h - ch - 10) / 2))
+  let y = inner.y + Math.max(0, Math.floor((inner.h - ch - 11) / 2))
   const ir = coverImageRect({ x: 0, y: 0, w: cw, h: ch })
   cover(v.ctx, { x: cx, y, w: cw, h: ch }, { image: tr && !v.fault && tr.thumb ? v.cover(tr.thumb, ir.w, ir.h) : null, sharp: tr && !v.fault && tr.thumb ? v.sharp(tr.thumb, ir.w, ir.h) : null, state: tr && !v.fault ? "normal" : "disabled" })
   // ‹ › beside the cover, vertically centered on it: previous / next track (E21: the ref's size).
@@ -864,8 +868,9 @@ export function mobileCard(v: VM, inner: Rect): void {
     return
   }
   if (tr) {
-    label(v.ctx, inner.x, y, { level: "h1", text: `${tr.by === "agent" ? "◆ " : ""}${tr.title}`, w: inner.w, align: "center" })
-    label(v.ctx, inner.x, y + 1, { level: "meta", text: tr.artists, w: inner.w, align: "center", on: v.on.artist(tr) })
+    // E21: 2 cols of margin each side; the artist near-white, a step under the title (E6).
+    label(v.ctx, inner.x + 2, y, { level: "h1", text: `${tr.by === "agent" ? "◆ " : ""}${tr.title}`, w: inner.w - 4, align: "center" })
+    label(v.ctx, inner.x + 2, y + 1, { level: "body", text: tr.artists, w: inner.w - 4, align: "center", on: v.on.artist(tr), fg: mix(v.ctx.tk.text, v.ctx.tk.panel, 0.12) })
     // #13: an agent's pick says so (and why) under the artist when the column has the rows.
     if (tr.by === "agent" && v.s.remote.dj && y + 8 <= inner.y + inner.h) {
       const tag = t("dj.pickTag")
@@ -875,8 +880,9 @@ export function mobileCard(v: VM, inner: Rect): void {
       y += 1
     }
   } else label(v.ctx, inner.x, y, { level: "h1", text: t("np.nothing"), w: inner.w, align: "center" })
-  progressBlock(v, inner.x + 1, y + 2, inner.w - 2)
+  // E21: a blank row before the time (the reference's breathing room).
+  progressBlock(v, inner.x + 1, y + 3, inner.w - 2)
   // §17: Mobile uses the 9×5 primary (the 7×3 one when the column is short).
-  if (y + 9 <= inner.y + inner.h) transport(v, inner.x, y + 4, inner.w, "lg")
-  else if (y + 7 <= inner.y + inner.h) transport(v, inner.x, y + 4, inner.w, "md")
+  if (y + 10 <= inner.y + inner.h) transport(v, inner.x, y + 5, inner.w, "lg")
+  else if (y + 8 <= inner.y + inner.h) transport(v, inner.x, y + 5, inner.w, "md")
 }

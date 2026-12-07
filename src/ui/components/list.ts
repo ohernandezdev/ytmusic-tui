@@ -87,18 +87,17 @@ export function indicatorLevels(now: number, paused: boolean): [number, number, 
   return ([[0.4, 0.65, 0.9], [0.32, 0.7, 1], [0.45, 0.6, 0.85]] as [number, number, number][])[Math.floor(now / 300) % 3]!
 }
 
-/** Rows a track row takes: tall = 3 (a blank row, the content row, a blank row with the rule at its bottom). */
-export const rowHeight = (tall: boolean) => (tall ? 3 : 1)
+/** Rows a track row takes: tall = 2 (the content row, the rule row). */
+export const rowHeight = (tall: boolean) => (tall ? 2 : 1)
 
 /**
- * Draws a track row whose content row is y, `w` wide. Tall (E14, the reference's): 3 rows, y − 1 to
- * y + 1, the thumbnail a square about 1.8 rows tall centered on the content row, the rule at the
- * bottom of y + 1; the playing row (E15) a rounded accent outline around them with the fill
- * reaching it.
+ * Draws a track row whose content row is y, `w` wide. Tall (E14, the reference's): the content
+ * row and the rule row under it, the thumbnail a square about 1.4 rows tall over both; the playing
+ * row (E15) a rounded accent outline through the rules above and below, the fill reaching it.
  */
 export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowProps): void {
   const { cv, tk } = ctx
-  const area = p.tall ? { x, y: y - 1, w, h: 3 } : { x, y, w, h: 1 }
+  const area = p.tall ? { x, y, w, h: 2 } : { x, y, w, h: 1 }
   const state = p.on ? hov(ctx, area, p.state) : (p.state ?? "normal")
   // The last column stays free for the playing row's frame.
   const c = columns(w - 1, p.tall)
@@ -110,33 +109,33 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
   if (p.playing && p.tall && state !== "disabled") fill = tk.activeFill
   const rows = 1
   cv.fill(x, y, w, rows, 0x20, tk.text, fill)
-  if (p.tall) {
-    // The rows around the content row in the row's fill; the rule at the bottom of the last one.
-    cv.fill(x, y - 1, w, 1, 0x20, tk.text, fill)
-    hline(ctx, x, y + 1, w, 0x2581, tk.rule, fill)
-  }
+  // E14 (judging #3): 2 rows a song, as the reference's 12 in the queue: the content row and the
+  // rule row (a light line through its middle).
+  if (p.tall) hline(ctx, x, y + 1, w, 0x2500, tk.rule, tk.panel)
 
   let cx = x + c.num
   const playingTall = !!p.playing && p.tall && state !== "disabled"
-  const shape: ShapeStyle = { line: tk.accent, fill, outer: tk.panel, insetY: 0.45, round: 0.3 }
+  // The playing row's outline runs through the rule rows above and below (where the rules are).
+  const shape: ShapeStyle = { line: tk.accent, fill, outer: tk.panel, insetY: 0.5, round: 0.3 }
   const outline = { x, y: y - 1, w, h: 3 }
-  const thumbRect = { x: cx + 1, y: y - 1, w: 4, h: 3 }
+  const thumbRect = { x: cx + 1, y, w: 4, h: 2 }
   let thumbDone = false
   if (p.tall && p.sharp && !disabled && ctx.pixImage && cv.inClip(thumbRect)) {
-    // E14: the art as a square ~1.8 rows tall, rounded a little, centered on the content row, on
-    // the row's own background (the rule, or the playing row's outline and fill) in one image.
+    // E14: the art as a square ~1.4 rows tall over the content row and the top of the rule row
+    // (clear of the rule), rounded a little, on the row's own background (the rule, or the playing
+    // row's outline and fill) in one image.
     const art = p.sharp
-    const key = `thumb|${art.id}|${playingTall ? `${shape.line},${fill}` : `${fill},${tk.rule}`}`
-    const image = ctx.pixImage(key, 4, 3, (pw, ph) => {
+    const key = `thumb2|${art.id}|${playingTall ? `${shape.line},${fill}` : `${fill},${tk.rule}`}`
+    const image = ctx.pixImage(key, 4, 2, (pw, ph) => {
       if (!art.width || !art.height) return null
       const cw = Math.round(pw / 4)
-      const ch = Math.round(ph / 3)
-      const out = playingTall ? shapeCrop(outline, shape, thumbRect, cw, ch) : solid(pw, ph, fill, tk.rule, Math.max(2, Math.round(ch / 8)))
-      composeArt(out, pw, ph, art, Math.round(ch * 1.78))
+      const ch = Math.round(ph / 2)
+      const out = playingTall ? shapeCrop(outline, shape, thumbRect, cw, ch) : solid(pw, ph, fill, tk.panel, tk.rule, ch)
+      composeArt(out, pw, ph, art, Math.round(ch * 1.36), Math.round(ch * 0.06))
       return out
     })
     if (image) {
-      cv.fill(thumbRect.x, thumbRect.y, 4, 3, 0x20, tk.text, fill)
+      cv.fill(thumbRect.x, thumbRect.y, 4, 2, 0x20, tk.text, fill)
       cv.images.push({ ...thumbRect, image })
       thumbDone = true
     }
@@ -144,7 +143,7 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
   if (p.playing && p.tall) {
     // E15: the rounded accent outline around the 3 rows, the fill reaching it (image slices where
     // shown; the thumbnail's image carries its part); the box-drawing outline elsewhere.
-    if (!(playingTall && shapeBox(ctx, outline, shape, thumbDone ? { x: thumbRect.x, w: 4 } : undefined))) {
+    if (!(playingTall && shapeBox(ctx, outline, shape, thumbDone ? { x: thumbRect.x, w: 4, bottomOnly: true } : undefined))) {
       box(ctx, outline, tk.accent, tk.panel)
       const e = edges(ctx)
       cv.cell(x, y, e.left, tk.accent, fill)
@@ -198,11 +197,15 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
   hit(ctx, area, disabled ? undefined : p.on, false, p.onMenu)
 }
 
-/** A w×h image in `bg` with a `rule` line ruleH px thick along its bottom (as `▁` draws it). */
-function solid(w: number, h: number, bg: number, rule: number, ruleH: number): Uint8Array {
+/**
+ * A thumbnail's 2-row background: the content row in `fill`, the rule row in `panel` with the rule
+ * through its middle (2 px: images are at twice the pixels, `─` is about 1 screen px).
+ */
+function solid(w: number, h: number, fill: number, panel: number, rule: number, ch: number): Uint8Array {
   const out = new Uint8Array(w * h * 4)
+  const mid = ch + Math.floor(ch / 2)
   for (let py = 0; py < h; py++) {
-    const c = py >= h - ruleH ? rule : bg
+    const c = py >= mid - 1 && py <= mid ? rule : py < ch ? fill : panel
     for (let px = 0; px < w; px++) {
       const i = (py * w + px) * 4
       out[i] = (c >> 16) & 255
@@ -214,10 +217,10 @@ function solid(w: number, h: number, bg: number, rule: number, ruleH: number): U
   return out
 }
 
-/** Draws `art` (square) as a `side` px square with slightly rounded corners, centered in out (w×h). */
-function composeArt(out: Uint8Array, w: number, h: number, art: Image, side: number): void {
+/** Draws `art` (square) as a `side` px square with slightly rounded corners, centered across, at `top`. */
+function composeArt(out: Uint8Array, w: number, h: number, art: Image, side: number, top: number): void {
   const x0 = Math.round((w - side) / 2)
-  const y0 = Math.round((h - side) / 2)
+  const y0 = top
   const rad = side * 0.08
   const src = art.pixels
   for (let j = 0; j < side; j++) {

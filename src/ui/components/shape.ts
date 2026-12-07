@@ -89,7 +89,7 @@ export function shapeCrop(r: Rect, s: ShapeStyle, sub: Rect, cw: number, ch: num
  * `fill` either way; the caller draws its text there. `hole`: columns of the top and bottom rows
  * left to the caller (an image of its own, drawn from shapeCrop). Returns whether images were used.
  */
-export function shapeBox(ctx: Ctx, r: Rect, s: ShapeStyle, hole?: { x: number; w: number }): boolean {
+export function shapeBox(ctx: Ctx, r: Rect, s: ShapeStyle, hole?: { x: number; w: number; bottomOnly?: boolean }): boolean {
   const { cv } = ctx
   if (r.w < 2 || r.h < 2) return false
   cv.fill(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 0x20, s.fill, s.fill)
@@ -104,7 +104,9 @@ export function shapeBox(ctx: Ctx, r: Rect, s: ShapeStyle, hole?: { x: number; w
     const slices: [string, Rect][] = []
     // The top and bottom rows, around the hole if there is one.
     const spans = hole ? [{ x: r.x, w: hole.x - r.x }, { x: hole.x + hole.w, w: r.x + r.w - hole.x - hole.w }].filter((q) => q.w > 0) : [{ x: r.x, w: r.w }]
-    for (const q of spans) slices.push([`t${q.x - r.x}`, { x: q.x, y: r.y, w: q.w, h: 1 }], [`b${q.x - r.x}`, { x: q.x, y: r.y + r.h - 1, w: q.w, h: 1 }])
+    // `bottomOnly`: the hole is in the bottom row alone (an image over the inside and that row).
+    for (const q of hole?.bottomOnly ? [{ x: r.x, w: r.w }] : spans) slices.push([`t${q.x - r.x}`, { x: q.x, y: r.y, w: q.w, h: 1 }])
+    for (const q of spans) slices.push([`b${q.x - r.x}`, { x: q.x, y: r.y + r.h - 1, w: q.w, h: 1 }])
     if (r.h > 2) slices.push(["l", { x: r.x, y: r.y + 1, w: 1, h: r.h - 2 }], ["r", { x: r.x + r.w - 1, y: r.y + 1, w: 1, h: r.h - 2 }])
     const images = slices.map(([name, sr]) =>
       ctx.pixImage!(`${key}|${name}`, sr.w, sr.h, (pw, ph) => {

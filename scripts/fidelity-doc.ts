@@ -20,23 +20,23 @@ type Rect = { x: number; y: number; w: number; h: number }
 /** Each element: its reference rect on ref-desktop.png (1774×887 px), its targets (FIDELITY-SPEC). */
 const ELEMENT_SPEC: { id: string; name: string; ref?: [number, number, number, number]; targets: string[] }[] = [
   { id: "E1", name: "Status bar", ref: [0, 0, 1774, 60], targets: ["logo box, `ytm` in accent, version, → , title in text", "signal bars + `Hi-Fi · N kbps` in accent, wifi in accent, date in text", "one baseline, right block right-aligned with 2 cols of padding"] },
-  { id: "E2", name: "Sidebar nav", ref: [10, 85, 232, 300], targets: ["icon 2 cols + gap 2 + label", "active: 3 rows, accent outline, rounded, active-fill, icon+label accent", "inactive: icon accent-dim, label text"] },
+  { id: "E2", name: "Sidebar nav", ref: [10, 85, 232, 300], targets: ["icon 2 cols + gap 2 + label", "active: 3 rows, accent outline, rounded, active-fill, icon+label accent", "icons full-size (2 cols) in bright accent, labels text"] },
   { id: "E3", name: "Sidebar footer", ref: [10, 690, 232, 100], targets: ["2-row mini waveform with a dotted quiet tail", "`● YT Music` left, the rounded Premium pill right on one row", "`Conectado` under it in text, not bold"] },
   { id: "E4", name: "Now Playing header", ref: [255, 85, 548, 50], targets: ["icon + `Reproduciendo ahora` in accent inside the panel, a rule under it"] },
   { id: "E5", name: "Cover", ref: [280, 155, 228, 228], targets: ["square in px, ≈ 40 % of the panel's inner width", "rounded, thin outline"] },
-  { id: "E6", name: "Track text", ref: [520, 160, 280, 110], targets: ["title bold text, artist a step down, album with a disc icon in text-2", "a blank row between lines where there's room"] },
+  { id: "E6", name: "Track text", ref: [520, 160, 280, 110], targets: ["title bold text, artist near-white one step down, album with a disc icon in text-2", "a blank row between lines where there's room"] },
   { id: "E7", name: "Action buttons ♡ + ⋯", ref: [520, 280, 220, 55], targets: ["three outlined buttons ≈ 7×3, 2-col gaps", "left-aligned with the title, bottom-aligned with the cover", "transparent inside (the panel), outline only", "liked: the icon fills, never the button", "`⋯` three round dots"] },
-  { id: "E8", name: "Waveform", ref: [280, 360, 500, 80], targets: ["the inner width, ≈ 4 rows", "thin accent bars, a smooth envelope (peaks swell and fall)", "a continuous dotted baseline where quiet"] },
-  { id: "E9", name: "Time", ref: [280, 445, 140, 25], targets: ["`3:28 / 5:07` in text under the waveform"] },
+  { id: "E8", name: "Waveform", ref: [280, 360, 500, 80], targets: ["the inner width, ≈ 4 rows", "thin accent bars (half a cell, a free column between), the song's loudness over time: hills that swell and fall", "a continuous dotted baseline where quiet"] },
+  { id: "E9", name: "Time", ref: [280, 445, 140, 25], targets: ["`3:28 / 5:07` in a soft light accent under the waveform"] },
   { id: "E10", name: "Progress", ref: [280, 465, 500, 35], targets: ["half-row thick bar, played accent, track ≈ #1F2736", "round knob in accent with a glow"] },
   { id: "E11", name: "Transport", ref: [320, 495, 420, 80], targets: ["five controls evenly spaced", "pause: a glowing accent outline around a near-black inside, light bars", "prev/next white, shuffle/repeat accent"] },
-  { id: "E12", name: "Queue tabs", ref: [820, 85, 945, 60], targets: ["active tab: solid accent pill ≈ 1.5 rows, rounded, on-accent text", "inactive: icon + text, no outline", "a rule under the row"] },
+  { id: "E12", name: "Queue tabs", ref: [820, 85, 945, 60], targets: ["active tab: solid accent pill ≈ 2 rows, rounded, on-accent text, a full-size icon", "inactive: icon + text, no outline", "a rule under the row"] },
   { id: "E13", name: "Queue header", ref: [830, 150, 920, 40], targets: ["`#  Título  Artista  Duración` in text-2, aligned with the cells"] },
-  { id: "E14", name: "Queue rows", ref: [830, 250, 920, 220], targets: ["one line per row, a rule between rows", "# text-2, a ≈ 2-row thumbnail, title, artist, heart, duration right-aligned"] },
+  { id: "E14", name: "Queue rows", ref: [830, 250, 920, 220], targets: ["one line per row, a rule between rows", "2 terminal rows a song (12 in the queue), # text-2, a thumbnail over both rows, title, artist, a 2-col heart, duration right-aligned"] },
   { id: "E15", name: "Playing row", ref: [826, 205, 928, 52], targets: ["accent outline, rounded, the fill reaching it", "`▶ 1` accent, title bold, duration in text, rising eq bars after it"] },
   { id: "E16", name: "Hearts", ref: [1550, 205, 60, 520], targets: ["♡ accent-dim/accent, liked ♥ filled in accent"] },
   { id: "E17", name: "Keycap bar", ref: [0, 810, 1774, 77], targets: ["keys as rounded outlined caps (accent-dim outline, accent text), `← →` and `↑ ↓` as two glyphs", "descriptions in text", "all 8 groups, spread across the full width"] },
-  { id: "E18", name: "Visualizer tabs and terrain", ref: [255, 600, 548, 190], targets: ["tabs as the ref: the active one tinted with an accent underline; all four whole", "wireframe mountains, bright crests, a radiating perspective floor, edge to edge"] },
+  { id: "E18", name: "Visualizer tabs and terrain", ref: [255, 600, 548, 190], targets: ["tabs as the ref: the active one tinted with an accent underline; the four spread across the width, no ‹ ›", "a dense wireframe range, peaks near the top, bright crests with a dim glow row, a radiating perspective floor, edge to edge"] },
 ]
 
 function crop(src: string, r: [number, number, number, number], out: string, height = 0): void {

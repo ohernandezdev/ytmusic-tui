@@ -85,7 +85,8 @@ export async function ghosttyShot(o: GhosttyShot): Promise<void> {
     if (o.before) await sleep(1500)
     const raw = join(conf, "raw.png")
     const capture = (out: string) => {
-      execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "x11grab", "-video_size", "2560x1600", "-i", `:${display}`, "-frames:v", "1", raw])
+      // -draw_mouse 0: no pointer in the shot (judging #3 saw the X cursor over the queue).
+      execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "x11grab", "-draw_mouse", "0", "-video_size", "2560x1600", "-i", `:${display}`, "-frames:v", "1", raw])
       // Crop to the terminal's window: its geometry from the X server (no window manager, so it
       // sits at its own position). cropdetect cut dark rows off small windows; it stays the fallback.
       const crop = windowCrop(display) ?? cropDetect(raw)

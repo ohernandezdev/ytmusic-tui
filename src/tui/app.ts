@@ -2015,6 +2015,10 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   // ── Visualizer and the frame clock ───────────────────────────────────────
   let vis: { bands: number[]; peaks: number[]; mini: number[]; wave: number[]; beat: number; energy: number; signal: boolean; kbps?: number; playing: boolean } | null = null
   const shown = { bands: new Float32Array(48), peaks: new Float32Array(48), mini: new Float32Array(16), wave: new Float32Array(0) }
+  // E8: the song's loudness over time (the waveform's hills), a sample every LOUD_MS while it plays.
+  const loud: number[] = []
+  let loudAt = 0
+  const LOUD_MS = 250
   let visWanted: { count: number; points: number } | null = null
   let visRunning = false
   let visTimer: NodeJS.Timeout | null = null
@@ -2037,6 +2041,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     shown.bands.fill(0)
     shown.peaks.fill(0)
     shown.mini.fill(0)
+    loud.length = 0
     terrainMotion.reset()
     scopeMotion.reset()
     wavesMotion.reset()
@@ -2259,6 +2264,14 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       }
       for (let i = 0; i < 16; i++) shown.mini[i] = src.mini[i] ?? 0
       shown.wave = Float32Array.from(src.wave)
+      if (now - loudAt >= LOUD_MS) {
+        // Loudness: the RMS of the bands (the visualizer's own analysis of the PCM).
+        let sum = 0
+        for (let i = 0; i < src.bands.length; i++) sum += (src.bands[i] ?? 0) ** 2
+        loud.push(Math.sqrt(sum / Math.max(1, src.bands.length)))
+        if (loud.length > 256) loud.shift()
+        loudAt = now
+      }
     } else {
       for (let i = 0; i < shown.bands.length; i++) {
         shown.bands[i]! *= decay
@@ -2298,6 +2311,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         peaks: shown.peaks,
         mini: shown.mini,
         wave: shown.wave,
+        history: loud,
         beat: src?.beat ?? 0,
         energy: src?.energy ?? 0,
         signal: src ? src.signal !== false || now - trackStartedAt < 3000 : now - trackStartedAt < 3000 || !playing,

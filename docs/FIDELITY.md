@@ -57,7 +57,7 @@ are for the judges; nothing here is self-judged.
 
 - [ ] icon 2 cols + gap 2 + label
 - [ ] active: 3 rows, accent outline, rounded, active-fill, icon+label accent
-- [ ] inactive: icon accent-dim, label text
+- [ ] icons full-size (2 cols) in bright accent, labels text
 
 ### E3 Sidebar footer
 
@@ -84,7 +84,7 @@ are for the judges; nothing here is self-judged.
 
 ![E6 ref | ytm](fidelity/elements/E6.png)
 
-- [ ] title bold text, artist a step down, album with a disc icon in text-2
+- [ ] title bold text, artist near-white one step down, album with a disc icon in text-2
 - [ ] a blank row between lines where there's room
 
 ### E7 Action buttons ♡ + ⋯
@@ -102,14 +102,14 @@ are for the judges; nothing here is self-judged.
 ![E8 ref | ytm](fidelity/elements/E8.png)
 
 - [ ] the inner width, ≈ 4 rows
-- [ ] thin accent bars, a smooth envelope (peaks swell and fall)
+- [ ] thin accent bars (half a cell, a free column between), the song's loudness over time: hills that swell and fall
 - [ ] a continuous dotted baseline where quiet
 
 ### E9 Time
 
 ![E9 ref | ytm](fidelity/elements/E9.png)
 
-- [ ] `3:28 / 5:07` in text under the waveform
+- [ ] `3:28 / 5:07` in a soft light accent under the waveform
 
 ### E10 Progress
 
@@ -130,7 +130,7 @@ are for the judges; nothing here is self-judged.
 
 ![E12 ref | ytm](fidelity/elements/E12.png)
 
-- [ ] active tab: solid accent pill ≈ 1.5 rows, rounded, on-accent text
+- [ ] active tab: solid accent pill ≈ 2 rows, rounded, on-accent text, a full-size icon
 - [ ] inactive: icon + text, no outline
 - [ ] a rule under the row
 
@@ -145,7 +145,7 @@ are for the judges; nothing here is self-judged.
 ![E14 ref | ytm](fidelity/elements/E14.png)
 
 - [ ] one line per row, a rule between rows
-- [ ] # text-2, a ≈ 2-row thumbnail, title, artist, heart, duration right-aligned
+- [ ] 2 terminal rows a song (12 in the queue), # text-2, a thumbnail over both rows, title, artist, a 2-col heart, duration right-aligned
 
 ### E15 Playing row
 
@@ -172,8 +172,8 @@ are for the judges; nothing here is self-judged.
 
 ![E18 ref | ytm](fidelity/elements/E18.png)
 
-- [ ] tabs as the ref: the active one tinted with an accent underline; all four whole
-- [ ] wireframe mountains, bright crests, a radiating perspective floor, edge to edge
+- [ ] tabs as the ref: the active one tinted with an accent underline; the four spread across the width, no ‹ ›
+- [ ] a dense wireframe range, peaks near the top, bright crests with a dim glow row, a radiating perspective floor, edge to edge
 
 ### E19–E21 Laptop, Tablet, Mobile
 

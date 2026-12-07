@@ -13,6 +13,8 @@ export interface LabelProps {
   bg?: number
   /** A link (artist, album): hover and focus show it in `accent`. */
   on?: OnHit
+  /** A color of its own in Normal (the artist's near-white, the time's soft accent). */
+  fg?: number
 }
 
 /** The color and weight of a level in a state. */
@@ -36,7 +38,9 @@ export function levelStyle(ctx: Ctx, level: Level, state: State = "normal"): { f
 
 /** Draws a label; its width in cells. */
 export function label(ctx: Ctx, x: number, y: number, p: LabelProps): number {
-  const { fg, bold } = levelStyle(ctx, p.level, p.state)
+  const style = levelStyle(ctx, p.level, p.state)
+  const fg = p.fg !== undefined && (p.state ?? "normal") === "normal" ? p.fg : style.fg
+  const bold = style.bold
   const bg = p.bg ?? ctx.tk.panel
   const s = p.align && p.align !== "left" ? padTo(p.text, p.w, p.align) : p.text
   const end = text(ctx, x, y, p.w, s, fg, bg, bold)

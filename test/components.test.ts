@@ -254,8 +254,7 @@ const CHECKS: Record<string, Check> = {
     assert.equal(p.at(i.x, 2).ch === "▔", s === "active", "underline under the active item")
   },
   trackRow: (p, s) => {
-    // E14: 3 rows: a blank row, the content row (# · thumbnail · title · artist · heart · duration),
-    // a blank row with the rule at its bottom (▁).
+    // E14: 2 rows: the content row (# · thumbnail · title · artist · heart · duration) and the rule.
     const t = p.find("M")!
     assert.equal(t.y, 1)
     if (s === "active") {
@@ -271,7 +270,7 @@ const CHECKS: Record<string, Check> = {
       assert.ok(p.row(1).includes("▶ 3"), "▶ and the index (E15)")
       color(p.at(p.row(1).indexOf("5:07"), 1).fg, tk.text, "duration in text (E15)")
     } else {
-      assert.ok(p.row(2).startsWith("▁▁▁▁"), "the rule at the bottom of the row")
+      assert.ok(p.row(2).startsWith("────"), "the rule right under the row")
       color(p.at(5, 2).fg, tk.rule, "rule")
       color(p.at(t.x, 1).bg, { normal: tk.panel, hover: tk.raise, active: 0, disabled: tk.panel }[s], "fill")
       color(p.at(t.x, 1).fg, s === "disabled" ? tk.disabled : tk.text, "title")

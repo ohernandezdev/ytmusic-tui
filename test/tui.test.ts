@@ -314,11 +314,11 @@ test("visualizers: V cycles all eight, ytm viz picks one by name, the tabs keep 
     await ytm.run("viz", { mode: name })
     assert.equal(ytm.state.viz, i, name)
   }
-  // Sun is last: the visualizer frame's tabs scroll to show it (‹ for the hidden ones before it).
+  // Sun is last: the visualizer frame's tabs scroll to show it (no ‹ › markers since judging #3).
   await tick()
   const text = screen()
   assert.match(text, /Sun/)
-  assert.match(text, /‹/)
+  assert.doesNotMatch(text.split("\n").find((l) => l.includes("Spectrogram")) ?? "", /[‹›]/)
   await ytm.run("viz", { mode: "terrain" })
 })
 

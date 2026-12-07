@@ -1,7 +1,7 @@
 # Fidelity: judging #2 fixes → judging #3
 
 Coordinator task `task_90eef72ebef7` (took over from a worker at its usage limit). Fix list:
-`j2-fixes.md` (coordinator scratchpad) from `the owner's mockups`.
+the coordinator's fix list from the three judges' reports of judging #2.
 Pass = every element ≥ 2 and mean ≥ 2.6 in 2 consecutive judgings. The ref is pixel truth.
 
 ## Scope (all of j2-fixes)
@@ -33,3 +33,13 @@ normal · E4 header inside the panel + rule · E9 time in text.
 ## Next step
 
 Report "Ready for judging #3"; then the Arcade rhythm mode on the coordinator's go.
+
+## Judging #3 → #4
+
+Done: E18 denser terrain (rows about every second braille row, peaks at the top, bright crest
+with a dim glow row), tabs spread without ‹ ›; E8/E3 the song's loudness over time (thin bars,
+continuous dotted baseline); E2/E12/E16 one-row icons full-size with a heavier stroke, 2-row tab
+pill; E6 artist near-white; E9 soft accent time; E14 2 rows a song (16 at 160×48) with a 1.4-row
+thumbnail; E19 card top-aligned; E21 margins, gap, outlined logo, thicker progress; E22 rounded
+pill caps, 4×2 heart; no pointer in captures. Suite 372/374 then 2 fixed (a test regex, a
+borderline frame count that passes on rerun); audit 0 hits; matrix + FIDELITY.md regenerated.

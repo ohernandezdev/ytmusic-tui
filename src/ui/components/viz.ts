@@ -285,14 +285,14 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
   // The peak height that puts the tallest crest a dot under the top when the music is loud; the
   // music only breathes the heights (±10 %), so the range always reads as the reference's.
   const peakZ = ZM + (ZF - ZM) * 0.55
-  const hmax = (1 + ((vy - 1) * peakZ) / f) / 0.95
+  const hmax = (1 + ((vy - 0.5) * peakZ) / f) / 0.9
   const height = (x: number, z: number): number => {
     if (z <= ZM) return 0
     // The skyline is a backdrop: a peak sits at the same screen column on every row.
     const u = 0.5 + (f * x) / (z * W)
     const rise = Math.min(1, (z - ZM) / ((ZF - ZM) * 0.55)) ** 1.2
     const fall = z > peakZ ? 1 - 0.25 * ((z - peakZ) / (ZF - peakZ)) : 1
-    return hmax * rise * fall * mountainEnvelope(u) * (0.8 + 0.15 * Math.min(1, music(u, z) * 1.6))
+    return hmax * rise * fall * mountainEnvelope(u) * (0.86 + 0.08 * Math.min(1, music(u, z) * 1.6))
   }
   const sky = new Float32Array(W).fill(H)
   const plot = (fx0: number, fy0: number, fx1: number, fy1: number, level: number) => {
@@ -352,7 +352,8 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
     rowsZ.push(z)
     lastY = sy
   }
-  const nm = Math.max(2, Math.min(14, Math.round(H / 8)))
+  // The mountains' rows about every second braille row on screen (the reference's density).
+  const nm = Math.max(3, Math.min(16, Math.round(H / 4)))
   const mdz = (ZF - ZM) / nm
   for (let k = 0; k <= nm; k++) {
     const z = ZM + (k + 1 - (off % 1)) * mdz
@@ -375,7 +376,7 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
         sum += Math.abs(pts[i]![1] - prev.pts[i]![1])
         n++
       }
-      if (n && sum / n < (z > ZM ? Math.max(3, rowMin * 0.5) : rowMin * 0.8)) continue
+      if (n && sum / n < (z > ZM ? Math.max(2, rowMin * 0.4) : rowMin * 0.8)) continue
     }
     const level = (z - Z0) / (ZF - Z0)
     // The cross line, fine-sampled between columns where the mountains curve.
@@ -422,12 +423,23 @@ export function terrain(ctx: Ctx, r: Rect, p: { motion: TerrainMotion }): void {
     const b = Math.round(sky[x]!)
     for (let y = Math.max(0, Math.min(a, b)); y <= Math.min(H - 1, Math.max(a, b)); y++) crest[(y >> 2) * r.w + (x >> 1)]! |= BRAILLE[x & 1]![y & 3]!
   }
-  for (let k = 0; k < crest.length; k++) if (crest[k]) {
-    dots.mask[k]! |= crest[k]!
-    dots.level[k] = -1
+  // A dim glow row a dot under the crest (the reference's glowing ridges), where it isn't the crest.
+  const glow = new Uint8Array(r.w * r.h)
+  for (let x = 0; x < W; x++) if (sky[x]! < H - 2) {
+    const y = Math.round(sky[x]!) + 1
+    if (y < H) glow[(y >> 2) * r.w + (x >> 1)]! |= BRAILLE[x & 1]![y & 3]!
+  }
+  for (let k = 0; k < crest.length; k++) {
+    if (crest[k]) {
+      dots.mask[k]! |= crest[k]!
+      dots.level[k] = -1
+    } else if (glow[k]) {
+      dots.mask[k]! |= glow[k]!
+      if (dots.level[k]! >= 0) dots.level[k] = -2
+    }
   }
   // The crest brightest, the floor in accent, the far mesh toward accent-dim.
-  dots.draw(ctx, r, (l) => (l < 0 ? ramp(ctx.tk, 1) : l < 0.3 ? ctx.tk.accent : mix(ctx.tk.accent, ctx.tk.accentDim, Math.min(0.7, (l - 0.3) / 0.7))))
+  dots.draw(ctx, r, (l) => (l === -2 ? mix(ctx.tk.accent, ctx.tk.panel, 0.35) : l < 0 ? ramp(ctx.tk, 1) : l < 0.3 ? ctx.tk.accent : mix(ctx.tk.accent, ctx.tk.accentDim, Math.min(0.7, (l - 0.3) / 0.7))))
 }
 
 /** E18's skyline: peaks near both sides, a lower range in the middle (0 … 1 across). */
