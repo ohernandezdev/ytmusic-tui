@@ -6,7 +6,7 @@
 import { FRAME_SETTINGS, type FrameSetting } from "./terminal.ts"
 import { readFileSync, writeFileSync } from "node:fs"
 import { isLang, type Lang, setLang } from "../i18n/index.ts"
-import { ensureConfigDir, statePath, stateWritable } from "../config.ts"
+import { ensureConfigDir, statePath } from "../config.ts"
 import type { IconSet } from "./components/core.ts"
 import { ACCENT_PRESETS, BG_PRESETS, DEFAULT_ACCENT, MIDNIGHT, parseHex } from "./tokens.ts"
 
@@ -70,9 +70,8 @@ export function loadUi(): UiSettings {
   return s
 }
 
-/** Merges `patch` into state.json's `ui` (never in tests: YTM_VOLUME makes state.json read-only). */
+/** Merges `patch` into state.json's `ui`. */
 export function saveUi(patch: Partial<UiSettings>): void {
-  if (!stateWritable()) return
   try {
     ensureConfigDir()
     let raw: Record<string, unknown> = {}

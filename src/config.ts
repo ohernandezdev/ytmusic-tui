@@ -55,11 +55,6 @@ function eqOf(raw: unknown): EqState {
   }
 }
 
-/** With `YTM_VOLUME` set (tests), state.json is only read, never written; `YTM_STATE` names a file of its own. */
-export function stateWritable(): boolean {
-  return !!process.env.YTM_STATE || process.env.YTM_VOLUME === undefined || process.env.YTM_VOLUME === ""
-}
-
 function readRaw(): Partial<State> {
   try {
     return JSON.parse(readFileSync(statePath(), "utf8")) as Partial<State>
@@ -82,9 +77,12 @@ export function loadState(): State {
   return { volume, mode, skin, eq: eqOf(raw.eq), ...(typeof raw.mediaKeys === "boolean" ? { mediaKeys: raw.mediaKeys } : {}) }
 }
 
-/** Merges `patch` into state.json. */
+/**
+ * Merges `patch` into state.json. `YTM_VOLUME` only sets the volume (QA r3 harness: it also made
+ * state.json read-only, so `ytm theme` said "saved" and saved nothing); the tests keep off the
+ * user's state.json with roots of their own (test/guard.ts).
+ */
 export function saveState(patch: Partial<State>): void {
-  if (!stateWritable()) return
   try {
     ensureConfigDir()
     const next = { ...readRaw(), ...patch }

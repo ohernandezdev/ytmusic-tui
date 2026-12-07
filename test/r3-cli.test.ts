@@ -178,3 +178,18 @@ test("flows M3: library paging ends: `next` is null at the end, and total is wha
   }
   assert.equal(read, 185)
 })
+
+test("harness: with YTM_VOLUME set, `ytm theme` saves what it says it saved", async () => {
+  const config = mkdtempSync(join(tmpdir(), "ytm-theme-"))
+  dirs.push(config)
+  const e: NodeJS.ProcessEnv = { ...process.env, XDG_CONFIG_HOME: config, YTM_VOLUME: "0" }
+  delete e.YTM_STATE
+  const r = spawnSync(YTM, ["theme", "cyan", "--bg", "deepBlue"], { env: e, encoding: "utf8", timeout: 60_000 })
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /Theme saved/)
+  const { readFileSync } = await import("node:fs")
+  const saved = JSON.parse(readFileSync(join(config, "ytm", "state.json"), "utf8")) as { ui: { accent: unknown; bg: unknown } }
+  const { colorOf } = await import("../src/ui/settings.ts")
+  assert.equal(saved.ui.accent, colorOf("cyan", "accent"))
+  assert.equal(saved.ui.bg, colorOf("deepBlue", "bg"))
+})

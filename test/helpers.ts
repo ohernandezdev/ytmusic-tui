@@ -14,7 +14,7 @@ export const YTM = join(ROOT, "bin", "ytm")
 
 /**
  * Runs the tests against a daemon of their own: its socket in a fresh runtime dir, its history
- * and taste in a fresh state dir, volume 0, state.json read-only, and the etiquette clock movable.
+ * and taste in a fresh state dir, volume 0, a state.json of its own, and the etiquette clock movable.
  * Never the user's cookies: test/guard.ts gave the process an empty config (signed out; the demo
  * account, YTM_DEMO=1, is the signed-in one).
  */

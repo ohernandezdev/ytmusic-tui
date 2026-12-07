@@ -432,11 +432,11 @@ Real end-to-end tests against YouTube Music, mpv and the daemon (no mocks), at v
 $ npm test
 ```
 
-They need `ytm login` first. Each test file runs its own daemon in temporary dirs
-(`YTM_RUNTIME_DIR` with mpv's socket in it, `XDG_STATE_HOME`, `XDG_CACHE_HOME`), never in
-`$XDG_RUNTIME_DIR` beside yours, kills it on the way out even after a failure, and with
-`YTM_VOLUME` set the daemon never writes `state.json`. yt-dlp only ever gets a copy of your
-cookies. `npm run guard:isolation` runs the suite against a stand-in user daemon and checks it
+They never use your account or your files: `test/guard.ts` gives every test process a config,
+state, cache and runtime dir of its own (signed out; the demo account is the signed-in one), and
+ytm stops any test process that reaches for yours. Each test file runs its own daemon in those
+temporary dirs (`YTM_RUNTIME_DIR` with mpv's socket in it), never in `$XDG_RUNTIME_DIR` beside
+yours, and kills it on the way out even after a failure. `npm run guard:isolation` runs the suite against a stand-in user daemon and checks it
 was never touched. The tests read the English strings.
 
 - `test/components.test.ts`, `test/tokens.test.ts`: every component in every state; contrast over
