@@ -17,9 +17,16 @@ export interface CoverProps {
   on?: OnHit
 }
 
-/** Where the image goes inside a cover rect: inset 1 when the outline shows (≥ 12 cols). */
+/**
+ * Where the image goes inside a cover rect: inset 1 when the outline shows (≥ 12 cols), and square
+ * (§9.3: 2 cols a row at 1:2 cells), centered in what the outline leaves. QA r2 Now Playing M9:
+ * the inset 24×11 of a 26×13 cover stretched the art about 10 % wide.
+ */
 export function coverImageRect(r: Rect): Rect {
-  return r.w >= 12 && r.h >= 3 ? { x: r.x + 1, y: r.y + 1, w: r.w - 2, h: r.h - 2 } : r
+  if (!(r.w >= 12 && r.h >= 3)) return r
+  const h = Math.max(1, Math.min(r.h - 2, Math.floor((r.w - 2) / 2)))
+  const w = 2 * h
+  return { x: r.x + 1 + Math.floor((r.w - 2 - w) / 2), y: r.y + 1 + Math.floor((r.h - 2 - h) / 2), w, h }
 }
 
 export function cover(ctx: Ctx, r: Rect, p: CoverProps): void {
@@ -42,7 +49,7 @@ export function cover(ctx: Ctx, r: Rect, p: CoverProps): void {
         return
       }
     }
-    cv.fill(inner.x, inner.y, inner.w, inner.h, 0x20, tk.text, tk.panel)
+    cv.fill(r.x, r.y, r.w, r.h, 0x20, tk.text, tk.panel)
     cv.images.push({ x: inner.x, y: inner.y, w: inner.w, h: inner.h, image: p.sharp })
     // QA: a lighter, round outline (thin arcs join cleanly at the corners).
     if (r.w >= 12 && r.h >= 3) box({ ...ctx, frames: ctx.frames === "pixel" ? "pixel" : "light" }, r, line, tk.panel)
@@ -57,6 +64,8 @@ export function cover(ctx: Ctx, r: Rect, p: CoverProps): void {
   }
   const inner = coverImageRect(r)
   const img = p.image
+  // The columns the square art leaves beside it, inside the outline.
+  cv.fill(r.x, r.y, r.w, r.h, 0x20, tk.text, tk.panel)
   for (let y = 0; y < Math.min(inner.h, img.h); y++) {
     for (let x = 0; x < Math.min(inner.w, img.w); x++) {
       const i = y * img.w + x
