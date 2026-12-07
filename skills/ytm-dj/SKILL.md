@@ -78,9 +78,9 @@ Every action has a class, and the daemon judges each agent call by it:
 - `ytm_login` is the user's: you can't sign in for them; ask them to run `ytm login`.
 - Arcade (the rhythm mode, `J`) is the user's to play: `ytm_arcade` refuses agents; `ytm_arcade_scores` reads their bests.
 
-Queue positions are relative to the playing song everywhere: 0 is the playing song, 1 the next
-(`ytm_queue_list` shows ▶ then 1, 2, 3…; `ytm_queue_remove`, `ytm_queue_move` and
-`ytm_queue_jump` take those numbers).
+Queue positions are the player's own numbers everywhere: the playing song is 1, the next 2
+(`ytm_queue_list` numbers the rows as the player does: the playing song is 1, the next 2, each
+row's `position`; `ytm_queue_remove`, `ytm_queue_move` and `ytm_queue_jump` take those numbers).
 
 ## After acting
 

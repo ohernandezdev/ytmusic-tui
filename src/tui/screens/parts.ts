@@ -611,7 +611,7 @@ const glyphs = (v: VM) => ({ play: icon(v.ctx, "play"), heart: [icon(v.ctx, "hea
  * A list of rows (songs, albums, playlists, moods, headings) in `r`: header, rows (3 tall with
  * thumbnails when `tall`), the cursor kept in view, a scrollbar. Clicks and the wheel go to `id`.
  */
-export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: boolean; header?: boolean; empty?: string; playing?: number }): void {
+export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: boolean; header?: boolean; empty?: string; playing?: number; first?: number }): void {
   const ls = list(v.s, id)
   const focused = v.focusedList() === id
   region(v.ctx, r, { wheel: v.on.wheel(id) })
@@ -639,9 +639,10 @@ export function rowList(v: VM, r: Rect, id: string, rows: Row[], opts: { tall: b
   if (ls.cursor < ls.top) ls.top = ls.cursor
   if (ls.cursor >= ls.top + fit) ls.top = ls.cursor - fit + 1
   ls.top = Math.max(0, Math.min(ls.top, Math.max(0, rows.length - fit)))
-  // E15 (the reference's): the playing song is `▶ 1`, the next 2 (DESIGN-ISSUES #26; `ytm queue`
-  // and MCP keep ▶, then 1 = next).
-  let n = 1
+  // E15 (the reference's): the playing song is `▶ 1`, the next 2 (DESIGN-ISSUES #26); QA r3 H3:
+  // toasts, Q markers, Mini's up next, `ytm queue` and MCP use the same numbers. `first`: the
+  // number of the first row (Mini's up next starts at the next song, 2).
+  let n = opts.first ?? 1
   for (let i = 0; i < ls.top; i++) if (rows[i]!.kind === "song") n++
   mark(v.ctx, "E14", { x: r.x, y: y + (opts.playing === ls.top ? rowH : 0), w, h: Math.min(r.y + r.h - y, rowH * 6) })
   for (let i = ls.top; i < rows.length && y + rowH <= r.y + r.h; i++) {
@@ -827,8 +828,8 @@ export function contentPanel(v: VM, r: Rect, opts: { tabs: "all" | "short" | "no
     tall,
     header: cur.id !== "explore",
     empty: cur.id === "queue" ? t("empty.queue") : undefined,
-    // The queue's rows start at the playing song (one source of truth: row 0 = playing, 1 = next,
-    // as `ytm queue` and ytm_queue_list number them).
+    // The queue's rows start at the playing song: ▶ 1, then 2, 3… as `ytm queue`, ytm_queue_list,
+    // the toasts and the Q markers number them (QA r3 H3).
     playing: cur.id === "queue" ? (s.remote.index >= 0 && s.remote.track ? 0 : -1) : cur.rows.findIndex((x) => x.kind === "song" && x.track.id === s.remote.track?.id),
   })
 }

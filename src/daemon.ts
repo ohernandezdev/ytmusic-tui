@@ -386,19 +386,18 @@ class Daemon {
         if (!added.length) throw new RpcError(-32004, "nothing to queue")
         const when = params.when === "next" ? "next" : "queue"
         const index = this.insert(added, when)
-        this.pushUndo({ kind: "add", ids: added.map((t) => t.id), index })
+        this.pushUndo({ kind: "add", ids: added.map((t) => t.id), index, by: source })
         if (source === "agent") this.agentAdded("queue.add", added, params)
         if (this.current < 0 && params.autoplay === true) this.playIndex(index)
-        // position and last: from the current track, #1 = next.
-        const base = this.current >= 0 ? this.current : -1
-        return { queued: added.length, length: this.queue.length, index, position: index - base, last: index + added.length - 1 - base, track: added[0], ids: added.map((t) => t.id) }
+        // position and last: the player's numbers (QA r3 H3: the playing song is 1, the next 2).
+        return { queued: added.length, length: this.queue.length, index, position: this.position(index), last: this.position(index + added.length - 1), track: added[0], ids: added.map((t) => t.id) }
       }
       case "queue.remove": {
         userEdit()
         const index = Number(params.index)
         const track = this.queue[index]
         this.removeAt(index)
-        if (track) this.pushUndo({ kind: "remove", track, index })
+        if (track) this.pushUndo({ kind: "remove", track, index, by: source })
         return { length: this.queue.length, track }
       }
       case "queue.move": {
@@ -406,16 +405,20 @@ class Daemon {
         const from = Number(params.from)
         const to = params.to === "next" || params.to === undefined ? (this.current >= 0 ? this.current + (from < this.current ? 0 : 1) : 0) : Number(params.to)
         const at = this.move(from, to)
-        this.pushUndo({ kind: "move", from: at, to: from })
-        return { from, to: at, index: at, position: at - this.current, length: this.queue.length }
+        this.pushUndo({ kind: "move", from: at, to: from, id: this.queue[at]!.id, by: source })
+        return { from, to: at, index: at, position: this.position(at), track: this.queue[at], length: this.queue.length }
       }
       case "queue.undo":
-        return { undone: this.undoLast() }
+        // QA r3 Now Playing H2: Settings › DJ › "undo the agent's last change" undoes only that.
+        return { undone: this.undoLast(params.by === "agent" ? "agent" : undefined) }
       case "queue.clear": {
         userEdit()
+        // QA r3 flows M2: a clear is undoable like any other edit (its songs come back).
+        const cleared = this.current >= 0 ? this.queue.slice(this.current + 1) : this.queue.slice()
         this.queue = this.current >= 0 ? this.queue.slice(0, this.current + 1) : []
+        if (cleared.length) this.pushUndo({ kind: "clear", tail: cleared, by: source })
         this.queueChanged()
-        return { length: this.queue.length }
+        return { length: this.queue.length, cleared: cleared.length }
       }
       case "queue.jump": {
         userEdit()
@@ -742,6 +745,7 @@ class Daemon {
       moodReason: this.moodReason,
       source: this.current >= 0 ? this.playSource : this.source,
       dj: this.dj,
+      agentUndo: this.agentUndoable(),
       queueLength: this.queue.length,
       upcoming: Math.max(0, this.queue.length - this.current - 1),
       mpv: p.available,
@@ -847,10 +851,18 @@ class Daemon {
       return { track: first, when, queued: this.queue.length, kept: kept.length }
     }
     const index = this.insert(tracks, when)
-    this.pushUndo({ kind: "add", ids: tracks.map((t) => t.id), index })
+    this.pushUndo({ kind: "add", ids: tracks.map((t) => t.id), index, by: source })
     if (source === "agent") this.agentAdded("play", tracks, params)
     if (this.current < 0) this.playIndex(index)
-    return { track: tracks[0], when, queued: tracks.length, index, position: this.current >= 0 ? index - this.current : index + 1 }
+    return { track: tracks[0], when, queued: tracks.length, index, position: this.position(index) }
+  }
+
+  /**
+   * QA r3 H3: a row's number as every UI shows it (the queue tab, toasts, Q markers, Mini, `ytm
+   * queue`, MCP): the playing song is 1, the next 2; with nothing playing, the first row is 1.
+   */
+  private position(index: number): number {
+    return index - Math.max(this.current, 0) + 1
   }
 
   /** A3: `next` goes right after the current song; `queue` after the last of your picks, before autoplay. Returns the first new row. */
@@ -916,17 +928,51 @@ class Daemon {
     if (this.undo.length > 20) this.undo.shift()
   }
 
-  /** Undoes the newest edit; what it undid, or "". */
-  private undoLast(): string {
-    const u = this.undo.pop()
-    if (!u) return ""
+  /**
+   * QA r3 flows M2: an edit the queue no longer shows can't be undone: an add whose songs have all
+   * played or gone, a move whose song left the row it was moved to. Undoing it would change
+   * something else (the stale "add 6" removed songs queued since).
+   */
+  private stale(u: Undo): boolean {
+    if (u.kind === "add") return !u.ids.some((id) => this.queue.some((t, k) => t.id === id && k > this.current && k >= Math.min(u.index, this.current + 1)))
+    if (u.kind === "move") return this.queue[u.from]?.id !== u.id || u.from <= this.current
+    return false
+  }
+
+  /** Whether an agent's change can be undone (Settings › DJ › undo the agent's last change). */
+  private agentUndoable(): boolean {
+    return this.undo.some((u) => u.by === "agent" && !this.stale(u))
+  }
+
+  /**
+   * Undoes the newest edit (`by`: the newest of that source's, e.g. the agent's); what it undid, or
+   * "". A stale entry is never undone: it and every older one (whose places are gone too) are dropped.
+   */
+  private undoLast(by?: Source): string {
+    let at = -1
+    for (let i = this.undo.length - 1; i >= 0; i--) {
+      if (by && this.undo[i]!.by !== by) continue
+      at = i
+      break
+    }
+    if (at < 0) return ""
+    const u = this.undo[at]!
+    if (this.stale(u)) {
+      this.undo = this.undo.filter((e, i) => i > at && (!by || e.by !== by))
+      this.emit("state-changed", this.statusPayload())
+      return ""
+    }
+    this.undo.splice(at, 1)
+    const undone = this.revert(u)
+    this.emit("state-changed", this.statusPayload())
+    return undone
+  }
+
+  private revert(u: Undo): string {
     if (u.kind === "add") {
       for (const id of u.ids) {
-        const i = this.queue.findIndex((t, k) => t.id === id && k !== this.current && k >= u.index)
-        if (i >= 0) {
-          this.queue.splice(i, 1)
-          if (i < this.current) this.current--
-        }
+        const i = this.queue.findIndex((t, k) => t.id === id && k > this.current && k >= Math.min(u.index, this.current + 1))
+        if (i >= 0) this.queue.splice(i, 1)
       }
       this.queueChanged()
       return `add ${u.ids.length}`
@@ -945,6 +991,14 @@ class Daemon {
         return ""
       }
       return "move"
+    }
+    if (u.kind === "clear") {
+      // The cleared songs come back after the playing one (and before anything queued since).
+      const playing = this.current >= 0 ? this.queue[this.current]!.id : ""
+      const back = u.tail.filter((t) => t.id !== playing)
+      this.queue.splice(this.current + 1, 0, ...back)
+      this.queueChanged()
+      return `clear ${back.length}`
     }
     // An agent's (or the user's) mood: its songs out, the replaced ones back (A12).
     const keep = this.current >= 0 ? this.queue.slice(0, this.current + 1) : []
@@ -970,9 +1024,9 @@ class Daemon {
       const { self, rest } = await this.music.radio(seed)
       const list = [self, ...rest].filter((t): t is Track => !!t).map((t) => this.tag(t, source, params))
       const index = this.insert(list, "queue")
-      this.pushUndo({ kind: "add", ids: list.map((t) => t.id), index })
+      this.pushUndo({ kind: "add", ids: list.map((t) => t.id), index, by: source })
       this.agentAdded("radio", list, params)
-      return { track: list[0], queued: list.length, index, position: index - this.current }
+      return { track: list[0], queued: list.length, index, position: this.position(index) }
     }
     const { self, rest } = await this.music.radio(seed)
     const tracks = [self ?? { id: seed, title: seed, artists: "", album: "", duration: 0, thumb: "", year: "" }, ...rest]
@@ -1078,7 +1132,7 @@ class Daemon {
     if (!first.length) throw new RpcError(-32008, "found nothing for that mood", { error: "no-tracks" })
     const keep = this.current >= 0 ? this.queue.slice(0, this.current + 1) : []
     const picks = this.userPicks()
-    this.pushUndo({ kind: "mood", tail: this.current >= 0 ? this.queue.slice(this.current + 1) : this.queue.slice(), mood: this.mood, reason: this.moodReason })
+    this.pushUndo({ kind: "mood", tail: this.current >= 0 ? this.queue.slice(this.current + 1) : this.queue.slice(), mood: this.mood, reason: this.moodReason, by: "user" })
     this.querySerial++
     this.queue = [...keep, first[0]!, ...picks, ...first.slice(1).filter((t) => !picks.some((p) => p.id === t.id))]
     if (this.mood && this.mood !== mood.name) this.moodHistory.push(this.mood)
@@ -1166,7 +1220,7 @@ class Daemon {
     const keep = this.current >= 0 ? this.queue.slice(0, this.current + 1) : []
     const picks = this.userPicks()
     const tail = this.current >= 0 ? this.queue.slice(this.current + 1) : this.queue.slice()
-    this.pushUndo({ kind: "mood", tail, mood: this.mood, reason: this.moodReason })
+    this.pushUndo({ kind: "mood", tail, mood: this.mood, reason: this.moodReason, by: source })
     this.querySerial++
     this.queue = [...keep, ...picks, ...tracks.filter((t) => !picks.some((p) => p.id === t.id))]
     if (this.mood && this.mood !== mood.name) this.moodHistory.push(this.mood)
@@ -1425,11 +1479,14 @@ class Daemon {
   }
 }
 
-type Undo =
-  | { kind: "add"; ids: string[]; index: number; at?: number }
-  | { kind: "remove"; track: Track; index: number; at?: number }
-  | { kind: "move"; from: number; to: number; at?: number }
-  | { kind: "mood"; tail: Track[]; mood: string | null; reason: string; at?: number }
+/** A queue edit `u` can undo, and who made it (Settings › DJ › undo takes the agent's newest). */
+type Undo = { by: Source; at?: number } & (
+  | { kind: "add"; ids: string[]; index: number }
+  | { kind: "remove"; track: Track; index: number }
+  | { kind: "move"; from: number; to: number; id: string }
+  | { kind: "clear"; tail: Track[] }
+  | { kind: "mood"; tail: Track[]; mood: string | null; reason: string }
+)
 
 /** The UI's language (YTM_LANG or state.json's ui.lang), for YouTube's own texts. */
 function uiLang(): string {

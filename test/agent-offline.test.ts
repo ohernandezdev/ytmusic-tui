@@ -46,13 +46,14 @@ test("twittero: three asked-for adds land A, B, C, each with its own index and p
     assert.ok(!r.error, JSON.stringify(r.body))
     got.push({ index: r.body.index, position: r.body.position })
   }
+  // The player's numbers (QA r3 H3): the playing song is 1, so the first pick is 2.
   assert.deepEqual(got, [
-    { index: 1, position: 1 },
     { index: 2, position: 2 },
     { index: 3, position: 3 },
+    { index: 4, position: 4 },
   ])
   assert.deepEqual((await upcoming()).slice(0, 3).map((t) => t.title), ["Awake", "Kerala", "Nightcall"])
-  // The returned index is the one queue_remove takes: removing #2 removes Kerala.
+  // The returned index is the one queue_remove takes: removing #3 removes Kerala.
   const rm = await tool("ytm_queue_remove", { index: got[1]!.index, userAsked: true })
   assert.ok(!rm.error, JSON.stringify(rm.body))
   assert.equal(rm.body.track.title, "Kerala")

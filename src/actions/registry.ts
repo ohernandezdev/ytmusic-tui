@@ -33,20 +33,22 @@ async function target(ctx: ActionCtx, args: Record<string, any>): Promise<{ vide
 }
 
 /**
- * Queue positions are relative to the playing song everywhere (TUI, CLI, MCP): 0 = playing,
- * 1 = next. The daemon's rows are absolute: this turns a position into a row.
+ * QA r3 H3: one queue numbering everywhere (the player's queue tab, toasts, Q markers, Mini, `ytm
+ * queue`, MCP): the playing song is 1, the next 2… (with nothing playing, the first row is 1). The
+ * daemon's rows are absolute: this turns a position into a row.
  */
 async function rowOf(ctx: ActionCtx, position: number): Promise<number> {
+  if (!Number.isInteger(position) || position < 1) throw new Error("positions start at 1 (the playing song; the next is 2), as ytm queue numbers them")
   const q = await ctx.call("queue.list")
-  return Math.max(0, q.current) + position
+  return Math.max(0, q.current) + position - 1
 }
 
-/** The queue as the TUI shows it: the playing song (▶), then 1, 2, 3… */
+/** The queue as the player shows it: the playing song ▶ 1, then 2, 3… */
 function queueLines(q: { current: number; tracks: Track[] }): string {
   const from = Math.max(0, q.current)
   return q.tracks
     .slice(from)
-    .map((t: Track, i: number) => `${i === 0 && q.current >= 0 ? "   ▶" : String(i + (q.current >= 0 ? 0 : 1)).padStart(4)}. ${line(t)}${t.reason ? `   ← ${t.reason}` : ""}`)
+    .map((t: Track, i: number) => `${i === 0 && q.current >= 0 ? "▶" : " "} ${String(i + 1).padStart(3)}. ${line(t)}${t.reason ? `   ← ${t.reason}` : ""}`)
     .join("\n")
 }
 
@@ -65,8 +67,8 @@ async function playlistIdOf(ctx: ActionCtx, nameOrId: string): Promise<string> {
 }
 
 /**
- * A queue result for the CLI and MCP: one numbering (the playing song 0, the next 1), so the
- * `index` an add returns is the one `queue rm` / `queue jump` take (QA r2 L10, twittero).
+ * A queue result for the CLI and MCP: the player's numbering (the playing song 1, the next 2), so
+ * the `index` an add returns is the one `queue rm` / `queue jump` take (QA r2 L10, twittero, r3 H3).
  */
 function positioned(r: any): any {
   if (!r || typeof r !== "object" || typeof r.position !== "number") return r
@@ -337,8 +339,12 @@ export const ACTIONS: ActionDef[] = [
     mouse: "click the Cola tab",
     cli: ["queue", "list"],
     cliAliases: [["queue"]],
-    description: "The queue: every song, the playing one marked.",
-    run: (ctx) => ctx.call("queue.list"),
+    description: "The queue: every song; `position` is the number the player shows and queue rm/mv/jump take (the playing song 1, the next 2; null for songs already played).",
+    run: async (ctx) => {
+      const q = await ctx.call("queue.list")
+      const from = Math.max(0, q.current)
+      return { ...q, tracks: (q.tracks as Track[]).map((t, i) => ({ ...t, position: i >= from ? i - from + 1 : null })) }
+    },
     format: (q) => (q.tracks.length ? queueLines(q) : "Queue is empty"),
   },
   {
@@ -372,7 +378,7 @@ export const ACTIONS: ActionDef[] = [
     cls: "user-queue",
     label: "action.queueRemove",
     group: "queue",
-    args: [{ name: "index", type: "number", positional: true, description: "The position: 1 = the next song (as `queue` and the player number it; 0 = the playing one)." }, USER_ASKED],
+    args: [{ name: "index", type: "number", positional: true, description: "The position, as the player and `queue` number it: 1 = the playing song, 2 = the next." }, USER_ASKED],
     keys: [{ key: "delete" }, { key: "X" }],
     mouse: "context menu › Remove from queue",
     cli: ["queue", "rm"],
@@ -387,8 +393,8 @@ export const ACTIONS: ActionDef[] = [
     label: "action.queueMove",
     group: "queue",
     args: [
-      { name: "from", type: "number", positional: true, description: "The position to move (1 = the next song)." },
-      { name: "to", type: "number", positional: true, description: "The position it goes to (1 = next)." },
+      { name: "from", type: "number", positional: true, description: "The position to move, as the player numbers it (2 = the next song; 1, the playing one, stays)." },
+      { name: "to", type: "number", positional: true, description: "The position it goes to (2 = next)." },
       USER_ASKED,
     ],
     keys: [
@@ -400,20 +406,20 @@ export const ACTIONS: ActionDef[] = [
     cliAliases: [["queue", "move"]],
     description: "Move a queue row.",
     run: async (ctx, a) => ctx.call("queue.move", { from: await rowOf(ctx, Number(a.from)), to: await rowOf(ctx, Number(a.to)) }),
-    format: (r) => `Moved to #${r.position}`,
+    format: (r) => `Moved${r.track ? ` ${line(r.track)}` : ""} to #${r.position}`,
   },
   {
     id: "queue.undo",
     cls: "user-queue",
     label: "action.undo",
     group: "queue",
-    args: [USER_ASKED],
+    args: [{ name: "by", type: "enum", values: ["agent"], optional: true, flags: { "--agent-change": "agent" }, description: "agent: the agent's last change only (Settings › DJ), never the user's." }, USER_ASKED],
     keys: [{ key: "U" }, { key: "C-z" }],
-    mouse: "none",
+    mouse: "Settings › DJ › Undo the agent's last change",
     cli: ["undo"],
     cliAliases: [["queue", "undo"]],
-    description: "Undo the last queue add, remove, move or agent mood (within 5 s in the TUI; the last one from the CLI).",
-    run: (ctx) => ctx.call("queue.undo"),
+    description: "Undo the last queue add, remove, move, clear or mood (within 5 s in the TUI; the last one from the CLI). An edit the queue no longer shows (its songs played) isn't undone.",
+    run: (ctx, a) => ctx.call("queue.undo", a.by === "agent" ? { by: "agent" } : {}),
     format: (r) => (r.undone ? `Undone: ${r.undone}` : "Nothing to undo"),
   },
   {
@@ -434,7 +440,7 @@ export const ACTIONS: ActionDef[] = [
     cls: "now-playing",
     label: "action.queueJump",
     group: "queue",
-    args: [{ name: "index", type: "number", positional: true, description: "The position to play: 1 = the next song." }, USER_ASKED],
+    args: [{ name: "index", type: "number", positional: true, description: "The position to play, as the player numbers it: 2 = the next song." }, USER_ASKED],
     keys: [],
     mouse: "double click a queue row",
     cli: ["queue", "jump"],

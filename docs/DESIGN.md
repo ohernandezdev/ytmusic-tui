@@ -193,7 +193,7 @@ Each component lists its states: Normal, Hover (mouse over), Focus (keyboard), A
 - Selected, unfocused list: the `▌` in `accent-dim`, no fill, title regular.
 - Hover: `raise` fill.
 - Agent rows *(C5)*: `◆` in `warn` in the indicator column; content row 2 shows `{reason}` in `text-3`.
-- Queued rows: `Q1`, `Q2`… in `text-2` (Q1 in `accent`) in the `#` column, for songs already upcoming (§11).
+- Queued rows: `Q2`, `Q3`… in `text-2` (the next one, `Q2`, in `accent`) in the `#` column, for songs already upcoming (§11): the queue's own numbers, where the playing song is 1.
 - Without thumbnails (narrow layouts): 1 content row + no rule row.
 
 ### 6.7 Progress and sliders

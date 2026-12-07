@@ -285,7 +285,7 @@ test("input model: typing lofi, queen, radio, love on every view only types into
   app.press("escape")
 })
 
-test("queue positions: the playing row is ▶ 1 in the TUI (the reference's), ▶ in `ytm queue` and MCP, across track changes", async () => {
+test("queue positions: the playing row is ▶ 1 in the TUI (the reference's), `ytm queue` and MCP, across track changes", async () => {
   const { ACTIONS } = await import("../src/actions/registry.ts")
   const list = ACTIONS.find((a) => a.id === "queue.list")!
   for (let step = 0; step < 2; step++) {
@@ -302,10 +302,10 @@ test("queue positions: the playing row is ▶ 1 in the TUI (the reference's), �
     const nextTitle = q.tracks[q.current + 1].title.slice(0, 20)
     const nextRow = lines.findIndex((l, i) => i > row && l.includes(nextTitle))
     assert.match(lines[nextRow]!, /\b2\s/, "the next song is 2")
-    // The CLI / MCP text keeps its numbering: ▶, then 1 is next.
+    // The CLI / MCP text: the same numbers (QA r3 H3): ▶ 1, then 2 is next.
     const text = list.format!(q, {})
-    assert.match(text.split("\n")[0]!, new RegExp(`▶\\. .*${playing.title.slice(0, 12).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`))
-    assert.match(text.split("\n")[1]!, /^\s+1\. /)
+    assert.match(text.split("\n")[0]!, new RegExp(`▶\\s+1\\. .*${playing.title.slice(0, 12).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`))
+    assert.match(text.split("\n")[1]!, /^\s+2\. /)
     // n: the next song plays; the frame follows it (once the current one has loaded: HLS audio).
     await waitFor(async () => !(await client.call("status")).loading, 30_000, "the song loaded")
     app.press("n")

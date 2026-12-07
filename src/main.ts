@@ -215,7 +215,7 @@ const USAGE = `Usage:
   ytm login [--browser chrome|chrome:"Profile 2"|firefox|safari|brave|edge] | logout | doctor [--fix] [--json]
   ytm deps [update]           where mpv, yt-dlp and ffmpeg come from; update re-verifies ytm's copies
   ytm now | search "<q>" | play ["<q>"|--id <videoId>|--playlist <id|name>] [--next|--queue] | shuffle-play <id|name>
-  ytm queue [list|add "<q>"|next "<q>"|rm <n>|mv <n> <to>|jump <n>|clear] | undo
+  ytm queue [list|add "<q>"|next "<q>"|rm <n>|mv <n> <to>|jump <n>|clear] | undo [--agent-change]
   ytm pause | resume | toggle | next | prev | seek <s|+s|-s> | vol [<n>|+n|-n] | stop
   ytm like [on|off] [--id <videoId>] | shuffle [on|off] | repeat [on|off] | radio [--id <videoId>|--playlist <id>]
   ytm library [playlists|likes|playlist <id|name>] [--offset <n>] [--limit <n>]   read only

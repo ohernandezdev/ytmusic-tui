@@ -303,7 +303,8 @@ function mini(v: VM): void {
   toggleIcon(v.ctx, bx, inner.y + 4, { icon: icon(v.ctx, "repeat"), state: v.s.remote.repeat ? "active" : "normal", on: v.on.act("repeat") })
   if (H > 8) {
     const up = v.s.queue.slice(v.s.remote.index + 1)
-    rowList(v, { x: 1, y: 7, w: W - 2, h: H - 7 }, "upnext", up.map((track) => ({ kind: "song" as const, track })), { tall: false, empty: t("empty.queue") })
+    // Numbered as the queue numbers them (QA r3 H3): the playing song is 1, so the next is 2.
+    rowList(v, { x: 1, y: 7, w: W - 2, h: H - 7 }, "upnext", up.map((track) => ({ kind: "song" as const, track })), { tall: false, empty: t("empty.queue"), first: v.s.remote.index >= 0 ? 2 : 1 })
   }
 }
 

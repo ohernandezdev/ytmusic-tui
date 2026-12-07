@@ -637,16 +637,16 @@ describe("component details", () => {
     assert.notEqual(p.at(0, 1).ch, "▌", "no marker while the list isn't focused (E14)")
     color(p.at(10, 1).bg, tk.panel, "unfocused no fill")
   })
-  test("§6.6 queued Q1 accent, Q2 text-2; agent ◆ warn with reason; paused ▃▅▇ text-2; flash", () => {
+  test("§6.6 queued Q2 (the next: the playing song is 1) accent, Q3 text-2; agent ◆ warn with reason; paused ▃▅▇ text-2; flash", () => {
     const p = probe()
     const base = { index: 1, title: "A", artist: "B", duration: "1:00", glyphs: { play: "▶", heart: ["♡", "♥"] as [string, string], agent: "◆" } }
-    trackRow(p.ctx, 0, 0, 60, { ...base, tall: false, queuedAt: 1 })
-    trackRow(p.ctx, 0, 1, 60, { ...base, tall: false, queuedAt: 2 })
+    trackRow(p.ctx, 0, 0, 60, { ...base, tall: false, queuedAt: 2 })
+    trackRow(p.ctx, 0, 1, 60, { ...base, tall: false, queuedAt: 3 })
     trackRow(p.ctx, 0, 3, 60, { ...base, tall: true, agent: true, reason: "taste: Tycho" })
     trackRow(p.ctx, 0, 6, 60, { ...base, tall: true, playing: true, paused: true })
     trackRow(p.ctx, 0, 10, 60, { ...base, tall: false, flash: 1 })
-    color(p.at(p.row(0).indexOf("Q1"), 0).fg, tk.accent, "Q1")
-    color(p.at(p.row(1).indexOf("Q2"), 1).fg, tk.text2, "Q2")
+    color(p.at(p.row(0).indexOf("Q2"), 0).fg, tk.accent, "Q2")
+    color(p.at(p.row(1).indexOf("Q3"), 1).fg, tk.text2, "Q3")
     // Cells, not UTF-16 units: pixel icons are astral code points.
     const cellsOf = (y: number) => [...p.row(y)]
     const diamond = cellsOf(3).indexOf("◆")

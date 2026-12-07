@@ -2053,7 +2053,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       case 5:
         return [
           { kind: "toggle", label: t("settings.djOn"), on: !!s.remote.dj, run: () => void run("dj", { on: !s.remote.dj }) },
-          { kind: "action", label: t("settings.djUndo"), run: () => void run("queue.undo", {}) },
+          // QA r3 Now Playing H2: the agent's own last change, never the user's (off when there's none).
+          { kind: "action", label: t("settings.djUndo"), disabled: !s.remote.agentUndo, run: () => void run("queue.undo", { by: "agent" }) },
           { kind: "toggle", label: t("settings.mediaKeys"), on: s.remote.mediaKeys !== false, run: () => void run("mediakeys", { on: s.remote.mediaKeys === false }) },
         ]
       case 6:
@@ -2687,9 +2688,10 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       sun: sunMotion,
       rows: rowsOf,
       current: () => ({ id: currentId(), rows: rowsOf(currentId()) }),
+      // Qn: the song's number in the queue (QA r3 H3: the playing song is 1, the next 2).
       queuedAt: (id) => {
         const i = s.queue.findIndex((q, k) => k > s.remote.index && q.id === id)
-        return i > s.remote.index && s.remote.index >= 0 ? i - s.remote.index : null
+        return i > s.remote.index && s.remote.index >= 0 ? i - s.remote.index + 1 : null
       },
       flash: (id) => {
         const at = s.flashes.get(id)

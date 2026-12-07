@@ -180,7 +180,8 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
   let numText = p.kindIcon ?? String(p.index)
   if (p.playing) numText = p.index > 0 ? `${p.glyphs.play} ${p.index}` : p.glyphs.play
   else if (p.queuedAt) numText = `Q${p.queuedAt}`
-  const qFg = p.queuedAt === 1 ? tk.accent : tk.text2
+  // The next song (Q2: the playing one is 1) in accent.
+  const qFg = p.queuedAt === 2 ? tk.accent : tk.text2
   cv.put(x + 1, y, padTo(numText, c.num - 1, "right"), p.queuedAt && !p.playing ? qFg : numFg, fill, p.playing ? BOLD : 0)
   // The cursor mark only while the list has the focus (E14: no stray tick otherwise).
   if (p.selected === "focused" && !p.playing) cv.put(x, y, "▌", tk.accent, fill)

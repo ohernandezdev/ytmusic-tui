@@ -320,8 +320,8 @@ commands are the player's actions, one for one:
 ```console
 $ ytm play "daft punk get lucky"        # --next, --queue, --id <videoId>, --playlist <id>
 $ ytm now | search "bonobo" | artist "Daft Punk" | album "random access memories"
-$ ytm queue | queue add "tycho awake" | queue next "…" | queue rm 3 | queue mv 4 1 | undo | queue clear
-queued #2: Awake — Tycho                  # what `ytm queue add` prints
+$ ytm queue | queue add "tycho awake" | queue next "…" | queue rm 3 | queue mv 4 2 | undo | queue clear
+queued #2: Awake — Tycho                  # the player's numbers: the playing song is 1, the next 2
 $ ytm radio | artist | album              # without arguments: from the playing song
 $ ytm pause | resume | toggle | next | prev | seek 90 | seek +10 | vol 40 | vol -5
 $ ytm like [on|off] | shuffle [on|off] | repeat [on|off] | radio [--id <videoId>]

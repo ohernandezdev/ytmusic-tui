@@ -34,6 +34,8 @@ export interface Remote {
   dj: boolean
   /** Keyboard media keys (Settings › DJ). */
   mediaKeys?: boolean
+  /** An agent's change can be undone (Settings › DJ › undo the agent's last change). */
+  agentUndo?: boolean
   mpv: boolean
   kbps: number
   eq: EqState
