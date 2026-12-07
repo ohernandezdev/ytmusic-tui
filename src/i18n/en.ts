@@ -276,6 +276,7 @@ export const en = {
   "action.moods": "Moods",
   "action.taste": "Taste",
   "action.history": "History",
+  "action.library": "Library",
   "action.dj": "DJ on/off",
   "action.mediaKeys": "Media keys on/off",
   "action.eq": "Equalizer",

@@ -647,7 +647,7 @@ class Daemon {
       case "library":
         return this.music.library()
       case "playlist":
-        return this.music.playlist(String(params.id), params.kind === "album" ? "album" : "playlist")
+        return this.music.playlist(String(params.id), params.kind === "album" ? "album" : "playlist", Number(params.limit) > 0 ? Number(params.limit) : undefined)
       case "artist": {
         const id = typeof params.id === "string" && params.id ? params.id : await this.music.artistId(String(params.name ?? ""))
         if (!id) throw new RpcError(-32004, "no such artist")

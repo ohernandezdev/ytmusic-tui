@@ -266,6 +266,8 @@ $ ytm radio | artist | album              # without arguments: from the playing 
 $ ytm pause | resume | toggle | next | prev | seek 90 | seek +10 | vol 40 | vol -5
 $ ytm like [on|off] | shuffle [on|off] | repeat [on|off] | radio [--id <videoId>]
 $ ytm mood debugging --reason "tests failing" | moods | taste [--refresh] | history | dj on|off
+$ ytm library | library likes | library playlist "Night Drive" --offset 50 --limit 50   # read only
+$ ytm shuffle-play "Night Drive" | play --playlist "Night Drive"   # a playlist by id or by name
 $ ytm theme cyan --bg plum | lang en | panel visualizer off | view library | viz scope | keys
 $ ytm stop
 ```

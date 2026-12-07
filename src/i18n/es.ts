@@ -278,6 +278,7 @@ export const es: Record<StringId, string> = {
   "action.moods": "Moods",
   "action.taste": "Gusto",
   "action.history": "Historial",
+  "action.library": "Biblioteca",
   "action.dj": "DJ sí/no",
   "action.mediaKeys": "Teclas multimedia sí/no",
   "action.eq": "Ecualizador",

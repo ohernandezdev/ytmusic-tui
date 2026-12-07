@@ -26,6 +26,9 @@ ytm streams only; it has no download or offline feature, so never offer one.
 1. `ytm_now_playing`: is DJ mode on, what plays, who picked it (`source`), the current mood.
 2. `ytm_taste`: the user's top artists and recent tracks. Combine taste with the mood; never
    pick music the user's taste argues against.
+3. `ytm_library` (read only, paged): the user's playlists (`id`, `name`, `count`), liked songs
+   (`what: "likes"`) or one playlist's songs (`what: "playlist"`, its id or name). Play one with
+   `ytm_shuffle_play` / `ytm_play` by id or name, when the user asks.
 
 If DJ mode is off, only read (status, taste, moods). Don't change anything.
 
@@ -125,6 +128,7 @@ One MCP tool per ytm action (the same actions as the TUI's keys and the CLI). Ag
 | `ytm_moods` | `ytm moods` | — | M | anyone | The moods ytm knows (energy, vocals, seeds) and YouTube Music's moods & genres. |
 | `ytm_taste` | `ytm taste` | refresh? | — | anyone | The user's taste (local only): top artists, disliked and recent songs. |
 | `ytm_history` | `ytm history` | limit? | — | anyone | What played lately, newest first. |
+| `ytm_library` | `ytm library` | what?, playlist?, offset?, limit? | — | anyone | Read your library without playing anything: playlists, liked songs, or one playlist's songs (paged). |
 | `ytm_dj` | `ytm dj` | on? | D | userAsked | DJ mode on (agents may queue) or off (agents only read). |
 | `ytm_mediakeys` | `ytm mediakeys` | on? | — | userAsked | The keyboard's media keys (play/pause, stop, next, previous) control ytm: MPRIS on Linux, mpv's own on macOS and Windows. |
 | `ytm_eq` | `ytm eq` | preset?, band?, delta?, on? | — | userAsked | The equalizer (mpv superequalizer): presets, bands, on/off. |

@@ -1,14 +1,14 @@
 /**
  * Agents through the real MCP server and daemon, offline (test/offline.ts): the queue order of the
- * user's asked-for adds (twittero), the etiquette clocks (QA r2 Now Playing M1–M3) and who picked a
- * song (M8). Deterministic: no YouTube, a local audio file.
+ * user's asked-for adds (twittero), the etiquette clocks (QA r2 Now Playing M1–M3), who picked a
+ * song (M8), and the library read tool. Deterministic: no YouTube, a local audio file.
  */
 import assert from "node:assert/strict"
 import { after, before, test } from "node:test"
 import { Client as McpClient } from "@modelcontextprotocol/sdk/client/index.js"
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { offline } from "./offline.ts"
-import { waitFor, YTM } from "./helpers.ts"
+import { waitFor, YTM, ytm } from "./helpers.ts"
 
 const env = await offline("agent-offline")
 const { Client } = await import("../src/client.ts")
@@ -123,4 +123,46 @@ test("QA r2 M8: who picked the song follows the song, in now-playing and the his
   const byTitle = new Map(history.map((h) => [h.title, h.source]))
   assert.equal(byTitle.get("Lovely Day"), "agent")
   assert.equal(byTitle.get(status.track.title), "user")
+})
+
+test("library: agents and the CLI read playlists, likes and a playlist's songs, paged, without playing", async () => {
+  const before = await daemon.call("status")
+  const lists = await tool("ytm_library", {})
+  assert.ok(!lists.error, JSON.stringify(lists.body))
+  assert.deepEqual(lists.body.items.map((p: { name: string }) => p.name), ["Liked Music", "Night Drive", "Coffee & Code", "Sunday Morning", "Gym Bangers"])
+  assert.deepEqual(lists.body.items[1], { id: "VLdemo-night-drive", name: "Night Drive", count: 6 })
+  // Likes, a page of 3 at a time.
+  const p1 = await tool("ytm_library", { what: "likes", limit: 3 })
+  assert.deepEqual([p1.body.offset, p1.body.total, p1.body.next, p1.body.items.length], [0, 8, 3, 3])
+  const p3 = await tool("ytm_library", { what: "likes", limit: 3, offset: 6 })
+  assert.deepEqual([p3.body.next, p3.body.items.map((t: { title: string }) => t.title)], [null, ["September", "Another One Bites The Dust"]])
+  // One playlist, by its name or its id.
+  const byName = await tool("ytm_library", { what: "playlist", playlist: "night drive" })
+  assert.equal(byName.body.id, "VLdemo-night-drive")
+  assert.equal(byName.body.items[0].title, "Blinding Lights")
+  // Read only: nothing played, the agent's clock untouched (DJ off still reads it).
+  const after = await daemon.call("status")
+  assert.equal(after.track?.id, before.track?.id)
+  await daemon.call("dj", { on: false })
+  assert.ok(!(await tool("ytm_library", { what: "likes" })).error, "a read works with DJ off")
+  await daemon.call("dj", { on: true })
+  // The CLI, the same action.
+  const cli = ytm(["library", "playlist", "Coffee", "&", "Code", "--limit", "2"])
+  assert.equal(cli.code, 0, cli.stderr)
+  assert.match(cli.stdout, /Coffee & Code \[VLdemo-coffee-code\]\n {2}1\. Kerala · Bonobo {2}3:58 {2}\[sbygyYTKzVE\]\n {2}2\. Awake/)
+  assert.match(cli.stdout, /more: --offset 2/)
+})
+
+test("QA r2 H3: shuffle-play and play --playlist take a playlist's name from the library", async () => {
+  const r = ytm(["shuffle-play", "Gym", "Bangers"])
+  assert.equal(r.code, 0, r.stderr)
+  const q = await daemon.call("queue.list")
+  const gym = ["Harder, Better, Faster, Stronger", "D.A.N.C.E.", "Breathe", "Right Here, Right Now", "Galvanize (feat. Q-Tip)", "Feel So Close (Radio Edit)"]
+  assert.ok(gym.includes(q.tracks[q.current].title), q.tracks[q.current].title)
+  const asked = await tool("ytm_play", { playlistId: "Sunday Morning", when: "now", userAsked: true })
+  assert.ok(!asked.error, JSON.stringify(asked.body))
+  assert.equal((await daemon.call("status")).track.title, "Dreams (2004 Remaster)")
+  const missing = ytm(["shuffle-play", "No Such List"])
+  assert.equal(missing.code, 1)
+  assert.match(missing.stderr, /no playlist named "No Such List"/)
 })

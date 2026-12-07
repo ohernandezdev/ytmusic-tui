@@ -100,8 +100,9 @@ export class DemoMusic extends YTMusic {
   override async playlist(id: string, kind: "playlist" | "album" = "playlist", limit = 500): Promise<PlaylistView> {
     const found = PLAYLISTS.find((p) => p.id === id || p.id === `VL${id}`)
     if (!found) return super.playlist(id, kind, limit)
-    const tracks = (found.id === "VLLM" ? this.liked : found.tracks.map(trackOf)).slice(0, limit)
-    return { name: found.name, count: String(tracks.length), owner: DEMO_ACCOUNT, kind: "playlist", thumb: tracks[0]?.thumb ?? "", tracks }
+    const all = found.id === "VLLM" ? this.liked : found.tracks.map(trackOf)
+    const tracks = all.slice(0, limit)
+    return { name: found.name, count: String(all.length), owner: DEMO_ACCOUNT, kind: "playlist", thumb: tracks[0]?.thumb ?? "", tracks }
   }
 
   /** A new demo playlist in memory. */

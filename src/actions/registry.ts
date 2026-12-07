@@ -50,6 +50,20 @@ function queueLines(q: { current: number; tracks: Track[] }): string {
 }
 
 /**
+ * QA r2 H3: a playlist named by its id, or by its name in your library ("Night Drive"), as its id.
+ */
+async function playlistIdOf(ctx: ActionCtx, nameOrId: string): Promise<string> {
+  const want = nameOrId.trim()
+  if (!want) throw new Error("name a playlist: its id or its name (ytm library lists them)")
+  if (/^(VL|PL|RD|OLAK|MPRE|LM$)[\w-]*$/.test(want)) return want
+  const list = (await ctx.call("library")) as { id: string; name: string }[]
+  const key = want.toLowerCase()
+  const found = list.find((p) => p.name.toLowerCase() === key) ?? list.find((p) => p.name.toLowerCase().includes(key))
+  if (!found) throw new Error(`no playlist named "${want}" in your library (ytm library lists them)`)
+  return found.id
+}
+
+/**
  * A queue result for the CLI and MCP: one numbering (the playing song 0, the next 1), so the
  * `index` an add returns is the one `queue rm` / `queue jump` take (QA r2 L10, twittero).
  */
@@ -258,7 +272,7 @@ export const ACTIONS: ActionDef[] = [
     group: "browse",
     args: [{ name: "query", type: "string", optional: true, positional: true, rest: true, description: "A search query (its top song)." },
       VIDEO,
-      { name: "playlistId", type: "string", optional: true, flags: { "--playlist": "" }, description: "A playlist or album id (VL…, PL…, MPRE…)." },
+      { name: "playlistId", type: "string", optional: true, flags: { "--playlist": "" }, description: "A playlist or album: its id (VL…, PL…, MPRE…) or a playlist's name in your library." },
       { name: "when", type: "enum", values: ["now", "next", "queue"], optional: true, flags: { "--next": "next", "--queue": "queue" }, description: "now (default for people), next, or queue." },
       USER_ASKED, REASON],
     keys: [{ key: "enter" }],
@@ -268,7 +282,7 @@ export const ACTIONS: ActionDef[] = [
     run: async (ctx, a) => {
       const p: Record<string, unknown> = { when: a.when ?? (ctx.via === "mcp" ? "next" : "now"), ...statusArgs(a), ...(a.reason ? { reason: a.reason } : {}) }
       const q = String(a.query ?? "")
-      if (a.playlistId) p.playlistId = a.playlistId
+      if (a.playlistId) p.playlistId = await playlistIdOf(ctx, String(a.playlistId))
       else if (/^(VL|PL|RD|OLAK|MPRE)[\w-]+$/.test(q)) p.playlistId = q
       else if (a.videoId) p.videoId = a.videoId
       else if (q) p.query = q
@@ -286,12 +300,12 @@ export const ACTIONS: ActionDef[] = [
     cls: "now-playing",
     label: "action.shufflePlay",
     group: "browse",
-    args: [{ name: "playlistId", type: "string", positional: true, description: "A playlist or album id." }, USER_ASKED],
+    args: [{ name: "playlistId", type: "string", positional: true, rest: true, description: "A playlist or album: its id, or a playlist's name in your library." }, USER_ASKED],
     keys: [{ key: "H" }],
     mouse: "context menu › Shuffle",
     cli: ["shuffle-play"],
     description: "Play a playlist or album shuffled, from a random song.",
-    run: (ctx, a) => ctx.call("play", { playlistId: a.playlistId, when: "now", shuffle: true }),
+    run: async (ctx, a) => ctx.call("play", { playlistId: await playlistIdOf(ctx, String(a.playlistId ?? "")), when: "now", shuffle: true }),
     format: (r) => `Playing shuffled: ${line(r.track)}`,
   },
   {
@@ -605,6 +619,46 @@ export const ACTIONS: ActionDef[] = [
     description: "DJ mode on (agents may queue) or off (agents only read).",
     run: async (ctx, a) => ctx.call("dj", { on: typeof a.on === "boolean" ? a.on : !(await ctx.call("status")).dj }),
     format: (r) => `DJ mode ${r.dj ? "on" : "off"}`,
+  },
+  {
+    id: "library",
+    cls: "read",
+    label: "action.library",
+    group: "browse",
+    args: [
+      { name: "what", type: "enum", values: ["playlists", "likes", "playlist"], optional: true, positional: true, description: "playlists (default): your playlists; likes: your liked songs; playlist: one playlist's songs." },
+      { name: "playlist", type: "string", optional: true, positional: true, rest: true, description: "With playlist: its id (from `ytm library`) or its name." },
+      { name: "offset", type: "number", optional: true, flags: { "--offset": "" }, description: "Skip this many (0)." },
+      { name: "limit", type: "number", optional: true, flags: { "--limit": "" }, description: "How many (50, at most 200)." },
+    ],
+    keys: [],
+    mouse: "Biblioteca and Me gusta in the sidebar",
+    cli: ["library"],
+    cliAliases: [["playlists"]],
+    description: "Read your library without playing anything: your playlists (id, name, count), your liked songs, or one playlist's songs. Paged: offset and limit; `next` is the offset of the next page (null at the end).",
+    run: async (ctx, a) => {
+      const offset = Math.max(0, Math.floor(Number(a.offset ?? 0)) || 0)
+      const limit = Math.min(200, Math.max(1, Math.floor(Number(a.limit ?? 50)) || 50))
+      const what = a.what ?? (a.playlist ? "playlist" : "playlists")
+      const page = <T,>(all: T[], total = all.length) => {
+        const items = all.slice(offset, offset + limit)
+        return { offset, limit, total, next: offset + items.length < total ? offset + items.length : null, items }
+      }
+      if (what === "playlists") {
+        const list = (await ctx.call("library")) as { id: string; name: string; count: string }[]
+        return { what, ...page(list.map((p) => ({ id: p.id, name: p.name, count: Number(String(p.count).replace(/[^\d]/g, "")) || null }))) }
+      }
+      const id = what === "likes" ? "VLLM" : await playlistIdOf(ctx, String(a.playlist ?? ""))
+      const view = await ctx.call("playlist", { id, kind: /^MPRE/.test(id) ? "album" : "playlist", limit: offset + limit })
+      const tracks = (view.tracks as Track[]).map((t) => ({ id: t.id, title: t.title, artists: t.artists, album: t.album, duration: t.duration }))
+      const stated = Number(String(view.count ?? "").replace(/[^\d]/g, ""))
+      return { what, id, name: view.name, ...page(tracks, Math.max(tracks.length, stated || 0)) }
+    },
+    format: (r) => {
+      const head = r.what === "playlists" ? "Playlists" : `${r.name} [${r.id}]`
+      const rows = r.items.map((x: any, i: number) => `${String(r.offset + i + 1).padStart(3)}. ${r.what === "playlists" ? `${x.name}${x.count ? ` · ${x.count} songs` : ""}  [${x.id}]` : `${line(x)}  [${x.id}]`}`)
+      return [head, ...(rows.length ? rows : ["  (empty)"]), ...(r.next !== null ? [`  more: --offset ${r.next}`] : [])].join("\n")
+    },
   },
   {
     id: "mediakeys",
