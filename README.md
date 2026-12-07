@@ -135,6 +135,10 @@ Before that, from GitHub (the repo must be readable to you; npm builds `dist/` o
 $ npx github:ohernandezdev/ytmusic-tui doctor
 ```
 
+npx runs ytm once without installing a `ytm` command. To get the command, use
+`npm i -g @ohernandezdev/ytm` (or `npm i -g github:ohernandezdev/ytmusic-tui` before it is on npm),
+and remove it with `npm rm -g @ohernandezdev/ytm`.
+
 ## Sign in and privacy
 
 ```console
