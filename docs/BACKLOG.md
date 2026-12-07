@@ -21,12 +21,12 @@ Low-severity findings from the QA rounds, and known limits. Nothing here blocks 
 | 15 | R1 first run F14 | While Home loads, "Home failed" flashes | Show `Cargando…` until the first answer. |
 | 16 | R1 first run F15 | Audio fault: the playing row's indicator still animates | The fault freezes it. |
 | 17 | R1 first run F17 | The mpv-missing help shows literal backticks and assumes apt | Per-OS hint without markup. |
-| 18 | R1 first run F18 | After R restarts a dead daemon the queue is gone; the toast lingers up to 6 s | Persist the queue in state.json; clear the toast on reconnect. |
+| 18 | R1 first run F18, R3 first run L11 | After R restarts a dead daemon the queue is gone; the toast lingers up to 6 s | Persist the queue in state.json; clear the toast on reconnect. R3: the orphaned mpv is stopped now (H1), the queue is still lost. |
 | 19 | R1 first run F20 | With `?` open the hint bar still shows the player's hints | `Esc Cerrar` while an overlay is open. |
 | 20 | R1 flows L1 | ES panel toasts with the wrong gender ("Cola oculto") | Per-panel strings. |
 | 21 | R1 flows L2 | Undo toast "↶ ✓ Cola restaurada": two glyphs | §6.13 says "✓ Cola restaurada". |
 | 22 | R1 flows L3 | Shift+↑↓ (move) gives no toast | |
-| 23 | R1 flows L7 | `ytm view queue` with no open player prints `{"delivered": 0}` and exits 0 | "No open player · run ytm", exit 1. |
+| 23 | R1 flows L7 | `ytm view queue` with no open player prints `{"delivered": 0}` and exits 0 | Fixed in QA r3 (first run M13). |
 | 24 | R1 flows L8 | One thumbnail never loads (empty outline) | PLAUSIBLE, single URL. |
 | 25 | R1 flows L9 | Right click on the Now Playing title/artist opens nothing | Only ⋯ does. |
 | 26 | R1 Now Playing #19 | Agent mood names not translated or sentence-cased (free-form moods) | Known moods are; free text stays as the agent wrote it. |
@@ -38,3 +38,17 @@ Low-severity findings from the QA rounds, and known limits. Nothing here blocks 
 | 32 | R1 motion L4 | Double frames 1–2 ms apart | Coalesce redraw requests. |
 | 33 | R1 motion L6 | BENCHMARK compares different start points | ytm's clock starts at the play RPC, Chrome's at page load. |
 | 34 | R1 queue flash | A queued row flashing (600 ms) puts text-3 at 3.7:1 for that moment | Transient; the rows at rest pass 4.5:1 on panel and raise. |
+| 35 | R3 flows L3 | `A` then `N` on the same song queues it twice; the row keeps `Q2` while the toast says `#3` | `N` on an already queued song moves it instead of adding a copy. |
+| 36 | R3 flows L7 | An agent that turned DJ off can't turn it on again, even with userAsked (`dj-off` is checked first), while the tool text lists the DJ switch under userAsked | Allow `dj on` with userAsked, or say "only the user turns DJ back on (D)" in the error and the description. |
+| 37 | R3 flows L8 | MCP tools carry no annotations | `readOnlyHint` for the read class, `destructiveHint` for queue clear and stop, from the policy class. |
+| 38 | R3 first run L8 | `ytm login --browser safari` on Linux: "unsupported platform: linux"; an unknown browser dumps yt-dlp's usage | List each platform's browsers in help; check the name before yt-dlp. |
+| 39 | R3 first run L9 | Signed out, `ytm like` ends with a raw `{"error":"signed-out"}`; `ytm library` says "You must be signed in…" without `ytm login` | One sentence with the command. |
+| 40 | R3 first run L12 | Signed-in `ytm doctor` takes ~12 s with no output until the end | Print each check as it finishes. |
+| 41 | R3 first run L13 | `ytm` with stdout not a terminal writes the full-screen UI's escape codes into the pipe | "ytm needs a terminal; try ytm now / ytm play", exit 1. |
+| 42 | R3 Now Playing L5 | Arcade keeps one best per song whatever the difficulty (an Easy run replaces a Hard best); `ytm arcade scores` prints max combo as "×24" | Key bests by id + difficulty; print "combo 24". |
+| 43 | R3 Now Playing L6 | `ytm arcade keys 1234` is accepted: 1–3 then stop changing the difficulty while the HUD still says they do | Refuse the keys Arcade itself uses (1 2 3, Esc, Space). |
+| 44 | R3 Now Playing L13 | `ytm_arcade` says "[settings: needs userAsked]" but always refuses agents; SKILL lists `ytm_dj` under userAsked though an agent can't turn DJ on | Per-action wording in the MCP description and the SKILL table. ("Mood coding: 1 tracks" fixed in r3.) |
+| 45 | R3 Now Playing L14 | `ytm arcade calibrate` can save "+0 ms" from taps all > 300 ms off the click | Count only taps within ±300 ms. PLAUSIBLE (by code). |
+| 46 | R3 Now Playing L15 | An agent's "play next" of a song already further down (autoplay) leaves the duplicate | Move the existing row instead of adding a copy. |
+| 47 | R3 motion L3 | Flaky under load: images-perf (paused frames, 160×48 p95), tui-offline r2 NP M4/M6 toasts, tui.test frame p95, memory.test's ffmpeg burst | Wait on state, not time; frame budgets in CPU time (the test-split branch does this); a fixed decoder-burst allowance. |
+| 48 | R3 live tests | Signed out (every test since r3: test/guard.ts), YouTube answers some stream requests with its bot check, so the live play / analysis / mood-quality tests fail when it does | The recorded suite (npm test replaying fixtures, npm run test:live for the real E2E) replaces them. |
