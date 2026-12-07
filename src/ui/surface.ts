@@ -4,10 +4,10 @@
  * zlib-compressed (o=z) under the same id, so the terminal's storage stays flat however long it
  * animates. tui only places it (its `sent` is kept true, its size set): ytm writes the data.
  */
-import { deflateSync } from "node:zlib"
+import { deflate } from "node:zlib"
 import { createImage, type Image } from "tui"
 
-const MAX_PIXELS = 140_000
+const MAX_PIXELS = 75_000
 
 export interface Surface {
   /** Pixel size of the buffer. */
@@ -32,10 +32,17 @@ interface Entry {
   dirty: boolean
   used: boolean
   at: number
+  /** A compression on its way (one at a time: a slow terminal drops frames, never queues them). */
+  flying: boolean
 }
 
 export class Surfaces {
   private map = new Map<string, Entry>()
+  /** Where the compressed data goes once it's ready (the terminal). */
+  private write: (data: string) => void
+  constructor(write: (data: string) => void = (d) => void process.stdout.write(d)) {
+    this.write = write
+  }
   /** Bytes written in the last frame (for the budget check). */
   lastBytes = 0
 
@@ -53,7 +60,7 @@ export class Surfaces {
       const image = createImage(new Uint8Array(w * h * 4), w, h)
       // ytm sends it (compressed); tui must never send the raw pixels.
       image.sent = false
-      e = { image, cols, rows, w, h, dirty: true, used: false, at: 0 }
+      e = { image, cols, rows, w, h, dirty: true, used: false, at: 0, flying: false }
       this.map.set(key, e)
     }
     const entry = e
@@ -92,15 +99,26 @@ export class Surfaces {
       }
       e.used = false
       const im = e.image
-      if (e.dirty || !im.sent) {
-        const data = deflateSync(im.pixels, { level: 1 }).toString("base64")
-        for (let at = 0; at === 0 || at < data.length; at += 4096) {
-          const more = at + 4096 < data.length ? 1 : 0
-          const keys = at === 0 ? `a=t,f=32,o=z,s=${e.w},v=${e.h},i=${im.id},q=2,m=${more}` : `m=${more}`
-          out += `\x1b_G${keys};${data.slice(at, at + 4096)}\x1b\\`
-        }
-        this.lastBytes += data.length
-        if (!im.sent || im.columns !== e.cols || im.rows !== e.rows) out += `\x1b_Ga=p,U=1,i=${im.id},p=1,c=${e.cols},r=${e.rows},q=2\x1b\\`
+      if ((e.dirty || !im.sent) && !e.flying) {
+        // Compressed off the frame (zlib's thread pool), from a copy (the next render reuses the
+        // buffer); the data and, when new or resized, the placement go out when it's ready.
+        const place = !im.sent || im.columns !== e.cols || im.rows !== e.rows ? `\x1b_Ga=p,U=1,i=${im.id},p=1,c=${e.cols},r=${e.rows},q=2\x1b\\` : ""
+        const copy = Buffer.from(im.pixels)
+        const { w, h } = e
+        e.flying = true
+        deflate(copy, { level: 1 }, (err, z) => {
+          e.flying = false
+          if (err) return
+          const data = z.toString("base64")
+          let msg = ""
+          for (let at = 0; at === 0 || at < data.length; at += 4096) {
+            const more = at + 4096 < data.length ? 1 : 0
+            const keys = at === 0 ? `a=t,f=32,o=z,s=${w},v=${h},i=${im.id},q=2,m=${more}` : `m=${more}`
+            msg += `\x1b_G${keys};${data.slice(at, at + 4096)}\x1b\\`
+          }
+          this.lastBytes += data.length
+          this.write(msg + place)
+        })
         im.sent = true
         im.columns = e.cols
         im.rows = e.rows

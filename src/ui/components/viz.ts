@@ -269,13 +269,13 @@ export function terrainMesh(
   W: number,
   H: number,
   motion: TerrainMotion,
-  density: { colMin: number; rowMin: number; rows: number; flatDepth: boolean; top?: number },
+  density: { colMin: number; rowMin: number; rows: number; flatDepth: boolean; top?: number; horizon?: number },
   seg: (x0: number, y0: number, x1: number, y1: number, level: number, sky: Float32Array) => void,
 ): Float32Array {
   const p = { motion }
   // The camera: height 1 over the floor, looking level; the vanishing point at 30 % of the height.
   // Braille dots are about square (5 × 5.25 px), so one focal length serves both axes.
-  const vy = H * 0.3
+  const vy = H * (density.horizon ?? 0.3)
   const f = H - 1 - vy
   const Z0 = 1
   const ZM = 2.3
@@ -300,9 +300,12 @@ export function terrainMesh(
     if (z <= ZM) return 0
     // The skyline is a backdrop: a peak sits at the same screen column on every row.
     const u = 0.5 + (f * x) / (z * W)
-    const rise = Math.min(1, (z - ZM) / ((ZF - ZM) * 0.55)) ** 1.2
-    const fall = z > peakZ ? 1 - 0.25 * ((z - peakZ) / (ZF - peakZ)) : 1
-    return hmax * rise * fall * mountainEnvelope(u) * (0.86 + 0.08 * Math.min(1, music(u, z) * 1.6))
+    // The range stands in the back half: flat floor up to ~1.3 rows of depth behind ZM, then the
+    // slopes rise smoothly to the peaks' depth and stay (the reference's peaks on a flat grid).
+    const k = Math.max(0, Math.min(1, (z - ZM - 0.6) / ((peakZ - ZM - 0.6) || 1)))
+    const rise = k * k * (3 - 2 * k)
+    const fall = z > peakZ ? 1 - 0.2 * ((z - peakZ) / (ZF - peakZ)) : 1
+    return hmax * rise * fall * mountainEnvelope(u) * (0.78 + 0.17 * Math.min(1, music(u, z) * 1.6))
   }
   const sky = new Float32Array(W).fill(H)
   const plot = (x0: number, y0: number, x1: number, y1: number, level: number) => seg(x0, y0, x1, y1, level, sky)
@@ -494,7 +497,7 @@ function terrainImage(ctx: Ctx, r: Rect, s: Surface, motion: TerrainMotion): voi
   const W = s.w
   const H = s.h
   const ink = inkOf(W, H)
-  const sky = terrainMesh(W, H, motion, { colMin: Math.max(9, W / 48), rowMin: Math.max(6, H / 20), rows: Math.max(6, Math.min(24, Math.round(H / 8))), flatDepth: false, top: H * 0.1 }, (x0, y0, x1, y1, level, sk) => ink.wu(x0, y0, x1, y1, Math.min(1, level), sk))
+  const sky = terrainMesh(W, H, motion, { colMin: Math.max(9, W / 48), rowMin: Math.max(6, H / 20), rows: Math.max(6, Math.min(24, Math.round(H / 8))), flatDepth: false, top: H * 0.18, horizon: 0.46 }, (x0, y0, x1, y1, level, sk) => ink.wu(x0, y0, x1, y1, Math.min(1, level), sk))
   // The crest: the final skyline, brighter and a touch heavier.
   for (let x = 1; x < W; x++) if (sky[x]! < H - 1 && sky[x - 1]! < H - 1) ink.wu(x - 1, sky[x - 1]!, x, sky[x]!, -1, undefined, 1.7)
   ink.compose(s.rgba, ctx.tk, 0.45, 2)
@@ -504,7 +507,9 @@ function terrainImage(ctx: Ctx, r: Rect, s: Surface, motion: TerrainMotion): voi
 /** E18's skyline: peaks near both sides, a lower range in the middle (0 … 1 across). */
 function mountainEnvelope(u: number): number {
   const g = (c: number, w: number) => Math.exp(-(((u - c) / w) ** 2))
-  return Math.min(1, 0.16 + 0.84 * g(0.22, 0.12) + 0.84 * g(0.8, 0.12) + 0.42 * g(0.52, 0.09) + 0.22 * g(0.04, 0.07) + 0.3 * g(0.97, 0.06))
+  // Judging #4 QA: distinct peaks over a flat grid (two big ones at the sides, a smaller one in
+  // the middle, low foothills at the edges), not a rolling surface: the valleys go down to the floor.
+  return Math.min(1, 0.02 + 0.98 * g(0.21, 0.1) + 0.98 * g(0.79, 0.1) + 0.55 * g(0.5, 0.075) + 0.18 * g(0.02, 0.05) + 0.2 * g(0.98, 0.05))
 }
 
 /** The sidebar's mini spectrum: 1 row of eighth blocks in `accent`; silence is `▁` in `rule`. */

@@ -93,6 +93,8 @@ test("paused: no frames, nothing sent", async () => {
   await waitFor(() => ytm.state.remote.paused, 5000, "paused")
   await sleep(800)
   app.advance(16)
+  // The last frame's image is compressed off the frame: let it land before measuring.
+  await sleep(300)
   const r = await run(1500)
   assert.equal(r.frames, 0, "frames while paused")
   assert.equal(r.bytes, 0, "image data while paused")

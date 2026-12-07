@@ -238,8 +238,8 @@ function waveImage(ctx: Ctx, x: number, y: number, w: number, h: number, p: Wave
   const pitch = mini ? 5 : Math.max(6, W / 50)
   const barW = mini ? 2 : 3
   const count = Math.max(1, Math.floor((W - tailW) / pitch))
-  // The last `count` samples, smoothed (main: ±2, the mini's ragged: ±1).
-  const span = mini ? 1 : 2
+  // The last `count` samples, lightly smoothed (±1): 5–8 hills across, not 2–3 islands.
+  const span = 1
   const at = (k: number) => {
     let sum = 0
     let wt = 0
@@ -268,8 +268,11 @@ function waveImage(ctx: Ctx, x: number, y: number, w: number, h: number, p: Wave
     const v = vals[i]!
     const cx = i * pitch + (pitch - barW) / 2
     // The 95th percentile reaches 85 % of the height (the loudest few go higher, nothing clips
-    // flat), curved so the hills swell instead of standing as plateaus.
-    const level = v < 0 || disabled ? 0 : Math.min(1, 0.85 * Math.max(0, (v - lo * 0.8) / Math.max(0.01, p95 - lo * 0.8)) ** 1.6)
+    // flat); anything not silent stands at least 15 % (the reference's low bars between hills);
+    // only true silence (under 4 % of the 95th) is a baseline dot.
+    const silent = v < 0 || disabled || v < p95 * 0.04
+    const norm = Math.max(0, (v - lo * 0.5) / Math.max(0.01, p95 - lo * 0.5))
+    const level = silent ? 0 : Math.min(1, 0.15 + 0.7 * norm ** 1.4)
     if (level < 0.06) {
       // Quiet: the baseline's dot.
       ink.rect(cx, base - 1.5, cx + barW, base + 0.5, 0.75)
