@@ -9,7 +9,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { crc32, deflateRawSync } from "node:zlib"
-import { compareVersions, DepsError, download, installTool, jsRuntimes, managedCopy, platformKey, systemProblem, unzip } from "../src/deps.ts"
+import { ancestorsProblem, chainProblem, compareVersions, DepsError, download, installTool, jsRuntimes, managedCopy, platformKey, removeInstall, staleInstalls, systemProblem, treeHash, unpack, unzip } from "../src/deps.ts"
 import { MANIFEST, PLATFORMS, type Tool } from "../src/deps-manifest.ts"
 
 /** A zip, written by hand: each entry's name, data and unix mode (0o120777 is a symlink). */
@@ -216,5 +216,62 @@ test("ytm's own copy: used only while unchanged, in private dirs, never through 
     assert.match(managedCopy("ffmpeg", root).problem ?? "", /not a regular file/)
   } finally {
     rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test("red team: deps update never deletes through a symlink, and a dir others can write is refused", (t) => {
+  const platform = platformKey()
+  if (!platform) return t.skip("no builds for this system")
+  const base = mkdtempSync(join(tmpdir(), "ytm-rt-"))
+  try {
+    const root = join(base, "data", "ytm", "bin")
+    mkdirSync(root, { recursive: true, mode: 0o700 })
+    chmodSync(join(base, "data"), 0o700)
+    chmodSync(join(base, "data", "ytm"), 0o700)
+    // <bin>/mpv → a victim dir holding a file and an old-looking install.
+    const victim = join(base, "victim")
+    mkdirSync(join(victim, "0.1.0-linux-x64"), { recursive: true })
+    writeFileSync(join(victim, "0.1.0-linux-x64", ".ytm-install.json"), "{}")
+    writeFileSync(join(victim, "notes.txt"), "keep me")
+    mkdirSync(join(victim, `${MANIFEST.mpv.version}-${platform}`))
+    symlinkSync(victim, join(root, "mpv"))
+    assert.deepEqual(staleInstalls(root), [])
+    assert.match(removeInstall("mpv", root) ?? "", /is a symlink/)
+    assert.ok(existsSync(join(victim, "notes.txt")) && existsSync(join(victim, "0.1.0-linux-x64")) && existsSync(join(victim, `${MANIFEST.mpv.version}-${platform}`)))
+    // A real old install of ytm's own goes; a stray file or dir without a record stays.
+    rmSync(join(root, "mpv"))
+    mkdirSync(join(root, "mpv", "0.1.0-linux-x64"), { recursive: true, mode: 0o700 })
+    chmodSync(join(root, "mpv"), 0o700)
+    writeFileSync(join(root, "mpv", "0.1.0-linux-x64", ".ytm-install.json"), "{}")
+    mkdirSync(join(root, "mpv", "mine"))
+    assert.deepEqual(staleInstalls(root), [join(root, "mpv", "0.1.0-linux-x64")])
+    // An ancestor every user can write (not root's sticky /tmp): refused.
+    chmodSync(join(base, "data"), 0o777)
+    assert.match(ancestorsProblem(join(base, "data")) ?? "", /writable by every user/)
+    assert.match(chainProblem(root, "mpv") ?? "", /writable by other users|writable by every user/)
+    assert.equal(ancestorsProblem(tmpdir()), null)
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test("red team: a build whose symlink points outside it is refused; the tree hash covers link targets", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ytm-links-"))
+  try {
+    const payload = join(dir, "payload")
+    mkdirSync(join(payload, "lib"), { recursive: true })
+    writeFileSync(join(payload, "lib", "a.so"), "x")
+    symlinkSync("a.so", join(payload, "lib", "b.so"))
+    const before = treeHash(payload)
+    rmSync(join(payload, "lib", "b.so"))
+    symlinkSync("../lib/a.so", join(payload, "lib", "b.so"))
+    assert.notEqual(treeHash(payload), before, "a new link target changes the hash")
+    // unpack() of a zip build checks its links: plant one pointing out, through a "file" build.
+    const file = join(dir, "download")
+    writeFileSync(file, "#!/bin/sh\n")
+    symlinkSync("/etc/passwd", join(payload, "lib", "evil.so"))
+    await assert.rejects(unpack("yt-dlp", { url: "https://x", size: 1, sha256: "", unpack: "file", bin: "yt-dlp" }, file, payload, dir), /points outside it/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })

@@ -8,7 +8,7 @@ import { execFile, spawnSync } from "node:child_process"
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { hasCookies, toolCookies } from "./config.ts"
-import { binDir, DepsError, systemHint, type Tool, ensureTools, forgetResolved, installDir, installTool, jsRuntimes, progressPrinter, resolveTool, TOOLS, toolPath, verifyManaged } from "./deps.ts"
+import { binDir, DepsError, systemHint, type Tool, ensureTools, forgetResolved, installDir, removeInstall, jsRuntimes, progressPrinter, resolveTool, TOOLS, toolPath, verifyManaged } from "./deps.ts"
 import { packageManager } from "./doctor.ts"
 import { ipcDir, pickRuntimeDir, runtimeCandidates, runtimeDir } from "./paths.ts"
 
@@ -194,9 +194,11 @@ export function depsFindings(missing: { tool: Tool; kind: DepsError["kind"] }[] 
         text: `ytm's copy of ${tool}: ${check.problem}`,
         fix: "download it again",
         apply: async () => {
-          if (dir) rmSync(dir, { recursive: true, force: true })
-          forgetResolved()
-          await installTool(tool, { root })
+          const refused = removeInstall(tool, root)
+          if (refused) throw new DepsError(`ytm won't touch it (${refused}): fix or remove ${root} by hand`, tool, "broken")
+          // Through ensureTools: its lock keeps two ytm processes from installing at once.
+          const got = await ensureTools([tool], { root, progress: progressPrinter(process.stdout) })
+          if (got.missing.length) throw new DepsError(got.missing[0]!.message, tool, got.missing[0]!.kind)
         },
       })
       continue

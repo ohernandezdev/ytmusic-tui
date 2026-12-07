@@ -26,17 +26,19 @@ This is the spec. It was written before the code; §8 holds the measurements it 
    | ffmpeg | 5.0 | HLS over HTTPS, `-f s16le`, `-pix_fmt rgba` |
 
    The probe (`mpv --version`, `ffmpeg -version`, `yt-dlp -v --ignore-config --simulate ""`) runs
-   once per binary: its result is cached in `<bin>/probes.json`, keyed by path, size, mtime and
-   inode. A copy that is too old is not used; `ytm doctor` says so in its line.
+   once per binary: its result is cached in `${XDG_CACHE_HOME:-~/.cache}/ytm/probes.json` (read
+   and written only while that dir is private), keyed by path, size, mtime and inode. A copy that is too old is not used; `ytm doctor` says so in its line.
 2. **ytm's own copy** in `<bin>/<tool>/<version>-<platform>/`, where `<bin>` is:
    - Linux and macOS: `${XDG_DATA_HOME:-~/.local/share}/ytm/bin`. macOS keeps the XDG layout on
      purpose: ytm's config, state and cache already live there (docs/PLATFORMS.md P4).
    - Windows: `%LOCALAPPDATA%\ytm\bin`.
 
-   It is used only when: `<bin>` and every dir below it is a real directory (not a symlink) owned
-   by the user with no group/other write bit; the install's marker `.ytm-install.json` names the
+   It is used only when: `<data>/ytm`, `<bin>` and every dir below it is a real directory (not a
+   symlink) owned by the user with no group/other write bit, and every dir above `<data>/ytm` is
+   the user's or root's and not writable by others (root's sticky `/tmp` aside); the install's marker `.ytm-install.json` names the
    manifest's version and SHA-256; and the executable is a regular file whose size, mtime and inode
-   match the marker. `ytm doctor` re-hashes the executable completely.
+   match the marker, checked again (stat only) every time ytm is about to use it. `ytm doctor`
+   re-hashes the whole install (files, modes and symlink targets).
 3. **Download it**, only on the paths in §3, and only when `YTM_NO_DOWNLOAD` is not `1`.
 
 A system copy is never modified, moved, updated or deleted. ytm writes only under `<bin>`.
@@ -53,7 +55,8 @@ downloads at install time):
 | `ytm daemon` (foreground) | the same | the daemon log |
 | `ytm doctor` | the same, then the checks | stdout |
 | `ytm login` | yt-dlp | stdout |
-| `ytm deps update`, `ytm doctor --fix` | re-verifies every managed copy, reinstalls a broken or missing one, deletes managed versions the manifest no longer names | stdout |
+| `ytm deps update` | re-verifies every managed copy, reinstalls a broken or missing one, deletes managed versions the manifest no longer names (only real dirs with an install record, never through a symlink) | stdout |
+| `ytm doctor --fix` | re-verifies every managed copy and reinstalls a broken one | stdout |
 
 The progress line (a TTY rewrites it in place; a pipe gets the first and last line only):
 
@@ -193,3 +196,26 @@ roots written at install), and `SSL_CERT_FILE` to its own ffmpeg.
 
 Known limit: ytm's ffmpeg has no librsvg, so the raster line icons (kitty graphics) stay glyphs
 when it is the one in use; a system ffmpeg with librsvg still draws them.
+
+## 10. Red-team pass (2026-12-07)
+
+A separate agent tried to make ytm run an unverified or swapped binary (PoCs under
+`/tmp/claude-1000/redteam-ytm/`, each in its own HOME). None works for another local user with a
+normal `$HOME`; each needs the user's own environment or files, or a misconfigured parent dir.
+All found were fixed and re-run against the fix.
+
+| # | Finding | Status | Fix |
+|---|---|---|---|
+| 1 | `deps update` / `doctor --fix` deleted through a symlinked `<bin>/<tool>` or `<bin>` (a victim dir emptied) | CONFIRMED, fixed | `removeInstall` and `staleInstalls` refuse unless every dir down to the install is a private real dir; stale ones go only when named `<version>-<platform>` with an install record; doctor's reinstall goes through the lock |
+| 2 | `TARGET_APPIMAGE` in the environment made the AppImage runtime unpack another file than the verified one, then recorded as verified | CONFIRMED (needs the user's env), fixed | `--appimage-extract` runs with a bare environment (PATH, HOME, LANG); the PoC's fake mpv no longer runs |
+| 3 | The tree hash ignored symlink targets: a lib redirected outside the install still verified | CONFIRMED (same user), fixed | link targets are hashed; an unpacked build with an absolute or escaping symlink is refused |
+| 4 | Checked once, used for days, and dirs above `<data>/ytm` never checked (a 0777 `XDG_DATA_HOME` let a swap run) | mechanism CONFIRMED, against another user PLAUSIBLE; fixed | ancestors checked up to `/`; ytm's copy re-checked (stat) before each use |
+| 5 | The probe cache wrote through a symlink planted at its temp name (overwrote a file with JSON) | CONFIRMED (misconfigured cache dir), fixed | random temp name created with `O_EXCL`, cache read and written only in a private dir |
+| 6 | Lock race on a stale lock; partial `writeSync`; `--script-opts` comma; EPIPE on a closed pipe | PLAUSIBLE, fixed | doctor installs through the lock; writes loop until complete; `--script-opts-append`; the progress printer ignores a closed pipe |
+
+Held up: a real MITM (TLS-terminating proxy with `NODE_TLS_REJECT_UNAUTHORIZED=0`) serving a
+malicious body, `http:`/`file:` redirects, a redirect loop, 200 MB, a gzip bomb, a truncated or
+stalled body: all refused or failed, nothing left, nothing run. The zip reader rejected `..`,
+absolute, backslash, drive-letter, symlink, FIFO and NUL entries. Out of scope by design (same
+user): a `mpv`/`yt-dlp`/`ffmpeg` earlier on PATH is the system copy ytm prefers; changing the
+AppImage's inner libraries is caught by `ytm doctor`'s full hash, not at each start.

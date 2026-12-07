@@ -17,12 +17,12 @@ verified copy, else downloads it on first need).
 - [x] release:check with YTM_NO_DOWNLOAD=1; tests isolate with YTM_NO_DOWNLOAD=1
 - [x] acceptance: docker ubuntu:24.04 + debian, fresh HOME here, tampered download
 - [x] README install section, PLATFORMS.md §5, license notes
-- [ ] red-team pass; fixes
+- [x] red-team pass; fixes (docs/PROVISIONING.md §10)
 
 ## Evidence
 
-See docs/PROVISIONING.md §8–9. npm test: 428/436 on the full run; the 8 failures were load (Docker in parallel) or pre-existing on main (images-perf p95 ×2, mediakeys agent lock: same failures on a clean origin/main copy); tui, memory and public pass in isolation. release:check green.
+See docs/PROVISIONING.md §8–9. npm test after the red-team fixes: 448/452; the 4 failures are pre-existing on main (images-perf p95 ×2 and the mediakeys agent lock fail the same on a clean main copy; tui-offline M6 is flaky there too, 2 of 5 runs). release:check green, no download.
 
 ## Next step
 
-Red-team pass (subagent), then fixes.
+Owner: the macOS run (docs/PLATFORMS.md §5 step 2).

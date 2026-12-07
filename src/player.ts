@@ -98,7 +98,8 @@ export class Player {
         `--ytdl-format=${HLS_FORMAT}`,
         `--ytdl-raw-options=${raw.join(",")}`,
       ]
-      if (ytdlp) args.push(`--script-opts=ytdl_hook-ytdl_path=${ytdlp}`)
+      // -append takes one key=value as is (a path with a comma stays whole).
+      if (ytdlp) args.push(`--script-opts-append=ytdl_hook-ytdl_path=${ytdlp}`)
       // ytm's own mpv (src/deps.ts): its curl checks HTTPS against a CA file in its build's path.
       const ca = caFile("mpv", mpv)
       if (ca) args.push(`--tls-ca-file=${ca}`)

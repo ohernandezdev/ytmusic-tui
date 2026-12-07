@@ -6,7 +6,7 @@
  */
 import { execFileSync, spawn } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
-import { chmodSync, closeSync, constants, existsSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs"
+import { chmodSync, closeSync, constants, existsSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, isAbsolute, join, normalize, relative, sep } from "node:path"
 import { rootCertificates } from "node:tls"
@@ -85,6 +85,8 @@ let probeCache: Record<string, Probe> | null = null
 function loadProbes(): Record<string, Probe> {
   if (probeCache) return probeCache
   try {
+    // Only from a dir no one else can write (a planted cache could vouch for an old system copy).
+    if (privateDir(dirname(cacheFile()))) throw new Error("not private")
     probeCache = JSON.parse(readFileSync(cacheFile(), "utf8")) as Record<string, Probe>
   } catch {
     probeCache = {}
@@ -96,8 +98,10 @@ function saveProbes(): void {
   try {
     const file = cacheFile()
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-    const tmp = `${file}.${process.pid}.tmp`
-    writeFileSync(tmp, JSON.stringify(probeCache), { mode: 0o600 })
+    if (privateDir(dirname(file))) return
+    // A fresh name, created exclusively: a symlink planted at it fails the write.
+    const tmp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`
+    writeFileSync(tmp, JSON.stringify(probeCache), { mode: 0o600, flag: "wx" })
     renameSync(tmp, file)
   } catch {
     // A cache: the next run probes again.
@@ -201,16 +205,51 @@ function privateDir(path: string): string | null {
   return null
 }
 
+/**
+ * The dirs above `path` (resolved): each owned by this user or root, and none writable by others
+ * unless it's root's sticky dir (/tmp). Group-writable is fine for the user's own group (umask 002).
+ */
+export function ancestorsProblem(path: string): string | null {
+  if (process.platform === "win32") return null
+  let dir: string
+  try {
+    dir = realpathSync(path)
+  } catch {
+    return `${path} is missing`
+  }
+  const gid = process.getgid?.() ?? -1
+  for (;;) {
+    const st = lstatSync(dir)
+    if (st.uid !== uid() && st.uid !== 0) return `${dir} belongs to another user`
+    const sticky = (st.mode & 0o1000) !== 0 && st.uid === 0
+    if (st.mode & 0o002 && !sticky) return `${dir} is writable by every user`
+    if (st.mode & 0o020 && st.gid !== gid && st.uid !== 0) return `${dir} is writable by its group`
+    const up = dirname(dir)
+    if (up === dir) return null
+    dir = up
+  }
+}
+
+/**
+ * Whether `<bin>/<tool>` may be trusted (and changed): the dirs above `<data>/ytm` safe, and
+ * `<data>/ytm`, `<bin>` and `<bin>/<tool>` real private directories, never symlinks.
+ */
+export function chainProblem(root: string, tool?: Tool): string | null {
+  for (const d of [dirname(root), root, ...(tool ? [join(root, tool)] : [])]) {
+    const problem = privateDir(d)
+    if (problem) return problem
+  }
+  return ancestorsProblem(dirname(dirname(root)))
+}
+
 /** Whether ytm's copy is in place and unchanged since it was verified (cheap: stat, not hash). */
 export function managedCopy(tool: Tool, root = binDir()): { path: string | null; problem?: string } {
   const asset = assetFor(tool)
   const dir = installDir(tool, currentPlatform(), root)
   if (!asset || !dir) return { path: null }
   if (!existsSync(dir)) return { path: null }
-  for (const d of [dirname(root), root, join(root, tool), dir]) {
-    const problem = privateDir(d)
-    if (problem) return { path: null, problem }
-  }
+  const problem = chainProblem(root, tool) ?? privateDir(dir)
+  if (problem) return { path: null, problem }
   let marker: Marker
   try {
     marker = JSON.parse(readFileSync(join(dir, MARKER), "utf8")) as Marker
@@ -233,7 +272,9 @@ export function managedCopy(tool: Tool, root = binDir()): { path: string | null;
 /** Where a tool comes from now: a recent-enough system copy, else ytm's own verified copy. */
 export function resolveTool(tool: Tool): Resolved {
   const hit = resolved.get(tool)
-  if (hit) return hit
+  // ytm's copy is checked again (stat only) each time: a daemon runs for days.
+  if (hit && (hit.source !== "ytm" || managedCopy(tool).path === hit.path)) return hit
+  resolved.delete(tool)
   let skipped: string | undefined
   const system = findExecutable(tool)
   if (system) {
@@ -379,7 +420,7 @@ export async function download(tool: Tool, asset: Pick<Asset, "url" | "size" | "
           throw new DepsError(`ytm: refused the ${label} download: it is bigger than the expected ${asset.size} bytes. Nothing was installed. Run ytm deps update to try again; if it happens again, something between you and ${host(asset.url)} is changing the file.`, tool, "checksum")
         }
         hash.update(chunk)
-        writeSync(fd, chunk)
+        for (let off = 0; off < chunk.length; ) off += writeSync(fd, chunk, off, chunk.length - off)
         options.onBytes?.(bytes)
       }
       fsyncSync(fd)
@@ -478,7 +519,7 @@ export function treeHash(dir: string): string {
       if (path === MARKER) continue
       const st = lstatSync(join(dir, path))
       if (st.isSymbolicLink()) {
-        hash.update(`l ${path}\0`)
+        hash.update(`l ${path} ${readlinkSync(join(dir, path))}\0`)
       } else if (st.isDirectory()) {
         hash.update(`d ${path}\0`)
         walk(path)
@@ -492,9 +533,9 @@ export function treeHash(dir: string): string {
   return hash.digest("hex")
 }
 
-function run(file: string, args: string[], cwd: string, timeoutMs: number): Promise<{ code: number | null; out: string }> {
+function run(file: string, args: string[], cwd: string, timeoutMs: number, env?: NodeJS.ProcessEnv): Promise<{ code: number | null; out: string }> {
   return new Promise((resolve) => {
-    const child = spawn(file, args, { cwd, stdio: ["ignore", "pipe", "pipe"], windowsHide: true })
+    const child = spawn(file, args, { cwd, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env })
     let out = ""
     child.stdout.on("data", (d: Buffer) => (out = (out + d.toString("utf8")).slice(-4000)))
     child.stderr.on("data", (d: Buffer) => (out = (out + d.toString("utf8")).slice(-4000)))
@@ -519,6 +560,8 @@ export function prepareBin(root = binDir()): void {
     const problem = privateDir(d)
     if (problem) throw new DepsError(`ytm: won't install tools in ${root}: ${problem}.`, "mpv", "broken")
   }
+  const above = ancestorsProblem(dirname(dirname(root)))
+  if (above) throw new DepsError(`ytm: won't install tools in ${root}: ${above}.`, "mpv", "broken")
 }
 
 /**
@@ -554,12 +597,26 @@ export async function unpack(tool: Tool, asset: Asset, file: string, payload: st
       renameSync(file, image)
       chmodSync(image, 0o700)
       // The AppImage's runtime unpacks itself: no FUSE needed, here or when mpv runs later.
-      const r = await run(image, ["--appimage-extract"], payload, 120_000)
+      // A bare environment: the AppImage runtime obeys variables (TARGET_APPIMAGE, URUNTIME_*,
+      // LD_*) that would make it unpack another file than the one just verified.
+      const r = await run(image, ["--appimage-extract"], payload, 120_000, { PATH: "/usr/bin:/bin", HOME: tmp, LANG: "C.UTF-8" })
       if (r.code !== 0) throw new DepsError(`ytm: couldn't unpack ${label} (${r.out.trim().split("\n").pop() ?? `exit ${r.code}`}).`, tool, "broken")
       // The AppImage's own launcher scripts (AppRun) aren't used: ytm runs bin/mpv directly.
       rmSync(join(payload, "squashfs-root"), { force: true })
       break
     }
+  }
+  linksInside(payload)
+}
+
+/** Every symlink in an unpacked build: relative, and pointing inside it. Anything else rejects it. */
+function linksInside(root: string, dir = root): void {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, e.name)
+    if (e.isSymbolicLink()) {
+      const target = readlinkSync(path)
+      if (isAbsolute(target) || relative(root, join(dirname(path), target)).startsWith("..")) throw new Error(`bad build: ${relative(root, path)} points outside it (${target})`)
+    } else if (e.isDirectory()) linksInside(root, path)
   }
 }
 
@@ -653,15 +710,27 @@ export function staleInstalls(root = binDir()): string[] {
   const out: string[] = []
   const platform = currentPlatform()
   for (const tool of TOOLS) {
-    let names: string[] = []
-    try {
-      names = readdirSync(join(root, tool))
-    } catch {
-      continue
+    // Never through a symlink or a dir someone else can change: only ytm's own installs go.
+    if (!existsSync(join(root, tool)) || chainProblem(root, tool)) continue
+    for (const name of readdirSync(join(root, tool))) {
+      if (name === `${MANIFEST[tool].version}-${platform}` || !/^\d[\w.]*-(linux|darwin|win32)-[\w-]+$/.test(name)) continue
+      const path = join(root, tool, name)
+      const st = lstatSync(path)
+      if (st.isDirectory() && !st.isSymbolicLink() && existsSync(join(path, MARKER))) out.push(path)
     }
-    for (const name of names) if (name !== `${MANIFEST[tool].version}-${platform}`) out.push(join(root, tool, name))
   }
   return out
+}
+
+/** Deletes ytm's install of a tool, only when every dir down to it is ytm's own (never a symlink). */
+export function removeInstall(tool: Tool, root = binDir()): string | null {
+  const dir = installDir(tool, currentPlatform(), root)
+  if (!dir || !existsSync(dir)) return null
+  const problem = chainProblem(root, tool) ?? privateDir(dir)
+  if (problem) return problem
+  rmSync(dir, { recursive: true, force: true })
+  forgetResolved()
+  return null
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -764,7 +833,7 @@ export async function ensureTools(tools: Tool[] = TOOLS, options: EnsureOptions 
         const names = still.map((t) => `${t} ${MANIFEST[t].version}`).join(", ")
         const got = new Map<Tool, number>()
         const started = Date.now()
-        let last = -1
+        let last = 0
         progress(`ytm: downloading ${names} (${MB(total)})… 0%`, false)
         await Promise.all(
           still.map(async (tool) => {
@@ -807,6 +876,11 @@ export async function ensureTools(tools: Tool[] = TOOLS, options: EnsureOptions 
  */
 export function progressPrinter(stream: NodeJS.WriteStream = process.stderr): (line: string, done: boolean) => void {
   let printedFirst = false
+  // A closed pipe (`ytm doctor | head`) must not end the install half-way.
+  if (!quiet.has(stream)) {
+    quiet.add(stream)
+    stream.on("error", () => undefined)
+  }
   return (line, done) => {
     if (stream.isTTY) {
       stream.write(`\r\x1b[2K${line}${done && line ? "\n" : ""}`)
@@ -820,6 +894,8 @@ export function progressPrinter(stream: NodeJS.WriteStream = process.stderr): (l
     }
   }
 }
+
+const quiet = new WeakSet<NodeJS.WriteStream>()
 
 /** Prints what `ensureTools` couldn't bring, one line each. */
 export function reportMissing(result: EnsureResult, stream: NodeJS.WriteStream = process.stderr): void {
@@ -843,10 +919,13 @@ export async function updateTools(options: EnsureOptions = {}): Promise<{ lines:
       continue
     }
     if (check.problem !== "not installed") {
+      const refused = removeInstall(tool, root)
+      if (refused) {
+        ok = false
+        lines.push(`!!  ${tool}: ${check.problem}; ytm won't touch it (${refused}): fix or remove ${root} by hand`)
+        continue
+      }
       lines.push(`!!  ${tool}: ${check.problem}: downloading it again`)
-      const dir = installDir(tool, currentPlatform(), root)
-      if (dir) rmSync(dir, { recursive: true, force: true })
-      forgetResolved()
     }
   }
   const result = await ensureTools(TOOLS, { ...options, root })
