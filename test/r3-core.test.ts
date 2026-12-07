@@ -38,7 +38,7 @@ before(async () => {
   ytm = createYtm()
   app = createTestApp({ ...ytm.options, columns: 160, rows: 48 })
   daemon = await Client.connect()
-  await waitFor(() => ytm.state.connected && !ytm.state.home.loading, 20_000, "the TUI to reach the daemon")
+  await waitFor(() => ytm.state.booted && !ytm.state.home.loading, 20_000, "the TUI to reach the daemon")
   await fresh()
 })
 

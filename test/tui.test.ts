@@ -11,7 +11,7 @@ import { Client } from "../src/client.ts"
 import { createYtm, type Ytm } from "../src/tui/app.ts"
 import { pickLayout } from "../src/tui/layout.ts"
 import { width } from "../src/ui/components/core.ts"
-import { FRAME_CPU_MS, framesSince, isolate, p95, sleep, waitFor } from "./helpers.ts"
+import { clearOfMinute, FRAME_CPU_MS, framesSince, isolate, p95, sleep, waitFor } from "./helpers.ts"
 
 const env = isolate("tui")
 let ytm: Ytm
@@ -35,12 +35,17 @@ const findRight = (text: string, minX = 88) => {
   }
   return null
 }
-/** Draws what's asked until nothing is for 600 ms (at most 10 s): data that lands late has landed. */
+/**
+ * Draws what's asked until nothing is for 600 ms (at most 10 s): data that lands late has landed.
+ * A song paused before its waveform had any loudness asks the daemon for it every 700 ms (up to 6
+ * times, 2e1de2f) and draws once it comes: that waits too (up to 6 s), longer than 600 ms apart.
+ */
 const quiet = async () => {
-  const end = Date.now() + 10_000
+  const started = Date.now()
+  const end = started + 10_000
   let seen = ytm.frames()
   let since = Date.now()
-  while (Date.now() - since < 600 && Date.now() < end) {
+  while ((Date.now() - since < 600 || (ytm.debug.loudness() === 0 && Date.now() - started < 6000)) && Date.now() < end) {
     await sleep(50)
     app.settle()
     if (ytm.frames() !== seen) {
@@ -58,7 +63,7 @@ before(async () => {
   ytm = createYtm({ onQuit: () => quit++ })
   app = createTestApp({ ...ytm.options, columns: 160, rows: 48 })
   client = await Client.connect()
-  await waitFor(() => ytm.state.connected && !ytm.state.home.loading, 30_000, "the TUI to reach the daemon and load Home")
+  await waitFor(() => ytm.state.booted && !ytm.state.home.loading, 30_000, "the TUI to reach the daemon and load Home")
 })
 
 after(async () => {
@@ -118,6 +123,8 @@ test("space pauses (mpv) and a paused screen draws 0 frames; space plays again",
     // What lands after the song started (its up next, covers decoded under load) draws once, as it
     // should: the screen settles (no frame for 600 ms) before the paused second is counted.
     await quiet()
+    await clearOfMinute(1000)
+    app.settle()
     const frames = ytm.frames()
     for (let i = 0; i < 10; i++) {
       await sleep(100)
@@ -135,6 +142,8 @@ test("a visualizer answer that lands after the pause draws no frame (a slow daem
   app.press("space")
   await waitFor(() => ytm.state.remote.paused, 5000, "paused")
   await quiet()
+  await clearOfMinute(400)
+  app.settle()
   const pid = Number(readFileSync(join(process.env.YTM_RUNTIME_DIR!, "ytm.pid"), "utf8").trim())
   let frames = 0
   // The daemon held: the TUI, playing for a frame, asks for the visualizer and waits; then it's
@@ -370,11 +379,14 @@ test("visualizers: V cycles all eight, ytm viz picks one by name, the tabs keep 
     await ytm.run("viz", { mode: name })
     assert.equal(ytm.state.viz, i, name)
   }
-  // Sun is last: the visualizer frame's tabs scroll to show it (no ‹ › markers since judging #3).
+  // Sun is last: the visualizer frame's tabs scroll to show it; ‹ marks the hidden tabs before it
+  // and nothing hides after it (QA r3 motion M7 brought §10's markers back).
   await tick()
   const text = screen()
   assert.match(text, /Sun/)
-  assert.doesNotMatch(text.split("\n").find((l) => l.includes("Spectrogram")) ?? "", /[‹›]/)
+  const tabs = text.split("\n").find((l) => l.includes("Spectrogram")) ?? ""
+  assert.match(tabs, /‹/)
+  assert.doesNotMatch(tabs, /›/)
   await ytm.run("viz", { mode: "terrain" })
 })
 

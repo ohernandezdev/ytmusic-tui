@@ -30,7 +30,7 @@ test("A5 + C1: the daemon dies → 'The player stopped' with R; R starts it agai
   const ytm = createYtm()
   const app = createTestApp({ ...ytm.options, columns: 160, rows: 48 })
   try {
-    await waitFor(() => ytm.state.connected, 20_000, "connected")
+    await waitFor(() => ytm.state.connected && ytm.state.booted, 20_000, "connected")
     const c = await Client.connect()
     await c.call("stop")
     c.close()
@@ -70,7 +70,7 @@ test("A4 + C1: mpv missing is a fault in the status, the Now Playing frame and t
   const ytm = createYtm()
   const app = createTestApp({ ...ytm.options, columns: 160, rows: 48 })
   try {
-    await waitFor(() => ytm.state.connected, 20_000, "connected")
+    await waitFor(() => ytm.state.connected && ytm.state.booted, 20_000, "connected")
     await waitFor(() => ytm.state.remote.fault === "mpv" || !ytm.state.remote.mpv, 10_000, "the mpv fault")
     await sleep(100)
     app.advance(16)
@@ -105,7 +105,7 @@ test("A8: with shuffle on, Enter on an album plays it shuffled; A9: the toast sa
   const app = createTestApp({ ...ytm.options, columns: 160, rows: 48 })
   const c = await Client.connect()
   try {
-    await waitFor(() => ytm.state.connected, 20_000, "connected")
+    await waitFor(() => ytm.state.connected && ytm.state.booted, 20_000, "connected")
     await c.call("shuffle", { on: false })
     // Out of the first run's search field, on the player.
     ytm.state.search.focused = false
@@ -133,7 +133,7 @@ test("A16: playing on Mobile (no visualizer, no waveform) asks no analysis and d
   const app = createTestApp({ ...ytm.options, columns: 56, rows: 28 })
   const c = await Client.connect()
   try {
-    await waitFor(() => ytm.state.connected, 20_000, "connected")
+    await waitFor(() => ytm.state.connected && ytm.state.booted, 20_000, "connected")
     await c.call("play", { query: "get lucky daft punk pharrell williams nile rodgers", when: "now" })
     await waitFor(() => ytm.state.remote.playing, 20_000, "playing")
     // The player view (the first run's search field would blink its caret).

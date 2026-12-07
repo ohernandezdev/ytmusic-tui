@@ -66,7 +66,7 @@ async function clickMood(label: string): Promise<number> {
 }
 
 test("§18: a sidebar mood plays at once (warm ≤ 1.5 s, cold ≤ 3 s); the queue is refined later; it stays active", { timeout: 300_000 }, async () => {
-  await waitFor(() => ytm.state.connected && !ytm.state.home.loading, 30_000, "the TUI")
+  await waitFor(() => ytm.state.booted && !ytm.state.home.loading, 30_000, "the TUI")
   const c = await Client.connect(false)
 
   // Cold: nothing measured yet. A song measured within the cap plays at once; the rest is refined.
@@ -84,6 +84,9 @@ test("§18: a sidebar mood plays at once (warm ≤ 1.5 s, cold ≤ 3 s); the que
   // Warm: a queue from measured songs only (QA r2 M7), so a mood resolved before warms it.
   const warm = await c.call("mood.warm", { mood: "focus" })
   assert.ok(warm.cached >= 5, `focus warmed with ${warm.cached}`)
+  // Workout only takes Focus's place here: warmed too, its first song is the warm queue's, not
+  // whichever of four cold measurements ends first (that one's cover may not be recorded).
+  await c.call("mood.warm", { mood: "workout" })
   await clickMood("Workout")
   assert.equal(ytm.state.moodPending ?? ytm.state.remote.mood, "workout", "Workout is the mood")
   const warmMs = await clickMood("Focus")

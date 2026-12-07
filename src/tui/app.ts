@@ -185,6 +185,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     createdPlaylist: null,
     panels: ui.panels,
     firstRun: false,
+    booted: false,
     scrub: null,
     volumeDrag: false,
     eqBand: 0,
@@ -424,6 +425,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
           s.view = "search"
           focusSearch(false)
         }
+        s.booted = true
         redraw()
         call<{ name: string; signedIn: boolean }>("account")
           .then((a) => {

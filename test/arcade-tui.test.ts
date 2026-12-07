@@ -12,7 +12,7 @@ import { createServer } from "node:http"
 import { join } from "node:path"
 import { after, before, test } from "node:test"
 import { createTestApp } from "tui"
-import { FRAME_CPU_MS, framesSince, isolate, p95, sleep, waitFor } from "./helpers.ts"
+import { clearOfMinute, FRAME_CPU_MS, framesSince, isolate, p95, sleep, waitFor } from "./helpers.ts"
 
 const env = isolate("arcade")
 process.env.YTM_DEMO = "1"
@@ -69,7 +69,7 @@ before(async () => {
   const { createYtm } = await import("../src/tui/app.ts")
   ytm = createYtm({ onQuit: () => undefined })
   app = createTestApp({ ...ytm.options, columns: 160, rows: 48 })
-  await waitFor(() => ytm.state.connected, 30_000, "the TUI to reach the daemon")
+  await waitFor(() => ytm.state.booted, 30_000, "the TUI to reach the daemon (its first run's search open)")
   await ytm.run("volume", { level: 0 }).catch(() => undefined)
   ytm.state.search.focused = false
   ytm.state.focus = "player"
@@ -127,7 +127,17 @@ test("J opens Arcade; notes from the song; presses on time score Perfecto; p95 w
       assert.ok(p95(cpu) <= FRAME_CPU_MS, `p95 ${p95(cpu)} ms CPU`)
       app.type(" ")
       await waitFor(() => ytm.state.remote.paused, 5000, "paused")
-      await sleep(400)
+      // Past the release, and what landed late (a cover, up next over a real network) has drawn:
+      // no frame for 600 ms (at most 10 s) before the paused 1.5 s is counted.
+      const end = Date.now() + 10_000
+      let seen = ytm.frames()
+      let since = Date.now()
+      while (Date.now() - since < 600 && Date.now() < end) {
+        await sleep(50)
+        app.advance(16)
+        if (ytm.frames() !== seen) [seen, since] = [ytm.frames(), Date.now()]
+      }
+      await clearOfMinute(1500)
       app.advance(16)
       const before = ytm.frames()
       for (let i = 0; i < 90; i++) {

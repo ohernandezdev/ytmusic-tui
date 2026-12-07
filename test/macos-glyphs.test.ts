@@ -68,7 +68,7 @@ for (const profile of ["apple", "iterm"] as const) {
     }
     try {
       assert.equal(ytm.terminalReport().profile.glyphs, "mac")
-      await waitFor(() => ytm.state.connected && !ytm.state.home.loading, 20_000, "the TUI to reach the daemon")
+      await waitFor(() => ytm.state.booted && !ytm.state.home.loading, 20_000, "the TUI to reach the daemon")
       await daemon.call("play", { query: "get lucky", when: "now" })
       await waitFor(() => !!ytm.state.remote.track && ytm.state.queue.length > 5, 10_000, "a song playing")
       await tick(1500)

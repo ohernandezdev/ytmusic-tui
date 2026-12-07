@@ -16,7 +16,7 @@ let app: ReturnType<typeof createTestApp>
 before(async () => {
   ytm = createYtm({})
   app = createTestApp({ ...ytm.options, columns: 160, rows: 48 })
-  await waitFor(() => ytm.state.connected && !ytm.state.home.loading, 30_000, "the TUI to reach the daemon")
+  await waitFor(() => ytm.state.booted && !ytm.state.home.loading, 30_000, "the TUI to reach the daemon")
 })
 after(async () => {
   ytm?.dispose()

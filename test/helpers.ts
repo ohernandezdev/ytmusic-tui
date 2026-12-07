@@ -212,6 +212,18 @@ export async function waitFor<T>(check: () => T | Promise<T>, ms: number, what: 
   }
 }
 
+/**
+ * The status bar's clock draws a frame as each minute turns (§8.1): a count of the frames a still
+ * screen draws gets that one when its window spans the turn (reproduced: a paused Arcade's 1.5 s
+ * started at :59.3 drew 1). When the turn falls within the next `ms` (and 300 ms to spare), waits
+ * until it's past; the caller settles the screen before counting.
+ */
+export async function clearOfMinute(ms: number): Promise<void> {
+  const d = new Date()
+  const left = 60_000 - (d.getSeconds() * 1000 + d.getMilliseconds())
+  if (left < ms + 300) await sleep(left + 100)
+}
+
 /** Runs `ytm <args>` and returns its exit code and output. */
 export function ytm(args: string[], timeout = 60_000): { code: number; stdout: string; stderr: string } {
   const r = spawnSync(YTM, args, { env: process.env, encoding: "utf8", timeout })

@@ -175,6 +175,8 @@ export interface State {
   /** When the panels the user toggled were toggled, per size class. */
   panels: Record<string, Record<string, boolean>>
   firstRun: boolean
+  /** The start is done: the daemon's state read and the first run's search field opened (or not). */
+  booted: boolean
   /** A seek drag in progress: the position it shows. */
   scrub: number | null
   /** A volume drag in progress. */

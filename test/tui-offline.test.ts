@@ -25,7 +25,7 @@ before(async () => {
   ytm = createYtm()
   app = createTestApp({ ...ytm.options, columns: 160, rows: 48 })
   daemon = await Client.connect()
-  await waitFor(() => ytm.state.connected && !ytm.state.home.loading, 20_000, "the TUI to reach the daemon")
+  await waitFor(() => ytm.state.booted && !ytm.state.home.loading, 20_000, "the TUI to reach the daemon")
   await daemon.call("play", { query: "get lucky", when: "now" })
   await waitFor(() => ytm.state.remote.track?.title.startsWith("Get Lucky") && ytm.state.queue.length > 5, 10_000, "Get Lucky playing")
   ytm.state.search.focused = false

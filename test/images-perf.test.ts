@@ -11,7 +11,7 @@ import { createServer } from "node:http"
 import { join } from "node:path"
 import { after, before, test } from "node:test"
 import { createTestApp } from "tui"
-import { FRAME_CPU_MS, framesSince, isolate, p95, sleep, waitFor } from "./helpers.ts"
+import { clearOfMinute, FRAME_CPU_MS, framesSince, isolate, p95, sleep, waitFor } from "./helpers.ts"
 
 const env = isolate("imgperf")
 process.env.TERM = "xterm-ghostty"
@@ -45,7 +45,7 @@ before(async () => {
   const { createYtm } = await import("../src/tui/app.ts")
   ytm = createYtm({ onQuit: () => undefined })
   app = createTestApp({ ...ytm.options, columns: 160, rows: 48 })
-  await waitFor(() => ytm.state.connected, 30_000, "the TUI to reach the daemon")
+  await waitFor(() => ytm.state.booted, 30_000, "the TUI to reach the daemon (its first run's search open)")
   await ytm.run("play", { query: "daft punk" })
   await ytm.run("view", { name: "queue" })
   await ytm.run("viz", { mode: "terrain" })
@@ -105,6 +105,8 @@ test("paused: no frames, nothing sent", async () => {
       quietSince = Date.now()
     }
   }
+  await clearOfMinute(1500)
+  app.advance(16)
   const r = await run(1500)
   assert.equal(r.frames, 0, "frames while paused")
   assert.equal(r.bytes, 0, "image data while paused")
