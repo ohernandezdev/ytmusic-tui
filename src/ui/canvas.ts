@@ -136,10 +136,26 @@ export class Canvas {
     if (r.w >= 2 && r.h >= 2 && this.inClip(r)) this.frames.push({ x: r.x, y: r.y, w: r.w, h: r.h, kind })
   }
 
-  /** An overlay covers `r`: the images drawn under it so far go (they'd show on top of it). */
+  /**
+   * What covers images drawn before it (an overlay, a menu, a toast), in drawing order: `at` is how
+   * many images were drawn when it came. Kitty images are text (Unicode placeholders), so the
+   * cells of an occluder are written again over the earlier images' placeholders: an image half
+   * under an overlay keeps its visible part (QA r3 visual M1), and a toast over the terrain shows
+   * (QA r3 flows M4). Sixel draws pixels over cells: there an image under an occluder goes.
+   */
+  occluders: { x: number; y: number; w: number; h: number; at: number }[] = []
+
+  /** An overlay covers `r`: images drawn before it show only outside it; a wholly covered one goes. */
   coverImages(r: { x: number; y: number; w: number; h: number }): void {
     const outside = (im: { x: number; y: number; w: number; h: number }) => im.x + im.w <= r.x || im.x >= r.x + r.w || im.y + im.h <= r.y || im.y >= r.y + r.h
-    this.images = this.images.filter(outside)
+    const inside = (im: { x: number; y: number; w: number; h: number }) => im.x >= r.x && im.y >= r.y && im.x + im.w <= r.x + r.w && im.y + im.h <= r.y + r.h
+    // A wholly covered image isn't sent at all; the earlier occluders keep their place in the order.
+    for (let i = this.images.length - 1; i >= 0; i--) {
+      if (!inside(this.images[i]!)) continue
+      this.images.splice(i, 1)
+      for (const o of this.occluders) if (o.at > i) o.at--
+    }
+    this.occluders.push({ ...r, at: this.images.length })
     this.iconSlots = this.iconSlots.filter(outside)
     this.frames = this.frames.filter(outside)
   }
@@ -154,6 +170,7 @@ export class Canvas {
     this.resize(cols, rows)
     this.clusters.clear()
     this.images = []
+    this.occluders = []
     this.iconSlots = []
     this.frames = []
     this.marks.clear()
@@ -269,32 +286,52 @@ export class Canvas {
     if (this.styleIds.size > 20000) this.styleIds.clear()
     const cols = Math.min(this.cols, cells.columns)
     const rows = Math.min(this.rows, cells.rows)
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < cols; x++) {
-        const i = y * this.cols + x
-        const ch = this.ch[i]!
-        if (ch === CONT) continue
-        const fg = this.fg[i]!
-        const bg = this.bg[i]!
-        const at = this.at[i]!
-        let style: number
-        if (at & PIX) style = styles.rgb(fg, bg)
-        else {
-          const bold = at & BOLD
-          const key = (bold ? 281474976710656 : 0) + fg * 16777216 + bg
-          let id = this.styleIds.get(key)
-          if (id === undefined) {
-            id = styles.style({ fg: hexOf(fg), bg: hexOf(bg), bold: bold !== 0 })
-            this.styleIds.set(key, id)
-          }
-          style = id
+    const put = (x: number, y: number) => {
+      const i = y * this.cols + x
+      const ch = this.ch[i]!
+      if (ch === CONT) return
+      const fg = this.fg[i]!
+      const bg = this.bg[i]!
+      const at = this.at[i]!
+      let style: number
+      if (at & PIX) style = styles.rgb(fg, bg)
+      else {
+        const bold = at & BOLD
+        const key = (bold ? 281474976710656 : 0) + fg * 16777216 + bg
+        let id = this.styleIds.get(key)
+        if (id === undefined) {
+          id = styles.style({ fg: hexOf(fg), bg: hexOf(bg), bold: bold !== 0 })
+          this.styleIds.set(key, id)
         }
-        if (ch === CLUSTER) write(cells, x, y, this.clusters.get(i) ?? " ", style, Math.min(cols, x + 2))
-        else setCell(cells, x, y, ch, style)
+        style = id
       }
+      if (ch === CLUSTER) write(cells, x, y, this.clusters.get(i) ?? " ", style, Math.min(cols, x + 2))
+      else setCell(cells, x, y, ch, style)
     }
-    if (this.imageMode === "kitty") for (const im of this.images) drawImage(frame, { x: im.x, y: im.y, columns: im.w, rows: im.h }, im.image)
-    this.placed = this.images
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) put(x, y)
+    const under = (im: { x: number; y: number; w: number; h: number }, o: { x: number; y: number; w: number; h: number }) => im.x < o.x + o.w && o.x < im.x + im.w && im.y < o.y + o.h && o.y < im.y + im.h
+    if (this.imageMode === "kitty") {
+      // In drawing order: each occluder's cells go back over the images drawn before it.
+      let k = 0
+      const occlude = (upTo: number) => {
+        for (; k < this.occluders.length && this.occluders[k]!.at <= upTo; k++) {
+          const o = this.occluders[k]!
+          if (!this.images.slice(0, o.at).some((im) => under(im, o))) continue
+          for (let y = Math.max(0, o.y); y < Math.min(rows, o.y + o.h); y++) {
+            // A wide character cut at the occluder's left edge: from its left half.
+            let x0 = Math.max(0, o.x)
+            if (x0 > 0 && this.ch[y * this.cols + x0] === CONT) x0--
+            for (let x = x0; x < Math.min(cols, o.x + o.w); x++) put(x, y)
+          }
+        }
+      }
+      this.images.forEach((im, i) => {
+        occlude(i)
+        drawImage(frame, { x: im.x, y: im.y, columns: im.w, rows: im.h }, im.image)
+      })
+      occlude(this.images.length)
+      this.placed = this.images
+    } else this.placed = this.images.filter((im, i) => !this.occluders.some((o) => o.at > i && under(im, o)))
   }
 
   /**

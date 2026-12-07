@@ -229,6 +229,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   let accentNow = accentOf()
   const fade = new ThemeFade(derive(ui.bg, accentNow, { album: ui.accent === "album" }))
   function retheme(now = performance.now()): void {
+    // The old theme's images leave the terminal once the frames stop placing them.
     kittyStore.refresh()
     const a = accentOf()
     const next = derive(ui.bg, a, { album: ui.accent === "album" })
@@ -2721,6 +2722,25 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       arcade: arcadeView(now),
       keycaps: options.devKeycaps ? keycapsInfo() : null,
     }
+    // QA r3 motion M1: a theme crossfade on a terminal with images. The cells fade over 300 ms; the
+    // images (icons, buttons, the cover's outline) would be drawn again in every step's colors
+    // (40–60 ms frames, megabytes sent, the memory up by 60 MB). They're made once, in the theme
+    // the fade goes to: a first pass in its colors records every image the frame asks for, and the
+    // fading pass gets the same ones back, call by call (the layout doesn't depend on colors).
+    if (fade.busy(now) && images() && ctx.iconImage && ctx.pixImage) {
+      const made: unknown[] = []
+      const record = <A extends unknown[], R>(fn: (...a: A) => R) => (...a: A): R => {
+        const out = fn(...a)
+        made.push(out)
+        return out
+      }
+      const ctx1: Ctx = { ...ctx, tk: quantize(fade.target, depth()), iconImage: record(ctx.iconImage), pixImage: record(ctx.pixImage), iconMask: ctx.iconMask && record(ctx.iconMask) }
+      canvas.begin(W, H)
+      drawScreen({ ...vm, ctx: ctx1 })
+      let k = 0
+      const replay = <A extends unknown[], R>(fn: (...a: A) => R) => (...a: A): R => (k < made.length ? (made[k++] as R) : fn(...a))
+      Object.assign(ctx, { iconImage: replay(ctx.iconImage), pixImage: replay(ctx.pixImage), iconMask: ctx.iconMask && replay(ctx.iconMask) })
+    }
     canvas.begin(W, H)
     menuFns = new WeakSet()
     visRead = false
@@ -2853,7 +2873,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       redraw()
     },
     takeSixel: () => {
-      const out = sixelOut
+      // …and the kitty deletes of images that just left the screen (after the frame that drew over them).
+      const out = sixelOut + kittyStore.takeAfter()
       sixelOut = ""
       return out
     },

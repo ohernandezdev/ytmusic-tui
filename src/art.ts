@@ -97,16 +97,31 @@ export class Art {
     this.makeImage = makeImage
   }
 
-  /** The image of `url` at `width`×`height` pixels, or null while it loads (or when it can't). */
+  /** The last size of each url's image that loaded (a stand-in while another size loads). */
+  private lastSize = new Map<string, string>()
+
+  /**
+   * The image of `url` at `width`×`height` pixels; while that size loads, the same art at a size
+   * already loaded (the terminal scales it to the cells: QA r3 motion M2, the cover blanked or
+   * turned to coarse blocks after every resize step), or null the first time (or when it can't).
+   */
   image(url: string, width: number, height: number): Image | null {
     if (!url || width <= 0 || height <= 0) return null
     const key = `${url}|${width}x${height}`
     const found = this.images.get(key)
-    if (found) return found
+    if (found) {
+      this.lastSize.set(url, key)
+      return found
+    }
     if (!this.makeImage) return null
     const make = this.makeImage
-    this.load(url, width, height, key, (rgba) => this.images.set(key, make(rgba, width, height), rgba.length))
-    return null
+    this.load(url, width, height, key, (rgba) => {
+      this.images.set(key, make(rgba, width, height), rgba.length)
+      this.lastSize.set(url, key)
+    })
+    const stand = this.lastSize.get(url)
+    if (this.lastSize.size > 256) this.lastSize.delete(this.lastSize.keys().next().value!)
+    return stand ? (this.images.get(stand) ?? null) : null
   }
 
   /** The RGBA pixels of `url` at `size`×`size`, or null while they load: for the accent. */

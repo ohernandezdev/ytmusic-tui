@@ -42,6 +42,8 @@ export function toast(ctx: Ctx, xr: number, y: number, maxW: number, p: ToastPro
   const fill = s === "hover" ? tk.accent : tk.raise
   const fg = s === "disabled" ? tk.disabled : s === "hover" ? tk.onAccent : p.kind === "error" ? tk.error : p.kind === "agent" ? tk.warn : tk.text
   const bg = tk.bg
+  // QA r3 flows M4: over an image (the terrain with the queue hidden) the toast shows, not under it.
+  cv.coverImages({ x, y, w: Math.max(0, Math.min(w, xr + 1 - x)), h: 1 })
   cv.setClip(0, 0, xr + 1, cv.rows)
   let cx = cv.put(x, y, "▐", fill, bg)
   cx = cv.put(cx, y, " ", fg, fill)

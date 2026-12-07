@@ -44,6 +44,11 @@ const find = (text: string): { x: number; y: number } | null => {
   return null
 }
 
+// What the TUI writes straight to the terminal (the kitty images' data, some of it after a
+// compression lands): swallowed, never printed among the results.
+const realWrite = process.stdout.write.bind(process.stdout)
+process.stdout.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => (String(chunk).includes("\x1b_G") ? true : realWrite(chunk, ...(rest as [])))) as typeof process.stdout.write
+
 before(async () => {
   ytm = createYtm({ onQuit: () => quits++ })
   app = createTestApp({ ...ytm.options, columns: 160, rows: 48 })
@@ -276,6 +281,135 @@ test("QA r3 visual M8: the Settings title is its icon in accent, a blank cell, t
   assert.match(item ?? "", /⚙  Settings/, "the menu item's icon apart from its label")
   app.press("escape")
   await tick()
+})
+
+/** Runs `fn` as in Ghostty (kitty images: covers, icons, the terrain as images). */
+async function asGhostty(fn: () => Promise<void>): Promise<void> {
+  const term = process.env.TERM
+  process.env.TERM = "xterm-ghostty"
+  try {
+    await fn()
+  } finally {
+    process.env.TERM = term
+  }
+}
+/** The playing song with a cover (the seeded test pattern); the cover drawn as an image. */
+async function withCover(): Promise<() => void> {
+  await playing()
+  seedCover()
+  const track = ytm.state.remote.track!
+  ytm.state.remote.track = { ...track, thumb: COVER }
+  await waitFor(() => {
+    draw()
+    return coverIn(ytm.debug.canvas.images)
+  }, 5000, "the cover as an image")
+  return () => {
+    ytm.state.remote.track = track
+  }
+}
+/** The cover's image (its rect is the frame drawn as "cover") in a list of placed images. */
+const coverOf = (list: { x: number; y: number; w: number; h: number }[]) => {
+  const f = ytm.debug.canvas.frames.find((fr) => fr.kind === "cover")
+  return f ? list.find((im) => im.x === f.x && im.y === f.y && im.w === f.w && im.h === f.h) : undefined
+}
+const coverIn = (list: { x: number; y: number; w: number; h: number }[]) => !!coverOf(list)
+
+test("QA r3 visual M1: an overlay hides only the part of an image under it, never the whole image", async () => {
+  await asGhostty(async () => {
+    await home()
+    const restore = await withCover()
+    const cover = coverOf(ytm.debug.canvas.images)!
+    await ytm.run("help")
+    draw()
+    const cv = ytm.debug.canvas
+    const o = cv.occluders.at(-1)!
+    assert.ok(cover.x < o.x && cover.x + cover.w > o.x, `the overlay (${o.x},${o.y} ${o.w}×${o.h}) covers part of the cover (${cover.x},${cover.y} ${cover.w}×${cover.h})`)
+    assert.ok(cv.placed.some((im) => im.x === cover.x && im.y === cover.y && im.w === cover.w && im.h === cover.h), "the cover stays placed (its visible part shows)")
+    assert.match(screen(), /Keys/, "the overlay is drawn over it")
+    // The overlay's own cells win over the image's: its frame is whole on the cover's rows.
+    const row = app.screen()[o.y + 2]!
+    assert.equal([...row][o.x], "┃", row)
+    app.press("escape")
+    restore()
+  })
+})
+
+test("QA r3 flows M4: with the queue hidden, a toast shows over the terrain image", async () => {
+  await asGhostty(async () => {
+    await home()
+    await playing()
+    await ytm.run("viz", { mode: "terrain" })
+    if (ytm.state.panels.desktop?.queue === false) await ytm.run("panel", { name: "queue", on: true })
+    await waitFor(() => {
+      draw()
+      return ytm.debug.canvas.images.some((im) => im.w > 40 && im.h > 4)
+    }, 5000, "the terrain as an image")
+    app.press("alt+e")
+    // Past its 150 ms slide-in, the whole toast on screen.
+    await sleep(200)
+    draw()
+    assert.match(screen(), /Queue hidden/, app.screen().slice(36).join("\n"))
+    app.press("alt+e")
+    await tick()
+  })
+})
+
+test("QA r3 motion M1: a theme crossfade makes its images once, not in every step's colors", async () => {
+  await asGhostty(async () => {
+    await home()
+    await playing()
+    const ids = (surfaces = false) => new Set(ytm.debug.canvas.images.filter((im) => surfaces || !(im.w > 20 && im.h > 3)).map((im) => im.image.id))
+    await ytm.run("theme", { accent: "cyan" })
+    const union = new Set<number>()
+    let most = 0
+    const started = performance.now()
+    while (performance.now() - started < 250) {
+      await sleep(20)
+      draw()
+      const now = ids()
+      most = Math.max(most, now.size)
+      for (const id of now) union.add(id)
+    }
+    // The progress knob can move a step meanwhile: a couple of new images at most.
+    assert.ok(union.size <= most + 3, `images over the fade: ${union.size} distinct, ${most} a frame`)
+    await ytm.run("theme", { accent: "amber" })
+    await sleep(400)
+  })
+})
+
+test("QA r3 motion M2: after a resize the cover shows in the first frame (no blank while it decodes)", async () => {
+  await asGhostty(async () => {
+    await home()
+    const restore = await withCover()
+    const before = coverOf(ytm.debug.canvas.images)!
+    // Laptop: a smaller cover (art decoded at another size).
+    app.resize(128, 40)
+    draw()
+    const after = coverOf(ytm.debug.canvas.images)
+    assert.ok(after, "the cover drawn from the size already loaded")
+    assert.notEqual(after.w, before.w, "a cover of another size")
+    app.resize(160, 48)
+    draw()
+    restore()
+  })
+})
+
+test("QA r3 motion M4: the terrain image is redrawn at 30 fps (the gate is under a 33 ms frame)", async () => {
+  const { Canvas } = await import("../src/ui/canvas.ts")
+  const { terrain, TerrainMotion } = await import("../src/ui/components/viz.ts")
+  const { derive, MIDNIGHT, NEON } = await import("../src/ui/tokens.ts")
+  const cv = new Canvas()
+  cv.begin(80, 20)
+  let commits = 0
+  let shows = 0
+  const motion = new TerrainMotion()
+  motion.step(new Float32Array(48).fill(0.5), 0.5, 0.033)
+  const surface = (at: number) => ({ w: 200, h: 100, rgba: new Uint8Array(200 * 100 * 4), at, commit: () => void commits++, show: () => void shows++ })
+  const ctx = { cv, tk: derive(MIDNIGHT, NEON), icons: "unicode" as const, now: 0 }
+  // The last image 34 ms ago (one 30 fps frame): a new one; 10 ms ago: the last one stays.
+  terrain({ ...ctx, surface: () => surface(performance.now() - 34) }, { x: 0, y: 0, w: 80, h: 20 }, { motion })
+  terrain({ ...ctx, surface: () => surface(performance.now() - 10) }, { x: 0, y: 0, w: 80, h: 20 }, { motion })
+  assert.deepEqual({ commits, shows }, { commits: 1, shows: 1 })
 })
 
 test("QA r3 first run M2: Q Q from the empty search field stops the music and quits", async () => {

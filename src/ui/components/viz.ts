@@ -487,13 +487,17 @@ export function inkOf(w: number, h: number): Ink {
  * (denser rows and columns than braille can hold), the crest a brighter 1.8 px line, and a soft
  * glow under it all (the reference's look).
  */
+/** The least time between two terrain images: under the 33 ms of 30 fps (frames jitter a few ms). */
+export const TERRAIN_GATE_MS = 28
+
 function terrainImage(ctx: Ctx, r: Rect, s: Surface, motion: TerrainMotion): void {
   const place = (image: Image) => {
     ctx.cv.fill(r.x, r.y, r.w, r.h, 0x20, ctx.tk.text, ctx.tk.panel)
     ctx.cv.images.push({ x: r.x, y: r.y, w: r.w, h: r.h, image })
   }
-  // 20 fps at most: the image is ~70 kB compressed; between renders the last one stays placed.
-  if (s.at && performance.now() - s.at < 50) return s.show(place)
+  // §13 / C11: 30 fps (the visualizer's frames come every 33 ms; a gate under that period: QA r3
+  // motion M4, a 50 ms gate skipped every other one, 15 Hz). A faster frame keeps the last image.
+  if (s.at && performance.now() - s.at < TERRAIN_GATE_MS) return s.show(place)
   const W = s.w
   const H = s.h
   const ink = inkOf(W, H)

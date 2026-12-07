@@ -117,6 +117,8 @@ SHOTS.push(
   { name: "r3-settings-en-56x28", cols: 56, rows: 28, lang: "en", before: [["settings"]] },
   { name: "r3-mini-40x10", cols: 40, rows: 10 },
   { name: "r3-windows-menu-160x48", cols: 160, rows: 48, ui: ["windows"], keys: ["Down"] },
+  { name: "r3-help-160x48", cols: 160, rows: 48, ui: ["help"] },
+  { name: "r3-toast-terrain-160x48", cols: 160, rows: 48, before: [["panel", "queue", "off"]] },
 )
 
 /** ref | ytm, the ref scaled to the capture's height, into docs/fidelity. */
