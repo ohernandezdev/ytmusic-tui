@@ -9,7 +9,37 @@ import type { Track } from "../ytmusic.ts"
 import type { ActionCtx, ActionDef, ArgSpec } from "./types.ts"
 
 const line = (t: Partial<Track> | null | undefined) => (t ? `${t.title ?? ""}${t.artists ? ` · ${t.artists}` : ""}${t.duration ? `  ${clock(t.duration)}` : ""}` : "")
-const playing = (s: any) => (s?.track ? `${s.loading ? "Loading" : s.paused ? "Paused" : "Playing"}: ${line(s.track)}` : "Nothing playing")
+
+/**
+ * QA r3 first run H2: a fault that keeps the music from playing, in one sentence with its fix (the
+ * CLI and agents read it; the player shows the same fault as a state).
+ */
+export const FAULTS: Record<string, string> = {
+  mpv: "No sound: mpv (the player) is missing. ytm doctor --fix installs it; then try again",
+  audio: "No sound: no audio device found. Check that PipeWire or PulseAudio is running, then ytm retry",
+  blocked: "No sound: YouTube is asking to check you're not a bot. Sign in (ytm login) or wait a few minutes, then ytm retry",
+  offline: "No sound: you're offline. Connect, then ytm retry",
+}
+const faultLine = (s: any) => (s?.fault && FAULTS[s.fault] ? `${FAULTS[s.fault]}\n` : "")
+const playing = (s: any) => faultLine(s) + (s?.track ? `${s.fault ? "Stopped" : s.loading ? "Loading" : s.paused ? "Paused" : "Playing"}: ${line(s.track)}` : "Nothing playing")
+
+/**
+ * After a play from the CLI or MCP: waits (≤ 8 s) for the song to start, and fails with the fault
+ * when it can't (mpv missing, no audio device, YouTube's bot check, offline) instead of saying
+ * "Playing" (QA r3 first run H2). The player shows faults itself.
+ */
+async function started(ctx: ActionCtx, r: any): Promise<void> {
+  const id = r?.track?.id
+  if (ctx.via === "tui" || !id) return
+  const deadline = Date.now() + 8000
+  for (;;) {
+    const s = await ctx.call("status").catch(() => null)
+    if (!s || s.track?.id !== id) return
+    if (s.fault && FAULTS[s.fault]) throw Object.assign(new Error(FAULTS[s.fault]), { code: `fault-${s.fault}` })
+    if (s.playing || Date.now() > deadline) return
+    await new Promise((done) => setTimeout(done, 150))
+  }
+}
 
 const USER_ASKED: ArgSpec = { name: "userAsked", type: "boolean", optional: true, flags: { "--user-asked": true }, description: "The user asked for this (agents only)." }
 const REASON: ArgSpec = { name: "reason", type: "string", optional: true, flags: { "--reason": "" }, description: "Why, in a few words (agents must say why they add songs; the player shows it)." }
@@ -23,6 +53,16 @@ const VIZ = VIZ_NAMES
 async function ui(ctx: ActionCtx, id: string, args: Record<string, unknown>): Promise<unknown> {
   if (ctx.ui && (await ctx.ui.local(id, args))) return { ok: true }
   return ctx.call("ui.do", { action: id, args })
+}
+
+/**
+ * An action only an open player can do (a view, a panel, a visualizer…): with none open it fails in
+ * a sentence (QA r3 first run M13: it printed `{ "delivered": 0 }` and exited 0).
+ */
+async function uiOnly(ctx: ActionCtx, id: string, args: Record<string, unknown>): Promise<unknown> {
+  const r = (await ui(ctx, id, args)) as { delivered?: number } | undefined
+  if (r && r.delivered === 0) throw Object.assign(new Error("No player is open: run ytm to open one"), { code: "no-player" })
+  return r
 }
 
 /** The song an action targets: its videoId argument, else the TUI's selection, else what plays (CLI, MCP). */
@@ -294,7 +334,9 @@ export const ACTIONS: ActionDef[] = [
         if (!t.videoId) throw new Error("name a query, videoId or playlistId")
         p.videoId = t.videoId
       }
-      return positioned(await ctx.call("play", p))
+      const r = positioned(await ctx.call("play", p))
+      await started(ctx, r)
+      return r
     },
     format: (r) => `${r.when === "now" ? "Playing" : r.when === "next" ? "Up next" : "Queued"}: ${line(r.track)}`,
   },
@@ -308,7 +350,11 @@ export const ACTIONS: ActionDef[] = [
     mouse: "context menu › Shuffle",
     cli: ["shuffle-play"],
     description: "Play a playlist or album shuffled, from a random song.",
-    run: async (ctx, a) => ctx.call("play", { playlistId: await playlistIdOf(ctx, String(a.playlistId ?? "")), when: "now", shuffle: true }),
+    run: async (ctx, a) => {
+      const r = await ctx.call("play", { playlistId: await playlistIdOf(ctx, String(a.playlistId ?? "")), when: "now", shuffle: true })
+      await started(ctx, r)
+      return r
+    },
     format: (r) => `Playing shuffled: ${line(r.track)}`,
   },
   {
@@ -463,7 +509,7 @@ export const ACTIONS: ActionDef[] = [
     run: (ctx) => ctx.call("status"),
     format: (s) => {
       const tier = s.tier && s.tier !== "unknown" ? ` · ${s.tier === "premium" ? "Premium" : s.tier === "free" ? "Free" : "signed out"}` : ""
-      if (!s.track) return "Nothing playing" + (s.mood ? ` · mood ${s.mood}` : "") + ` · dj ${s.dj ? "on" : "off"}${tier}`
+      if (!s.track) return faultLine(s) + "Nothing playing" + (s.mood ? ` · mood ${s.mood}` : "") + ` · dj ${s.dj ? "on" : "off"}${tier}`
       return [
         playing(s),
         `${clock(s.position)} / ${clock(s.duration)} · vol ${s.volume}% · queue ${s.upcoming} up next · source ${s.source}` +
@@ -550,7 +596,7 @@ export const ACTIONS: ActionDef[] = [
     mouse: "click a nav item or tab",
     cli: ["view"],
     description: "Show a view in the open TUI.",
-    run: (ctx, a) => ui(ctx, "view", a),
+    run: (ctx, a) => uiOnly(ctx, "view", a),
   },
   {
     id: "mood.set",
@@ -720,7 +766,7 @@ export const ACTIONS: ActionDef[] = [
     mouse: "⚙ Ajustes in the sidebar or rail, Más, or ⚙ in the Mobile status bar",
     cli: ["settings"],
     description: "Open the Settings panel in the TUI (appearance, language, icons, images, visualizer, DJ, account).",
-    run: (ctx, a) => ui(ctx, "settings", a),
+    run: (ctx, a) => uiOnly(ctx, "settings", a),
   },
   {
     id: "config.set",
@@ -815,7 +861,7 @@ export const ACTIONS: ActionDef[] = [
     mouse: "Windows menu (W)",
     cli: ["panel"],
     description: "Show or hide a panel in the open TUI (remembered per size class).",
-    run: (ctx, a) => ui(ctx, "panel", a),
+    run: (ctx, a) => uiOnly(ctx, "panel", a),
   },
   {
     id: "windows",
@@ -827,7 +873,7 @@ export const ACTIONS: ActionDef[] = [
     mouse: "Tablet's Más",
     cli: ["windows"],
     description: "Open the Windows menu in the TUI.",
-    run: (ctx, a) => ui(ctx, "windows", a),
+    run: (ctx, a) => uiOnly(ctx, "windows", a),
   },
   {
     id: "fullscreen",
@@ -839,7 +885,7 @@ export const ACTIONS: ActionDef[] = [
     mouse: "double click a panel's title",
     cli: ["fullscreen"],
     description: "Make the focused panel fullscreen (again: back).",
-    run: (ctx, a) => ui(ctx, "fullscreen", a),
+    run: (ctx, a) => uiOnly(ctx, "fullscreen", a),
   },
   {
     id: "arcade",
@@ -853,7 +899,7 @@ export const ACTIONS: ActionDef[] = [
     description: "Open Arcade, the rhythm mode on the song that plays (the user plays; agents are refused).",
     run: (ctx, a) => {
       if (ctx.source === "agent") throw Object.assign(new Error("only the user plays Arcade; ytm_arcade_scores reads the bests"), { code: "user-only" })
-      return ui(ctx, "arcade", a)
+      return uiOnly(ctx, "arcade", a)
     },
   },
   {
@@ -905,7 +951,7 @@ export const ACTIONS: ActionDef[] = [
     mouse: "click a visualizer tab",
     cli: ["viz"],
     description: "Pick the visualizer.",
-    run: (ctx, a) => ui(ctx, "viz", a),
+    run: (ctx, a) => uiOnly(ctx, "viz", a),
   },
   {
     id: "viz.overlay",
@@ -917,7 +963,7 @@ export const ACTIONS: ActionDef[] = [
     mouse: "none",
     cli: ["viz-overlay"],
     description: "Show the visualizer over the screen (layouts without a visualizer frame).",
-    run: (ctx, a) => ui(ctx, "viz.overlay", a),
+    run: (ctx, a) => uiOnly(ctx, "viz.overlay", a),
   },
   {
     id: "help",
@@ -945,7 +991,7 @@ export const ACTIONS: ActionDef[] = [
     mouse: "click the fault's keycap",
     cli: ["retry"],
     description: "Retry after a fault: reconnect, reload Home, Library and the last search.",
-    run: (ctx, a) => ui(ctx, "retry", a),
+    run: (ctx, a) => uiOnly(ctx, "retry", a),
   },
   {
     id: "login",
@@ -975,7 +1021,7 @@ export const ACTIONS: ActionDef[] = [
     mouse: "none",
     cli: ["quit"],
     description: "Minimize: close the TUI; the music keeps playing (ytm brings it back).",
-    run: (ctx, a) => ui(ctx, "quit", a),
+    run: (ctx, a) => uiOnly(ctx, "quit", a),
   },
 ]
 

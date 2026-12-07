@@ -89,6 +89,26 @@ export function commandHelp(action: ActionDef): string {
   return [`Usage: ytm ${words}${usage.length ? ` ${usage.join(" ")}` : ""} [--json] [--agent]`, "", `  ${action.description}`, ...(lines.length ? ["", ...lines] : []), ...(aliases.length ? ["", `  Also: ${aliases.join(", ")}`] : [])].join("\n") + "\n"
 }
 
+/**
+ * `ytm help <words>` (QA r3 first run M8): the usage of the command the words name; for a group
+ * (`queue`, `playlist`, `arcade`) every subcommand's; for the commands outside the registry
+ * (doctor, login, deps…) their own text. null when nothing matches.
+ */
+export function helpFor(words: string[], own: Record<string, string>): string | null {
+  const key = words.join(" ")
+  const group = ACTIONS.filter((a) => [a.cli, ...(a.cliAliases ?? [])].some((w) => words.every((x, i) => w[i] === x)))
+  const parts: string[] = []
+  if (words.length === 1 && own[words[0]!]) parts.push(own[words[0]!]!)
+  else if (key === "--version" || key === "-v") parts.push(own.version!)
+  // A group: each of its commands once (`ytm queue` is also queue list's alias).
+  if (group.length > 1 || (group.length === 1 && !parts.length)) parts.push(...group.map(commandHelp))
+  if (!parts.length) {
+    const found = resolveCli(words)
+    if (found) parts.push(commandHelp(found.action))
+  }
+  return parts.length ? parts.join("\n") : null
+}
+
 /** Runs a CLI command line; the exit code. */
 export async function runCommand(argv: string[]): Promise<number> {
   const found = resolveCli(argv)

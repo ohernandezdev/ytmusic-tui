@@ -171,8 +171,15 @@ async function doctor(args: string[]): Promise<number> {
     if (!process.stdin.isTTY || args.includes("--json")) return false
     const { createInterface } = await import("node:readline/promises")
     const rl = createInterface({ input: process.stdin, output: process.stdout })
-    const answer = await rl.question(`${q} [y/N] `)
-    rl.close()
+    // QA r3 first run M10: Ctrl+D (or Ctrl+C) at the prompt is "no", not a stack trace.
+    let answer = ""
+    try {
+      answer = await rl.question(`${q} [y/N] `)
+    } catch {
+      process.stdout.write("\n")
+    } finally {
+      rl.close()
+    }
     return /^y(es)?$|^s(i|í)?$/i.test(answer.trim())
   }
   const repairAll = async (): Promise<void> => {
@@ -210,6 +217,76 @@ async function doctor(args: string[]): Promise<number> {
   return ok ? 0 : 1
 }
 
+/**
+ * `ytm help <command>` for the commands outside the action registry (QA r3 first run M8: they
+ * printed the whole usage again, exit 2 for some).
+ */
+const OWN_HELP: Record<string, string> = {
+  doctor: `Usage: ytm doctor [--fix] [--json] [--refresh]
+
+  Checks what ytm needs (node, mpv, yt-dlp, ffmpeg), the account and its tier, the terminal; finds
+  what a stopped daemon left (sockets, pidfiles, a stray mpv still playing) and offers to repair it.
+
+  --fix       repair without asking (installing a system package is still asked first)
+  --json      the checks and findings as JSON (asks nothing)
+  --refresh   check the account's tier again instead of the 24 h cache
+`,
+  login: `Usage: ytm login [--browser chrome|chrome:"Profile 2"|firefox|safari|brave|edge]
+
+  Signs in with the browser's YouTube session: its cookies stay on this machine (mode 0600).
+  The default browser is chrome; safari is macOS only.
+`,
+  logout: `Usage: ytm logout
+
+  Signs out: deletes the saved cookies.
+`,
+  deps: `Usage: ytm deps [update] [--json]
+
+  Where mpv, yt-dlp and ffmpeg come from (the system's copy or ytm's own). update re-verifies
+  ytm's copies, repairs a changed one and drops old versions.
+`,
+  daemon: `Usage: ytm daemon [--detach]
+
+  The player daemon (every command starts it when needed). --detach starts it in the background.
+`,
+  mcp: `Usage: ytm mcp
+
+  An MCP server on stdio: one tool per action (ytm_<action>), called as an agent; the daemon
+  enforces what agents may do (README › Agents).
+`,
+  agent: `Usage: ytm agent install|uninstall
+
+  install: the ytm-dj skill for Claude Code (~/.claude/skills) and the MCP server (claude mcp add).
+  uninstall: removes both.
+`,
+  fonts: `Usage: ytm fonts install
+
+  Installs the Nerd Font symbols ytm's icons use, and sets icons = nerd.
+`,
+  dev: `Usage: ytm dev components [--print] [--cols N] | dev keycaps
+
+  components: the component gallery (DESIGN.md §6), every component in every state.
+  keycaps: how this terminal draws the hint bar's keycaps (in a terminal).
+`,
+  help: `Usage: ytm help [<command>]
+
+  Without a command: every command. With one: its usage and flags (also: ytm <command> --help).
+`,
+  keys: `Usage: ytm keys [--json] | keys --debug
+
+  The player's keys, action by action. --debug (in a terminal): what the terminal sends for each
+  key and how ytm reads it (a keyboard layout's Option characters on macOS); Ctrl+C ends it.
+`,
+  arcade: `Usage: ytm arcade calibrate
+
+  Arcade's audio offset: tap along to a click; the offset is saved for every round.
+`,
+  version: `Usage: ytm --version
+
+  Prints ytm's version.
+`,
+}
+
 const USAGE = `Usage:
   ytm                         open the player
   ytm login [--browser chrome|chrome:"Profile 2"|firefox|safari|brave|edge] | logout | doctor [--fix] [--json]
@@ -242,14 +319,14 @@ async function main(): Promise<number> {
   const wantsHelp = (command === "help" && rest.length > 0) || (command !== undefined && command !== "help" && (rest.includes("--help") || rest.includes("-h")))
   if (wantsHelp) {
     const words = command === "help" ? rest : [command!, ...rest.filter((w) => w !== "--help" && w !== "-h")]
-    const { resolveCli, commandHelp } = await import("./cli.ts")
-    const found = resolveCli(words)
-    if (found) {
-      process.stdout.write(commandHelp(found.action))
+    const { helpFor } = await import("./cli.ts")
+    const text = helpFor(words, OWN_HELP)
+    if (text) {
+      process.stdout.write(text)
       return 0
     }
     process.stdout.write(USAGE)
-    return words[0] && !["login", "logout", "doctor", "deps", "daemon", "mcp", "agent", "dev", "keys", "fonts", "arcade"].includes(words[0]) ? 2 : 0
+    return 2
   }
   // macOS: Homebrew's bin for mpv, ffmpeg and yt-dlp, and for the daemon this process may start.
   const { childPath } = await import("./doctor.ts")
@@ -338,7 +415,12 @@ async function main(): Promise<number> {
     case "keys": {
       // `ytm keys --debug`: what the terminal sends for each key and how ytm reads it (for a
       // keyboard layout's ⌥ characters on macOS). Ctrl+C ends it.
-      if (rest[0] !== "--debug" || !process.stdin.isTTY) {
+      // QA r3 first run M7: `ytm keys` (no --debug) is the registry's key table, in or out of a terminal.
+      if (rest[0] !== "--debug") {
+        const { runCommand } = await import("./cli.ts")
+        return runCommand([command, ...rest])
+      }
+      if (!process.stdin.isTTY) {
         process.stderr.write("Usage: ytm keys --debug (in a terminal)\n")
         return 2
       }

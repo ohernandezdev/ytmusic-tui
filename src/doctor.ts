@@ -1,4 +1,4 @@
-import { type StringId, t } from "./i18n/index.ts"
+import { en, type StringId } from "./i18n/en.ts"
 import { detectTerminal, fontTipOf } from "./ui/terminal.ts"
 import { accessSync, constants, statSync } from "node:fs"
 import { homedir } from "node:os"
@@ -169,7 +169,8 @@ export function checks(): Check[] {
   {
     // An agent runs ytm without a terminal: say so instead of "unknown terminal".
     const term = detectTerminal(process.env)
-    result.push(process.stdout.isTTY ? check("terminal", true, `${term.name} · ${t(`font.${fontTipOf(term.id)}` as StringId)}`) : check("terminal", true, t("doctor.noTty")))
+    // QA r3 first run M9: doctor speaks English throughout (its text and --json), whatever the UI's language.
+    result.push(process.stdout.isTTY ? check("terminal", true, `${term.name} · ${en[`font.${fontTipOf(term.id)}` as StringId]}`) : check("terminal", true, en["doctor.noTty"]))
   }
   return result
 }
