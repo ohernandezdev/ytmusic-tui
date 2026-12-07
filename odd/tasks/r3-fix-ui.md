@@ -17,7 +17,10 @@ YTM_OFFLINE (test/offline.ts) + createTestApp; kitty paths with YTM_TERMINAL=gho
 kitty store's writes. Visible changes captured with `npm run shots:ghostty`.
 
 ## Tasks / evidence
-Table in docs/qa-round/r3-fix-ui.md (finding, status, commit, test).
+Done. Every finding in scope fixed; the table (finding, status, commit, test) and the Ghostty
+captures are in docs/qa-round/r3-fix-ui.md. Each test was run without its fix and failed. Lows
+left are BACKLOG rows 49–73.
 
 ## Next step
-Work through the list; rebase on origin/main before each push.
+None for this task. Open: the kitty terrain image draws in 2.1 ms (over §10's 1.3; cells are
+within it); backlog #73 (prefetch the next URL as soon as the queue lands).
