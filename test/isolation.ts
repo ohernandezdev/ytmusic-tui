@@ -80,6 +80,13 @@ export async function startUserDaemon(): Promise<UserDaemon> {
     YTM_TEST_STREAM_URL: `http://127.0.0.1:${port}/song.webm`,
   }
   const cli = (...args: string[]) => spawnSync(process.execPath, [YTM, ...args], { env, encoding: "utf8", timeout: 60_000 })
+  const stop = async () => {
+    cli("stop")
+    await sleep(300)
+    killDaemon(run)
+    server.close()
+    rmSync(root, { recursive: true, force: true })
+  }
   cli("daemon", "--detach")
   cli("play", "get lucky daft punk pharrell williams nile rodgers")
   const json = (args: string[]) => {
@@ -90,17 +97,23 @@ export async function startUserDaemon(): Promise<UserDaemon> {
       return null
     }
   }
-  await waitFor(async () => json(["now"])?.playing === true, 30_000, "the user daemon playing")
-  // Its up next arrives after the first song: the queue settles before anything is compared.
-  await waitFor(async () => (json(["queue"])?.tracks?.length ?? 0) > 1, 30_000, "the user's up next")
-  let n = -1
-  await waitFor(async () => {
-    const len = json(["queue"])?.tracks?.length ?? 0
-    const same = len === n
-    n = len
-    await sleep(1000)
-    return same
-  }, 30_000, "the user's queue settled")
+  try {
+    await waitFor(async () => json(["now"])?.playing === true, 30_000, "the user daemon playing")
+    // Its up next arrives after the first song: the queue settles before anything is compared.
+    await waitFor(async () => (json(["queue"])?.tracks?.length ?? 0) > 1, 30_000, "the user's up next")
+    let n = -1
+    await waitFor(async () => {
+      const len = json(["queue"])?.tracks?.length ?? 0
+      const same = len === n
+      n = len
+      await sleep(1000)
+      return same
+    }, 30_000, "the user's queue settled")
+  } catch (error) {
+    // Never left running when it didn't start right (it outlived a failed run once).
+    await stop()
+    throw error
+  }
   writeFileSync(join(root, "marker"), "")
   const snapshot = async (): Promise<Snapshot> => {
     const status = json(["now"]) ?? {}
@@ -121,12 +134,6 @@ export async function startUserDaemon(): Promise<UserDaemon> {
     root,
     env,
     snapshot,
-    stop: async () => {
-      cli("stop")
-      await sleep(300)
-      killDaemon(run)
-      server.close()
-      rmSync(root, { recursive: true, force: true })
-    },
+    stop,
   }
 }
