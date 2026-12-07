@@ -1306,8 +1306,11 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     if (s.overlay) return overlayKeys(key)
     // A field focused in a bigger window, then the window shrank to one without it: let go of it.
     if (s.search.focused && !searchLayout()) leaveSearch()
-    // F6: with an empty search field, ? opens the keys and a fault's R retries.
+    // F6: with an empty search field, ? opens the keys and a fault's R retries; q opens the quit
+    // menu (a fresh player opens on Search: its first q typed a "q"), and a letter after it was a
+    // word: it goes back to the search ("queen").
     if (s.search.focused && !s.search.value && key.name === "char" && !key.ctrl && !key.alt) {
+      if (key.text === "q" && quitKeys(key)) return true
       if (key.text === "?") {
         leaveSearch()
         void local("help", {})
