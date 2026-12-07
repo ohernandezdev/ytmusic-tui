@@ -1,6 +1,7 @@
 /**
  * Live (npm run test:live): the demo library without cookies on today's YouTube Music, its songs
- * streamed signed out through yt-dlp (or stopped on YouTube's bot check, never skipped through).
+ * streamed signed out through yt-dlp. YouTube's bot check must stop the daemon on its fault (never
+ * skip through the queue), and then the test is skipped with that reason, not passed.
  */
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
@@ -38,7 +39,7 @@ after(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true })
 })
 
-test("live YTM_DEMO=1: the made-up library, real search, signed-out playback (or the bot-check fault)", async () => {
+test("live YTM_DEMO=1: the made-up library, real search, signed-out playback (or the bot-check fault)", async (t) => {
   const env = envFor("demo", { YTM_DEMO: "1" })
   started.push(env)
   const doctor = run(["doctor"], env)
@@ -68,9 +69,11 @@ test("live YTM_DEMO=1: the made-up library, real search, signed-out playback (or
     const status = await client.call("status")
     assert.equal(status.tier, "free")
     if (outcome === "blocked") {
+      // Stopped on the fault, not skipping through the queue: then the playback itself is untested.
       assert.equal(status.playing, false, "a bot check stops playback instead of skipping through the queue")
-      console.log("demo playback: YouTube's bot check on this network; the daemon stopped on the blocked fault")
-    } else console.log(`demo playback: ${status.kbps} kbps`)
+      return t.skip("signed out, YouTube's bot check refused the stream: the daemon stopped on its blocked fault")
+    }
+    console.log(`demo playback: ${status.kbps} kbps`)
   } finally {
     client.close()
   }

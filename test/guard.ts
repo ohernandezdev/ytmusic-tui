@@ -4,14 +4,13 @@
  *
  * - Every test process, and everything it starts, gets a config, state, cache and runtime root of
  *   its own: no cookies (signed out unless a test uses the demo account), no state.json, no daemon.
- *   `npm run test:live` (YTM_LIVE=1) alone gets a copy of the account's cookies there.
  * - `YTM_TEST_FORBID` names the real roots (his config, state, cache and runtime dirs, from the
  *   environment the tests started in and from the home directory's defaults): src/paths.ts stops any
  *   process that resolves a ytm path inside one (exit 70, before it reads or writes there), so a test
  *   that points a variable back at them fails instead of liking a song on his account or finding his
  *   daemon.
  */
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { delimiter, join, resolve } from "node:path"
 
@@ -37,10 +36,6 @@ export function realRoots(env: NodeJS.ProcessEnv, home = homedir()): string[] {
 /** Inherited by what the tests start: set once, from the environment the test run began in. */
 if (!process.env.YTM_TEST_FORBID) process.env.YTM_TEST_FORBID = realRoots(process.env).join(delimiter)
 
-// npm run test:live (YTM_LIVE=1) signs in: with a copy of the account's cookies in the test's own
-// config (the way yt-dlp gets one), read once from the config the run started with.
-const liveCookies = process.env.YTM_LIVE === "1" ? join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "ytm", "cookies.txt") : null
-
 const root = mkdtempSync(join(tmpdir(), "ytm-guard-"))
 for (const [name, dir] of [
   ["XDG_CONFIG_HOME", "config"],
@@ -50,11 +45,6 @@ for (const [name, dir] of [
 ] as const) {
   mkdirSync(join(root, dir), { recursive: true, mode: 0o700 })
   process.env[name] = join(root, dir)
-}
-if (liveCookies && existsSync(liveCookies)) {
-  mkdirSync(join(root, "config", "ytm"), { recursive: true, mode: 0o700 })
-  copyFileSync(liveCookies, join(root, "config", "ytm", "cookies.txt"))
-  chmodSync(join(root, "config", "ytm", "cookies.txt"), 0o600)
 }
 // A settings file named outside the roots (an owner's YTM_STATE) is not the tests' either.
 delete process.env.YTM_STATE

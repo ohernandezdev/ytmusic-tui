@@ -455,15 +455,16 @@ $ npm run fixtures:record   # re-records what npm test replays (network on), the
   the app (a mood's seed artists, a shuffle) use a fixed seed under the recordings, and answers come
   at a network's pace (100 ms). Timing checks measure the test's own work (a frame's CPU time on the
   TUI's main thread, a held daemon), not wall time another process can steal.
-- **`npm run test:live`** (`test/live/*.test.ts`) needs `ytm login`: the real account (a copy of its
-  cookies in the test's own config), real search, real streams through yt-dlp. Its assertions are
+- **`npm run test:live`** (`test/live/*.test.ts`): today's YouTube Music, real streams through
+  yt-dlp, signed out like every test (`test/guard.ts`: no test has your account). Its assertions are
   invariants only, never what YouTube happens to return: a search finds songs with video ids, a
   song plays within 30 s, pause reaches mpv, an agent's mood answers within the MCP client's 60 s,
   no queued song is over its mood's energy cap or unmeasured, and the pinned mpv, yt-dlp and ffmpeg
-  builds verify against their SHA-256 (`test/live/deps*.test.ts`). It isn't a gate on every push;
-  `npm run release:check` reminds you of it.
+  builds verify against their SHA-256 (`test/live/deps*.test.ts`). When YouTube's bot check refuses
+  a signed-out stream, the test that needed it is skipped with that reason, never passed. It isn't
+  a gate on every push; `npm run release:check` reminds you of it.
 - Invariants that caught real bugs are in both: the energy cap (`test/dj.test.ts` on recordings with
-  made-up energies, `test/live/dj.test.ts` on the account).
+  made-up energies, `test/live/dj.test.ts` on today's YouTube).
 
 They never use your account or your files: `test/guard.ts` gives every test process a config,
 state, cache and runtime dir of its own (signed out; the demo account is the signed-in one), and
