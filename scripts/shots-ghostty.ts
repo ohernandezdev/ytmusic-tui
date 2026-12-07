@@ -4,7 +4,7 @@
  * box drawing. One isolated daemon (temp XDG dirs, volume 0, audio from a local HTTP server so no
  * YouTube stream is needed); one Ghostty window per shot. Every process it starts is killed.
  */
-import { execFileSync, spawnSync } from "node:child_process"
+import { execFileSync, spawn, spawnSync } from "node:child_process"
 import { mkdirSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { build, demoEnv, MAIN as main, ROOT } from "./demo-env.ts"
@@ -30,6 +30,13 @@ interface Shot {
   lang?: "es" | "en"
   /** A reference crop to compose beside it (docs/fidelity). */
   ref?: Ref
+  /** UI actions relayed to the open player after `before` (the `?` overlay has no CLI of its own). */
+  ui?: string[]
+  /**
+   * Commands run without blocking this process (the local audio server lives here): a mood
+   * measures its songs from it, and `before`'s synchronous runs would stall those measurements.
+   */
+  live?: string[][]
 }
 
 // The reference sheets (pixel truth, DESIGN goal 38): crops of the responsive sheet, and the Desktop detail.
@@ -85,6 +92,20 @@ SHOTS.push(
   { name: "ptyxis-56x28", cols: 56, rows: 28, terminal: "ptyxis" },
   { name: "ptyxis-256-160x48", cols: 160, rows: 48, terminal: "ptyxis", extra: { YTM_COLORS: "256" } },
   { name: "ptyxis-16-160x48", cols: 160, rows: 48, terminal: "ptyxis", extra: { YTM_COLORS: "16" } },
+  // QA round 2 fixes that show (docs/qa-round/known-bugs.md). The toasts come from panel toggles
+  // (a CLI queue add shows none in the player).
+  { name: "kb-eq-160x48", cols: 160, rows: 48, before: [["panel", "eq", "on"], ["eq", "Dance"]] },
+  { name: "kb-album-page-160x48", cols: 160, rows: 48, before: [["album", "random access memories", "--show"]] },
+  { name: "kb-artist-page-160x48", cols: 160, rows: 48, before: [["artist", "Daft Punk", "--show"]] },
+  { name: "kb-mobile-queue-56x28", cols: 56, rows: 28, before: [["panel", "queue", "on"]] },
+  { name: "kb-toast-128x40", cols: 128, rows: 40, before: [["panel", "eq", "on"]] },
+  { name: "kb-toast-96x30", cols: 96, rows: 30, before: [["panel", "sidebar", "on"]] },
+  { name: "kb-toast-56x28", cols: 56, rows: 28, before: [["panel", "hints", "on"]] },
+  { name: "kb-keys-160x48", cols: 160, rows: 48, ui: ["help"] },
+  { name: "kb-agent-refused-160x48", cols: 160, rows: 48, before: [["next", "--agent"]] },
+  // The DJ row shows once an agent acted; the mood (with its reason) plays at once.
+  { name: "kb-mood-reason-160x48", cols: 160, rows: 48, live: [["mood", "workout", "--agent", "--user-asked", "--reason", "a long refactor, keep the energy up"]] },
+  { name: "kb-cover-ptyxis-96x30", cols: 96, rows: 30, terminal: "ptyxis" },
 )
 
 /** ref | ytm, the ref scaled to the capture's height, into docs/fidelity. */
@@ -113,7 +134,21 @@ try {
       env: { ...env, ...(s.lang ? { YTM_LANG: s.lang } : {}), ...s.extra, YTM_MARKS: join(out, `${s.name}.marks.json`) },
       out: join(out, `${s.name}.png`),
       waitMs: s.name.startsWith("gallery") ? 60_000 : 8000,
-      before: s.before ? async () => void s.before!.forEach((a) => ytm(...a)) : undefined,
+      before:
+        s.before || s.ui || s.live
+          ? async () => {
+              for (const a of s.before ?? []) ytm(...a)
+              for (const a of s.live ?? []) await new Promise((done) => spawn(process.execPath, [main, ...a], { env, stdio: "ignore" }).on("close", done))
+              if (s.ui?.length) {
+                // The shot's daemon, by its runtime dir (this process doesn't run in the demo env).
+                process.env.YTM_RUNTIME_DIR = env.YTM_RUNTIME_DIR
+                const { Client } = await import("../src/client.ts")
+                const c = await Client.connect(false)
+                for (const action of s.ui) await c.call("ui.do", { action, args: {} })
+                c.close()
+              }
+            }
+          : undefined,
     })
     compose(s, join(out, `${s.name}.png`))
     console.log("captured", s.name)
