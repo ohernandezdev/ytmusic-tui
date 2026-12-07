@@ -34,6 +34,8 @@ export interface GhosttyShot {
    * window resized to `cols`×`rows` cells (as a user drags it) and/or an action run.
    */
   steps?: { name: string; cols?: number; rows?: number; run?: () => Promise<void> | void; waitMs?: number }[]
+  /** Keys pressed in the window after `before` (xdotool key names: "Right", "End", "q"). */
+  keys?: string[]
   /** Extra Ghostty config lines (`image-storage-limit = …`). */
   config?: string[]
   /** A screen recording after the first capture (a GIF's frames): `seconds` at `fps` into `out` (.mp4). */
@@ -85,6 +87,15 @@ export async function ghosttyShot(o: GhosttyShot): Promise<void> {
     await sleep(o.waitMs ?? 6000)
     await o.before?.()
     if (o.before) await sleep(1500)
+    if (o.keys?.length) {
+      const xenv = { ...process.env, DISPLAY: `:${display}` }
+      const id = spawnSync("xdotool", ["search", "--onlyvisible", "--class", o.terminal === "ptyxis" ? "ptyxis" : o.terminal === "xterm" ? "xterm" : "ghostty"], { encoding: "utf8", env: xenv }).stdout.trim().split("\n").at(-1)
+      for (const k of o.keys) {
+        spawnSync("xdotool", ["key", ...(id ? ["--window", id] : []), k], { env: xenv })
+        await sleep(150)
+      }
+      await sleep(1000)
+    }
     const raw = join(conf, "raw.png")
     const capture = (out: string) => {
       // -draw_mouse 0: no pointer in the shot (judging #3 saw the X cursor over the queue).

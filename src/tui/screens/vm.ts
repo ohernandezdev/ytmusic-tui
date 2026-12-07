@@ -57,6 +57,7 @@ export interface Handlers {
   eqBand: (band: number, r: Rect) => OnHit
   eqPreset: (name: string) => OnHit
   helpWheel: (dir: number) => void
+  settingsWheel: (dir: number) => void
 }
 
 /** §18 what the Settings panel shows (the open overlay's section). */

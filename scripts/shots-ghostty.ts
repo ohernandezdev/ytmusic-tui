@@ -37,6 +37,8 @@ interface Shot {
    * measures its songs from it, and `before`'s synchronous runs would stall those measurements.
    */
   live?: string[][]
+  /** Keys pressed in the window after the rest (xdotool names). */
+  keys?: string[]
 }
 
 // The reference sheets (pixel truth, DESIGN goal 38): crops of the responsive sheet, and the Desktop detail.
@@ -109,6 +111,12 @@ SHOTS.push(
   // The DJ row shows once an agent acted; the mood (with its reason) plays at once.
   { name: "kb-mood-reason-160x48", cols: 160, rows: 48, live: [["mood", "workout", "--agent", "--user-asked", "--reason", "a long refactor, keep the energy up"]] },
   { name: "kb-cover-ptyxis-96x30", cols: 96, rows: 30, terminal: "ptyxis" },
+  // QA round 3 UI fixes (docs/qa-round/r3-fix-ui.md).
+  { name: "r3-settings-160x48", cols: 160, rows: 48, before: [["settings"]], keys: ["Right", "End"] },
+  { name: "r3-settings-81x22", cols: 81, rows: 22, before: [["settings"]], keys: ["Right", "End"] },
+  { name: "r3-settings-en-56x28", cols: 56, rows: 28, lang: "en", before: [["settings"]] },
+  { name: "r3-mini-40x10", cols: 40, rows: 10 },
+  { name: "r3-windows-menu-160x48", cols: 160, rows: 48, ui: ["windows"], keys: ["Down"] },
 )
 
 /** ref | ytm, the ref scaled to the capture's height, into docs/fidelity. */
@@ -137,6 +145,7 @@ try {
       env: { ...env, ...(s.lang ? { YTM_LANG: s.lang } : {}), ...s.extra, YTM_MARKS: join(out, `${s.name}.marks.json`) },
       out: join(out, `${s.name}.png`),
       waitMs: s.name.startsWith("gallery") ? 60_000 : 8000,
+      keys: s.keys,
       before:
         s.before || s.ui || s.live
           ? async () => {

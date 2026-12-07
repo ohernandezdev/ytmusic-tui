@@ -1139,7 +1139,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       { label: t("action.arcade"), icon: "mood.gaming", key: "J", run: () => void local("arcade", {}) },
       sep,
       // §18: Settings (it replaces the Theme menu).
-      { label: `⚙ ${t("settings.title")}`, key: ",", run: () => void local("settings", {}) },
+      { label: t("settings.title"), icon: "settings", key: ",", run: () => void local("settings", {}) },
       sep,
       { label: t("quit.minimize"), short: t("quit.minimizeShort"), key: "q", run: () => close() },
       { label: t("quit.stop"), key: "Q", run: () => stopAndQuit() },
@@ -2150,10 +2150,13 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         return true
       } else return true
       o.item = firstItem(o.section)
+      o.top = 0
       return true
     }
     if (key.name === "down") moveItem(1)
     else if (key.name === "up") moveItem(-1)
+    else if (key.name === "home") o.item = firstItem(o.section)
+    else if (key.name === "end") o.item = Math.max(0, entries.findLastIndex(selectable))
     else if (key.name === "left" || key.name === "tab") o.focus = "sections"
     else if (key.name === "enter" || (key.name === "char" && key.text === " ")) {
       const it = entries[o.item]
@@ -2169,6 +2172,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       o.section = i
       o.focus = "sections"
       o.item = firstItem(i)
+      o.top = 0
       o.hex = null
       redraw()
     },
@@ -2293,6 +2297,14 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         gains[band] = db
         void call("eq.set", { gains }).then((e) => (s.remote.eq = e)).catch(fail)
       }
+    },
+    settingsWheel: (dir) => {
+      const o = s.overlay
+      if (o?.kind !== "settings") return
+      // The wheel over the items moves the selection (the list follows it); else it scrolls.
+      if (o.focus === "items") settingsKeys({ name: dir < 0 ? "up" : "down" } as Key)
+      else o.top = Math.max(0, (o.top ?? 0) + dir * 2)
+      redraw()
     },
     helpWheel: (dir) => {
       s.helpTop = Math.max(0, s.helpTop + dir * 3)
@@ -2699,7 +2711,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         const section = o?.kind === "settings" ? o.section : 0
         const hexing = o?.kind === "settings" && o.hex !== null
         return {
-          title: `⚙ ${t("settings.title")}`,
+          title: t("settings.title"),
           sections: SECTIONS.map((id) => t(id)),
           items: settingsEntries(section).map(({ run: _, ...it }) => it),
           hint: hexing ? t("settings.customHint") : undefined,

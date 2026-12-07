@@ -226,6 +226,58 @@ test("QA r3 visual M6: the selected menu item is marked with an accent bar, neve
   await tick()
 })
 
+test("QA r3 flows M5 / visual M5: Settings › Appearance scrolls to the contrast captions, with a §6.14 bar", async () => {
+  for (const [w, h] of [[160, 48], [81, 22]] as const) {
+    await home(w, h)
+    await ytm.run("settings")
+    await tick()
+    assert.ok(!screen().includes("Contrast on panel"), `${w}×${h}: below the fold at first`)
+    app.press("right")
+    // Down to the last choice (Frames' last): ↓ once more wraps to the first, ↑ comes back.
+    const item = () => (ytm.state.overlay?.kind === "settings" ? ytm.state.overlay.item : -1)
+    let last = -1
+    while (item() > last) {
+      last = item()
+      app.press("down")
+    }
+    app.press("up")
+    await tick()
+    assert.equal(item(), last)
+    assert.match(screen(), /Contrast on panel/, `${w}×${h}: the captions reachable`)
+    assert.match(screen(), /text \d+\.\d/, `${w}×${h}: the measured ratios`)
+    // The thumb (┃) and its track (│) at the items' right edge.
+    const o = ytm.state.overlay
+    assert.ok(o?.kind === "settings" && (o.top ?? 0) > 0, `${w}×${h}: scrolled`)
+    const bar = w === 160 ? Math.floor((160 - 64) / 2) + 64 - 3 : w - 3
+    const col = app.screen().map((l) => [...l][bar] ?? "")
+    assert.ok(col.includes("┃") && col.includes("│"), `${w}×${h}: a thumb and its track at col ${bar}`)
+    app.press("escape")
+    await tick()
+  }
+})
+
+test("QA r3 visual M8: the Settings title is its icon in accent, a blank cell, then the name", async () => {
+  await home()
+  await ytm.run("settings")
+  await tick()
+  const at = find("Settings ")
+  assert.ok(at, screen())
+  const line = [...app.screen()[at.y]!]
+  // icon (2 cells) and a blank cell before the name: "⚙  Settings".
+  assert.equal(line[at.x - 1], " ")
+  assert.equal(line[at.x - 3], "⚙", line.join(""))
+  assert.equal(fgAt(at.x - 3, at.y), ytm.debug.tokens().accent, "the icon in accent")
+  app.press("escape")
+  await tick()
+  // The Windows menu's Settings item: the same 2-cell icon slot and blank cell.
+  await ytm.run("windows")
+  await tick()
+  const item = app.screen().find((l) => /⚙.*Settings/.test(l))
+  assert.match(item ?? "", /⚙  Settings/, "the menu item's icon apart from its label")
+  app.press("escape")
+  await tick()
+})
+
 test("QA r3 first run M2: Q Q from the empty search field stops the music and quits", async () => {
   await home()
   ytm.state.view = "search"

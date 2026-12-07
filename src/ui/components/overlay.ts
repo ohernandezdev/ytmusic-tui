@@ -1,8 +1,10 @@
 /** §6.11 toast, §6.12 menu, §11.4 fault block, §11.5 empty states. */
 import { wrap } from "tui"
 import type { CellImage } from "../image.ts"
-import { BOLD, box, type Ctx, ellipsize, hit, hline, hov, type OnHit, padTo, type Rect, type State, width } from "./core.ts"
+import { BOLD, box, type Ctx, ellipsize, hit, hline, hov, type IconName, type OnHit, padTo, type Rect, type State, width } from "./core.ts"
 import { keycap, keycapWidth } from "./keycap.ts"
+import { scrollbar } from "./list.ts"
+import { pixelIcon } from "./pixel.ts"
 
 export type ToastKind = "info" | "error" | "agent"
 
@@ -60,10 +62,16 @@ export interface MenuItem {
   on?: OnHit
 }
 
+/**
+ * A menu icon's slot: 2 cells and a blank one (§17 safe area). Symbol glyphs such as ⚙ draw wider
+ * than their cell in some fonts and touched the label (QA r3 visual M8).
+ */
+const menuIconW = (icon: string) => Math.max(3, width(icon) + 1)
+
 /** The size a menu needs. */
 export function menuSize(items: MenuItem[], title?: string): { w: number; h: number } {
   let w = title ? width(title) + 6 : 10
-  for (const it of items) if (!it.separator) w = Math.max(w, (it.icon ? width(it.icon) + 1 : 0) + width(it.label) + (it.key ? keycapWidth(it.key) + 3 : 0) + 6)
+  for (const it of items) if (!it.separator) w = Math.max(w, (it.icon ? menuIconW(it.icon) : 0) + width(it.label) + (it.key ? keycapWidth(it.key) + 3 : 0) + 6)
   return { w, h: items.length + 2 }
 }
 
@@ -95,7 +103,10 @@ export function menu(ctx: Ctx, r: Rect, items: MenuItem[], p: { selected: number
     // QA r3 visual M6: the tint alone read as a faint band; an accent bar marks the row (as Settings').
     if (sel) cv.put(r.x + 1, y, "▌", tk.accent, fill)
     let cx = r.x + 2
-    if (it.icon) cx = cv.put(cx, y, it.icon + " ", it.disabled ? tk.disabled : tk.accent, fill)
+    if (it.icon) {
+      cv.put(cx, y, it.icon, it.disabled ? tk.disabled : tk.accent, fill)
+      cx += menuIconW(it.icon)
+    }
     const keyW = it.key ? keycapWidth(it.key) : 0
     cv.put(cx, y, ellipsize(it.label, r.x + r.w - 2 - cx - (keyW ? keyW + 1 : 0)), fg, fill, sel ? BOLD : 0)
     if (it.key) {
@@ -180,30 +191,49 @@ export interface SettingsItem {
 
 export interface SettingsPanelProps {
   title: string
+  /** The title's icon (§5: an icon, a space, then the H2 text), drawn in the title's color. */
+  iconName?: IconName
   sections: string[]
   section: number
   items: SettingsItem[]
   item: number
   focus: "sections" | "items"
   hint?: string
+  /** The items' first row scrolled to (§6.14); the panel keeps the selected item in view. */
+  top?: number
+  /** The wheel over the items. */
+  onWheel?: (dir: number) => void
   onSection: (i: number) => OnHit
   onItem: (i: number) => OnHit
 }
 
-/** Rows a Settings item takes (a cover preview takes 3). */
-export const settingsItemRows = (it: SettingsItem) => (it.preview !== undefined ? 3 : 1)
+/**
+ * Rows a Settings item takes: a cover preview 3, a long info row 2 (it wraps, QA r3 flows M5: the
+ * font tip was cut), anything else 1.
+ */
+export const settingsItemRows = (it: SettingsItem, w = Infinity) => (it.preview !== undefined ? 3 : it.kind === "info" && width(it.label) > w ? 2 : 1)
 
 /**
  * §18 Settings panel: a §6.12 frame titled `⚙ Ajustes`; the sections as vertical tabs on the left
  * (the current one `accent`, with a raise fill while they have the focus), the section's items on
- * the right: ● / ○ choices with swatches or cover previews, [✓] toggles, › actions, captions.
+ * the right: ● / ○ choices with swatches or cover previews, [✓] toggles, › actions, captions. The
+ * items scroll (§6.14 bar at the right) when they don't fit: the selected one stays in view, and
+ * the last choice shows what's after it (QA r3 flows M5 / visual M5: the contrast captions).
+ * Returns the items' top row as drawn.
  */
-export function settingsPanel(ctx: Ctx, r: Rect, p: SettingsPanelProps): void {
+export function settingsPanel(ctx: Ctx, r: Rect, p: SettingsPanelProps): number {
   const { cv, tk } = ctx
   cv.coverImages(r)
   cv.fill(r.x, r.y, r.w, r.h, 0x20, tk.text, tk.panel)
   box(ctx, r, tk.accent, tk.panel)
-  cv.put(r.x + 2, r.y, ` ${ellipsize(p.title, r.w - 6)} `, tk.accent, tk.panel, BOLD)
+  // QA r3 visual M8: the icon in accent, 2 cells (a gear glyph overruns 1) and a blank cell after it.
+  let tx = cv.put(r.x + 2, r.y, " ", tk.accent, tk.panel)
+  if (p.iconName && r.w >= 16) {
+    tx += pixelIcon(ctx, tx, r.y, { name: p.iconName, size: "sm", fg: tk.accent, bg: tk.panel })
+    tx = cv.put(tx, r.y, " ", tk.accent, tk.panel)
+  }
+  tx = cv.put(tx, r.y, ellipsize(p.title, r.x + r.w - 4 - tx), tk.accent, tk.panel, BOLD)
+  cv.put(tx, r.y, " ", tk.accent, tk.panel)
   const secW = Math.min(20, Math.max(12, Math.floor(r.w * 0.3)))
   const top = r.y + 2
   const bottom = r.y + r.h - (p.hint ? 2 : 1)
@@ -220,18 +250,40 @@ export function settingsPanel(ctx: Ctx, r: Rect, p: SettingsPanelProps): void {
     hit(ctx, { x: r.x + 1, y, w: secW, h: 1 }, p.onSection(i))
   })
   for (let y = r.y + 1; y < r.y + r.h - 1; y++) cv.cell(r.x + secW + 1, y, 0x2502, tk.rule, tk.panel)
-  // Items.
+  // Items: their rows, then the window of them that fits.
   const ix = r.x + secW + 3
-  const iw = r.x + r.w - 2 - ix
-  let y = top
+  // The scrollbar a cell in from the border (as the keys overlay's), a cell after the items.
+  const iw = r.x + r.w - 4 - ix
+  const textW = (it: SettingsItem) => Math.max(1, iw - (it.kind === "info" ? 0 : 2))
+  const rows = p.items.map((it) => settingsItemRows(it, textW(it)))
+  const starts: number[] = []
+  let total = 0
+  for (const n of rows) {
+    starts.push(total)
+    total += n
+  }
+  const visible = Math.max(1, bottom - top)
+  const span = Math.max(0, total - visible)
+  let first = Math.max(0, Math.min(span, p.top ?? 0))
+  const sel = p.items[p.item] ? p.item : -1
+  if (sel >= 0 && p.focus === "items") {
+    // The selected item in view; the last selectable one shows everything after it too.
+    const lastPick = p.items.reduce((last, it, i) => (it.kind !== "info" && it.kind !== "caption" && !it.disabled ? i : last), -1)
+    if (sel === lastPick) first = span
+    else if (starts[sel]! < first) first = Math.max(0, starts[sel]! - (sel > 0 && p.items[sel - 1]!.kind === "caption" ? rows[sel - 1]! : 0))
+    else if (starts[sel]! + rows[sel]! > first + visible) first = starts[sel]! + rows[sel]! - visible
+  }
+  first = Math.max(0, Math.min(span, first))
+  if (p.onWheel) cv.hit(ix - 1, top, iw + 2, visible, () => undefined, false, undefined, p.onWheel)
   p.items.forEach((it, i) => {
-    const rows = settingsItemRows(it)
-    if (y + rows > bottom) return
+    const n = rows[i]!
+    const y = top + starts[i]! - first
+    if (starts[i]! < first || y + n > bottom) return
     const sel = i === p.item && p.focus === "items"
     const interactive = it.kind !== "info" && it.kind !== "caption" && !it.disabled
-    const st = interactive ? hov(ctx, { x: ix - 1, y, w: iw + 1, h: rows }, sel ? "hover" : "normal") : "normal"
+    const st = interactive ? hov(ctx, { x: ix - 1, y, w: iw + 1, h: n }, sel ? "hover" : "normal") : "normal"
     const fill = st === "hover" ? tk.raise : tk.panel
-    cv.fill(ix - 1, y, iw + 1, rows, 0x20, tk.text, fill)
+    cv.fill(ix - 1, y, iw + 1, n, 0x20, tk.text, fill)
     if (sel) cv.put(ix - 1, y, "▌", tk.accent, fill)
     const fg = it.disabled ? tk.disabled : it.kind === "caption" ? tk.text3 : it.kind === "info" ? tk.text2 : it.on ? tk.accent : tk.text
     let cx = ix
@@ -252,9 +304,17 @@ export function settingsPanel(ctx: Ctx, r: Rect, p: SettingsPanelProps): void {
           cv.cell(right + 1 + px, y + py, it.preview.ch[k]!, it.preview.fg[k]!, it.preview.bg[k]!)
         }
     }
-    cv.put(cx, y + (rows > 1 ? 1 : 0), ellipsize(it.label + (it.kind === "input" ? "▏" : ""), Math.max(1, right - cx)), fg, fill, it.on || it.kind === "caption" ? BOLD : 0)
-    if (interactive) hit(ctx, { x: ix - 1, y, w: iw + 1, h: rows }, p.onItem(i))
-    y += rows
+    const text = it.label + (it.kind === "input" ? "▏" : "")
+    const at = it.on || it.kind === "caption" ? BOLD : 0
+    if (it.kind === "info" && n === 2) {
+      // A long info row wraps to two (the second cut only if it's longer still).
+      const lines = wrap(text, Math.max(1, right - cx))
+      cv.put(cx, y, ellipsize(lines[0] ?? "", Math.max(1, right - cx)), fg, fill, at)
+      cv.put(cx, y + 1, ellipsize(lines.slice(1).join(" "), Math.max(1, right - cx)), fg, fill, at)
+    } else cv.put(cx, y + (n > 1 ? 1 : 0), ellipsize(text, Math.max(1, right - cx)), fg, fill, at)
+    if (interactive) hit(ctx, { x: ix - 1, y, w: iw + 1, h: n }, p.onItem(i))
   })
+  scrollbar(ctx, r.x + r.w - 3, top, visible, { top: first, visible, total, focused: p.focus === "items" })
   if (p.hint) cv.put(r.x + 2, r.y + r.h - 2, ellipsize(p.hint, r.w - 4), tk.text3, tk.panel)
+  return first
 }

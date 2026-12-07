@@ -420,8 +420,11 @@ function settingsOverlay(v: VM): void {
   const w = small ? v.W : 64
   const h = small ? v.H : 24
   const view = v.settings()
-  settingsPanel(v.ctx, { x: Math.floor((v.W - w) / 2), y: Math.floor((v.H - h) / 2), w, h }, {
+  o.top = settingsPanel(v.ctx, { x: Math.floor((v.W - w) / 2), y: Math.floor((v.H - h) / 2), w, h }, {
     title: view.title,
+    iconName: "settings",
+    top: o.top,
+    onWheel: v.on.settingsWheel,
     sections: view.sections,
     section: o.section,
     items: view.items,

@@ -70,7 +70,7 @@ export type Row =
 
 export type Overlay =
   | { kind: "help" }
-  | { kind: "settings"; section: number; item: number; focus: "sections" | "items"; hex: string | null }
+  | { kind: "settings"; section: number; item: number; focus: "sections" | "items"; hex: string | null; top?: number }
   | { kind: "menu"; items: MenuEntry[]; x: number; y: number; selected: number; title?: string; center?: boolean; quit?: boolean }
   | null
 
