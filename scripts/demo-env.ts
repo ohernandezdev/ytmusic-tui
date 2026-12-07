@@ -16,8 +16,9 @@ export async function demoEnv(): Promise<{ env: Record<string, string | undefine
   const audio = mkdtempSync(join(tmpdir(), "ytm-gh-audio-"))
   const song = join(audio, "song.webm")
   // Music-like dynamics (the waveform draws the song's loudness over time): pink noise that swells
-  // and falls in phrases of ~2 s, never silent (as a song), with a slower pulse inside them.
-  execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "anoisesrc=color=pink:amplitude=0.3:duration=600", "-af", "volume='0.3+0.7*pow(abs(sin(PI*t/2.1)),2)*(0.6+0.4*abs(sin(PI*t/0.9)))':eval=frame", "-c:a", "libopus", "-b:a", "128k", song])
+  // and falls in phrases of uneven height (two slow swells that never line up), never silent (as
+  // a song), with a faster pulse inside them.
+  execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "anoisesrc=color=pink:amplitude=0.3:duration=600", "-af", "volume='0.08+0.92*pow(abs(sin(PI*t/1.9)),1.5)*(0.35+0.65*abs(sin(PI*t/5.3+0.6)))*(0.85+0.15*abs(sin(PI*t/0.37)))':eval=frame", "-c:a", "libopus", "-b:a", "128k", song])
   const size = statSync(song).size
   const server = createServer((req, res) => {
     const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? "")

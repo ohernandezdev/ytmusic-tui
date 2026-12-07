@@ -234,55 +234,71 @@ function waveImage(ctx: Ctx, x: number, y: number, w: number, h: number, p: Wave
   const W = s.w
   const H = s.h
   const ink = inkOf(W, H)
-  const tailW = mini ? Math.round(W * 0.3) : 0
-  const pitch = mini ? 5 : Math.max(6, W / 50)
-  const barW = mini ? 2 : 3
-  const count = Math.max(1, Math.floor((W - tailW) / pitch))
-  // The last `count` samples, lightly smoothed (±1): 5–8 hills across, not 2–3 islands.
-  const span = 1
+  // The mini: grey dashes at both ends (the reference's), the bars between.
+  const headW = mini ? Math.round(W * 0.12) : 0
+  const tailW = mini ? Math.round(W * 0.25) : 0
+  // Judging #5: bars half their pitch wide (not a comb), about 45 across the Now Playing panel.
+  const pitch = mini ? 5 : Math.max(6, W / 46)
+  const barW = mini ? 2 : Math.max(3, Math.round(pitch * 0.5))
+  const count = Math.max(1, Math.floor((W - headW - tailW) / pitch))
+  // One sample a bar, lightly smoothed (±1): hills, every bar its own height.
   const at = (k: number) => {
     let sum = 0
     let wt = 0
-    for (let d = -span; d <= span; d++) {
+    for (let d = -1; d <= 1; d++) {
       const v = p.levels[k + d]
       if (v === undefined) continue
-      const g = Math.exp(-(d * d) / (span + 0.5))
+      const g = d === 0 ? 2 : 1
       sum += v * g
       wt += g
     }
     return wt ? sum / wt : 0
   }
   const vals: number[] = []
-  // A song's first seconds (fewer samples than bars) spread across the whole width; then it scrolls.
   for (let i = 0; i < count; i++) {
-    const k = n >= count ? n - count + i : Math.floor((i * n) / count)
-    vals.push(n > 0 ? at(k) : -1)
+    if (n === 0) vals.push(-1)
+    else if (n >= count) vals.push(at(n - count + i))
+    else {
+      // A song's first seconds (fewer samples than bars): interpolated across the width, so no
+      // two neighbours come out the same.
+      const f = (i * (n - 1)) / Math.max(1, count - 1)
+      const k = Math.floor(f)
+      vals.push(at(k) + (at(Math.min(n - 1, k + 1)) - at(k)) * (f - k))
+    }
   }
   const known = vals.filter((v) => v >= 0).sort((a, b) => a - b)
-  const p95 = known.length ? Math.max(0.02, known[Math.floor((known.length - 1) * 0.95)]!) : 1
+  const top = known.length ? Math.max(0.02, known[known.length - 1]!) : 1
   const lo = known.length ? known[Math.floor((known.length - 1) * 0.1)]! : 0
   const base = H - 2
-  const maxH = (mini ? 0.55 : 0.92) * (H - 3)
+  const maxH = (mini ? 0.42 : 0.94) * (H - 3)
   const disabled = p.state === "disabled"
+  // The quiet stub: wider than tall, so quiet stretches read as a dotted baseline.
+  const stub = Math.max(2, Math.min(barW * 0.6, maxH * 0.06))
   for (let i = 0; i < count; i++) {
     const v = vals[i]!
-    const cx = i * pitch + (pitch - barW) / 2
-    // The 95th percentile reaches 85 % of the height (the loudest few go higher, nothing clips
-    // flat); anything not silent stands at least 15 % (the reference's low bars between hills);
-    // only true silence (under 4 % of the 95th) is a baseline dot.
-    const silent = v < 0 || disabled || v < p95 * 0.04
-    const norm = Math.max(0, (v - lo * 0.5) / Math.max(0.01, p95 - lo * 0.5))
-    const level = silent ? 0 : Math.min(1, 0.15 + 0.7 * norm ** 1.4)
-    if (level < 0.06) {
-      // Quiet: the baseline's dot.
-      ink.rect(cx, base - 1.5, cx + barW, base + 0.5, 0.75)
-      continue
-    }
-    ink.rect(cx, base - Math.max(3, level * maxH), cx + barW, base + 0.5, level > 0.85 ? -1 : 0)
+    const cx = headW + i * pitch + (pitch - barW) / 2
+    // Only the loudest reaches the top; the rest falls off steeply to the stubs (the reference's
+    // low bars with tall, isolated peaks).
+    const silent = v < 0 || disabled || v < top * 0.04
+    const norm = Math.max(0, (v - lo * 0.6) / Math.max(0.01, top - lo * 0.6))
+    const hgt = silent ? stub : Math.max(stub, (0.06 + 0.94 * norm ** 1.3) * maxH)
+    ink.rect(cx, base - hgt, cx + barW, base + 0.5, hgt <= stub ? 0.7 : norm > 0.85 ? -1 : 0)
   }
-  // The mini's tail: a dashed baseline to the right edge.
-  for (let x0 = W - tailW; x0 < W - 3; x0 += 7) ink.rect(x0, base - 1, x0 + 4, base + 0.5, 0.8)
   ink.compose(s.rgba, ctx.tk, disabled ? 0 : 0.4, 2)
+  if (mini) {
+    // The dashes in text-3 (grey), over the composed panel.
+    const c = ctx.tk.text3
+    const dash = (x0: number) => {
+      for (let y = Math.round(base - 1); y <= Math.round(base); y++) for (let x = x0; x < Math.min(W, x0 + 4); x++) {
+        const o = (y * W + x) * 4
+        s.rgba[o] = (c >> 16) & 255
+        s.rgba[o + 1] = (c >> 8) & 255
+        s.rgba[o + 2] = c & 255
+      }
+    }
+    for (let x0 = 1; x0 < headW - 4; x0 += 7) dash(x0)
+    for (let x0 = W - tailW + 3; x0 < W - 3; x0 += 7) dash(x0)
+  }
   s.commit(place)
 }
 
