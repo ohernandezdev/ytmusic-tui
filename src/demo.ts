@@ -124,3 +124,134 @@ export class DemoMusic extends YTMusic {
     else if (!this.liked.some((t) => t.id === id)) this.liked.unshift(track ?? trackOf([id, id, "", "", 0]))
   }
 }
+
+/**
+ * Tests only (`YTM_OFFLINE=1` with `YTM_TEST_CLOCK=1` and `YTM_DEMO=1`): the demo account with an
+ * offline catalog made of the demo library, so a test daemon never asks YouTube for anything.
+ * Search matches words in a song's title or artists; a song's radio is the rest of the catalog in
+ * order; artists and albums are named by slugs (`UCoffline-daft-punk`, `MPREoffline-discovery`).
+ * Streams come from `YTM_TEST_STREAM_URL` (src/stream.ts).
+ */
+export const OFFLINE = DEMO && process.env.YTM_TEST_CLOCK === "1" && /^(1|true|yes)$/i.test(process.env.YTM_OFFLINE ?? "")
+
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+
+/** A catalog song: its first artist's and its album's offline ids. */
+function catalogTrack(row: Row): Track {
+  const t = trackOf(row)
+  return { ...t, thumb: "", artistId: `UCoffline-${slug(t.artists.split(",")[0]!.trim())}`, albumId: `MPREoffline-${slug(t.album)}` }
+}
+
+export class OfflineMusic extends DemoMusic {
+  private catalog(): Track[] {
+    const seen = new Set<string>()
+    const out: Track[] = []
+    for (const p of PLAYLISTS) {
+      for (const row of p.tracks) {
+        if (seen.has(row[0]) || !row[2]) continue
+        seen.add(row[0])
+        out.push(catalogTrack(row))
+      }
+    }
+    return out
+  }
+
+  override async accountName(): Promise<string> {
+    return DEMO_ACCOUNT
+  }
+
+  override async audioItags(): Promise<{ itag: number; bitrate: number }[]> {
+    return []
+  }
+
+  override async premiumOffered(): Promise<boolean> {
+    return false
+  }
+
+  override async hasLyrics(): Promise<boolean> {
+    return false
+  }
+
+  override async suggestions(): Promise<string[]> {
+    return []
+  }
+
+  override async search(query: string): Promise<Track[]> {
+    const words = slug(query).split("-").filter(Boolean)
+    if (!words.length) return []
+    const score = (t: Track) => words.filter((w) => slug(`${t.title} ${t.artists} ${t.album}`).split("-").includes(w)).length
+    return this.catalog()
+      .map((t) => ({ t, s: score(t) }))
+      .filter((x) => x.s > 0)
+      .sort((a, b) => b.s - a.s)
+      .map((x) => x.t)
+  }
+
+  override async searchGroups(query: string): Promise<import("./ytmusic.ts").SearchGroups> {
+    const songs = await this.search(query)
+    const albums = [...new Map(songs.map((t) => [t.albumId!, { id: t.albumId!, title: t.album, artist: t.artists.split(",")[0]!.trim(), year: "", thumb: "" }])).values()]
+    const artists = [...new Map(songs.map((t) => [t.artistId!, { id: t.artistId!, name: t.artists.split(",")[0]!.trim(), thumb: "" }])).values()]
+    return { songs, albums: albums.slice(0, 6), artists: artists.slice(0, 4) }
+  }
+
+  override async radio(id: string): Promise<{ self: Track | null; rest: Track[] }> {
+    const all = this.catalog()
+    const at = all.findIndex((t) => t.id === id)
+    const self = at >= 0 ? all[at]! : null
+    return { self, rest: [...all.slice(at + 1), ...all.slice(0, Math.max(0, at))].slice(0, 12) }
+  }
+
+  override async artistId(name: string): Promise<string | null> {
+    const key = slug(name)
+    return this.catalog().find((t) => t.artists.split(",").some((a) => slug(a) === key))?.artistId ?? null
+  }
+
+  override async artist(id: string, limit = 25): Promise<import("./ytmusic.ts").ArtistPage> {
+    const songs = this.catalog().filter((t) => t.artists.split(",").some((a) => `UCoffline-${slug(a)}` === id))
+    const name = songs[0]?.artists.split(",").find((a) => `UCoffline-${slug(a)}` === id)?.trim() ?? id
+    const albums = [...new Map(songs.map((t) => [t.albumId!, { id: t.albumId!, title: t.album, artist: name, year: "", thumb: "" }])).values()]
+    return { id, name, related: [], songs: songs.slice(0, limit), albums, thumb: "" }
+  }
+
+  override async albumByQuery(query: string): Promise<string | null> {
+    const [top] = await this.search(query)
+    return top?.albumId ?? null
+  }
+
+  override async playlist(id: string, kind: "playlist" | "album" = "playlist", limit = 500): Promise<PlaylistView> {
+    if (id.startsWith("MPREoffline-")) {
+      const tracks = this.catalog().filter((t) => t.albumId === id)
+      return { name: tracks[0]?.album ?? id, count: String(tracks.length), owner: tracks[0]?.artists.split(",")[0]!.trim() ?? "", kind: "album", thumb: "", tracks: tracks.slice(0, limit) }
+    }
+    const view = await super.playlist(id, kind, limit)
+    return { ...view, thumb: "", tracks: view.tracks.map((t) => ({ ...t, thumb: "" })) }
+  }
+
+  override async library(): Promise<PlaylistSummary[]> {
+    return (await super.library()).map((p) => ({ ...p, thumb: "" }))
+  }
+
+  override async home(): Promise<import("./ytmusic.ts").HomeSection[]> {
+    return PLAYLISTS.slice(1, 3).map((p) => ({
+      title: p.name,
+      items: p.tracks.map((row) => {
+        const t = catalogTrack(row)
+        return { kind: "song" as const, id: t.id, title: t.title, subtitle: t.artists, artist: t.artists, thumb: "", track: t }
+      }),
+    }))
+  }
+
+  override async moodsAndGenres(): Promise<{ title: string; section: string; browseId: string; params: string }[]> {
+    return []
+  }
+
+  override async categoryPlaylists(): Promise<{ id: string; title: string }[]> {
+    return []
+  }
+}

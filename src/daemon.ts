@@ -5,7 +5,7 @@ import { Analyzer, PcmStore, RATE, RING_SECONDS } from "./analysis.ts"
 import { ChartBuilder } from "./arcade/chart.ts"
 import { Art } from "./art.ts"
 import { cookieHeader } from "./auth.ts"
-import { DEMO, DemoMusic } from "./demo.ts"
+import { DEMO, DemoMusic, OFFLINE, OfflineMusic } from "./demo.ts"
 import { detectTier, type Tier } from "./tier.ts"
 import { clampVolume, configDir, cookiesPath, type EqState, hasCookies, loadState, saveState } from "./config.ts"
 import { afOf, MOOD_PRESETS, PRESETS } from "./eq.ts"
@@ -58,7 +58,7 @@ class Daemon {
   private clients = new Set<Socket>()
   private subscribers = new Set<Socket>()
   // The demo library plays without cookies, even when there are some.
-  private music = DEMO ? new DemoMusic(uiLang()) : new YTMusic(cookieHeader(), undefined, uiLang())
+  private music = OFFLINE ? new OfflineMusic(uiLang()) : DEMO ? new DemoMusic(uiLang()) : new YTMusic(cookieHeader(), undefined, uiLang())
   private cookies = !DEMO && hasCookies() ? cookiesPath() : null
   private tier: Tier | "unknown" = "unknown"
   // youtubei.js' direct URLs (and yt-dlp's) answer 403 to mpv past the first ~1 MB, signed in or
