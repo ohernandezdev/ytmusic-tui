@@ -1,13 +1,13 @@
 # ytm
 
+![ytm in Ghostty playing an NCS song: Now Playing with the cover art, then the terrain and spectrum visualizers full screen](docs/media/hero.gif)
+
 YouTube Music in the terminal: an amber-on-black player that adapts from a 160×48 desktop down to one line,
 a CLI, and an MCP server so your coding agent can DJ for you. It plays through `mpv`, with
 real-time visualizers driven by the actual audio, and builds mood queues from your own taste. It
 uses a fraction of what a browser tab does ([benchmark](docs/BENCHMARK.md)).
 
 Roadmap: [ROADMAP.md](ROADMAP.md)
-
-![ytm, Desktop layout](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/main/docs/screens/desktop-home-160x48.png)
 
 > **Unofficial.** ytm is not affiliated with, endorsed by or connected to Google or YouTube.
 > It uses YouTube Music's private web API and plays streams outside YouTube's player, so it
@@ -190,7 +190,11 @@ Panels toggle at any size and are remembered per layout: visualizer `Alt+V`, que
 sidebar `Alt+B`, hint bar `Alt+H`, equalizer `Alt+G`, or the Windows menu (`W`). `F` makes the
 visualizer fullscreen; `V` shows it over a layout that has no room for it.
 
-Screenshots (demo library): [`docs/screens/`](docs/screens/).
+| Desktop (160×48) | Mobile (56×28) | Neon | Magenta on Plum |
+|---|---|---|---|
+| ![Desktop layout: sidebar with moods and the Premium badge, Now Playing, the terrain visualizer, the queue with covers](docs/media/desktop.png) | ![Mobile layout: the cover, title, progress and transport, an icon nav](docs/media/mobile.png) | ![The Laptop layout with the Neon accent](docs/media/theme-neon.png) | ![The Laptop layout with the Magenta accent on the Plum background](docs/media/theme-magenta.png) |
+
+More screenshots (demo library): [`docs/screens/`](docs/screens/).
 
 ### Keys
 
@@ -266,6 +270,8 @@ The visualizers analyse the real audio: the daemon decodes the stream with ffmpe
 FFT at the playback clock and detects beats from the bass. Nothing animates when nothing plays: a
 paused player draws no frames.
 
+![The eight visualizers full screen, a second each: terrain, spectrum, waves, oscilloscope, mirror, radial, spectrogram and sun](docs/media/visualizers.gif)
+
 ### Arcade
 
 Arcade is a rhythm mode on the song that plays: its notes fall down lanes to a hit line, and you
@@ -280,7 +286,7 @@ press each lane's key as a note reaches it. With the player open and a song play
 - `ytm arcade calibrate`: tap along to a click and Arcade learns how late your audio arrives.
 - `ytm arcade scores`: your best result per song (score, combo, accuracy, grade, difficulty).
 
-![Arcade](docs/screens/arcade/arcade.gif)
+![Arcade: notes falling down the D F J K lanes, the combo rising, then the results card with the score and grade](docs/media/arcade.gif)
 
 ### Terminals and platforms
 
@@ -362,6 +368,8 @@ others use this shape):
 Then ask your agent for music ("put on something for debugging", "skip this", "louder"), or let
 it set a mood when work starts and ends.
 
+![Claude Code beside ytm: "ponme Heroes Tonight de Janji" plays it, then "baja a 35" lowers the volume](docs/media/chat-control.gif)
+
 The MCP server has one tool per player action (`ytm_play`, `ytm_next`, `ytm_queue_add`,
 `ytm_set_mood`, `ytm_queue_undo`, `ytm_open_artist`…), the same list as the keys and the CLI; the
 full table is in [skills/ytm-dj/SKILL.md](skills/ytm-dj/SKILL.md). When an agent picks the music,
@@ -384,6 +392,8 @@ queued songs stay in front of a mood's. The daemon enforces what agents may do:
 - Anything else (skip, pause, seek, volume, remove, clear, undo, shuffle, like, theme…) happens
   only when you asked the agent for it (`userAsked: true`).
 - `ytm dj off` (or `D`) turns agents into read-only observers.
+
+![A real Claude Code session beside ytm: three tests fail and the agent sets the debugging mood with its reason; ten minutes later it fixes the bug, the tests pass and it sets celebrate](docs/media/agent-dj.gif)
 
 Taste (top artists from your liked songs, playlists and local plays) and history stay on this
 machine, in `~/.local/state/ytm/`.
