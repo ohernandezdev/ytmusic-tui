@@ -15,9 +15,9 @@ masters/<name>-audio.json (the music audio.py builds: segments, cuts, a 400 ms f
   chat      Reset's first drop (clean source, a whole number of bars from 29.80) out where the
             cover changes, Otra Noche en Miami from its start (one intro bar), then its chorus
             live (82.68 → 93.34) where Claude's seek lands it.
-  agent-dj  the existing takes (masters/agent-dj-[123].mkv, unchanged footage); music laid at
-            normal speed under the sped-up parts: Reset's drop (debugging), Flower's drop (the
-            fix, over the 10-minute skip), Otra Noche en Miami's chorus (celebrate's song).
+  agent-dj  the take (masters/agent-dj-[12].mkv): Flower, then Reset and Otra Noche en Miami as
+            Claude queues them (CLAUDE.md); each song heard while it shows, at normal speed under
+            the sped-up parts, synced to the take where it plays in real time.
 """
 import json
 import sys
@@ -118,31 +118,70 @@ def chat() -> None:
 
 
 def agent_dj() -> None:
-    r0, r1 = bar("reset", 119.10), bar("reset", 132.12)
-    f0, f1 = bar("flower", 49.54), bar("flower", 64.78)
-    m0, m1 = bar("miami", 82.68), bar("miami", 88.00)
-    c1 = FADE + (r1 - r0)
-    c2 = c1 + (f1 - f0)
-    end = c2 + (m1 - m0)
-    # The take-3 footage (unchanged from the NCS cut): its real-time tail ends where the music
-    # changes; segment ends nudged so each lands on the crossfade (the speeds and labels stay).
-    p = [
-        {"file": "agent-dj-1.mkv", "start": 4.1, "end": 16.4, "speed": 4, "label": "×4"},
-        {"file": "agent-dj-1.mkv", "start": 16.4, "end": 46.5, "speed": 6, "label": "×6"},
-        {"file": "agent-dj-1.mkv", "start": 46.5, "end": None},
-        {"file": "agent-dj-2.mkv", "start": 2.1, "end": 10.2, "speed": 3, "label": "+10 min 37 s · ×3"},
-        {"file": "agent-dj-2.mkv", "start": 10.2, "end": 16.0, "speed": 3, "label": "×3"},
-        {"file": "agent-dj-2.mkv", "start": 16.0, "end": 33.5, "speed": 6, "label": "×6"},
-        {"file": "agent-dj-2.mkv", "start": 33.5, "end": None},
-        {"file": "agent-dj-3.mkv", "start": 5.9, "end": 7.4, "label": "+1 min 44 s"},
-        {"file": "agent-dj-3.mkv", "start": 7.4, "end": None},
+    """
+    The agent DJ take (agent-dj.ts): every song heard is the one on screen, picked by Claude from
+    the project's CLAUDE.md. Sped-up stretches get the same song at normal speed; real-time
+    stretches are synced to the take (its audio aligned to the clean sources).
+
+      seg 1  typing ×4, the tests ×3, Flower playing on ×N (Flower's drop under them), then
+             real time from where Reset (queued by Claude) starts: 3 bars from 0:00;
+      skip   +9 min… (the daemon's 10 minutes between agent changes), Reset playing on: the
+             fix ×4, Reset playing on ×N (Reset's main drop under them), to where it ends and
+             Otra Noche en Miami (queued by Claude) starts: its first bar, live;
+      skip   +1 min 20 s: the chorus, live (82.68 → 93.34).
+    """
+    ev = json.loads((M / "agent-dj-events.json").read_text())
+    f0 = bar("flower", 49.54)
+    fd = [d for d in downbeats("flower") if d >= f0 - 0.01]
+    # Reset's first bars: beat_this marks two phases; the one in step with the regular grid (29.80 =
+    # 64 beats from 0.02) is 0.02, 1.88, 3.74, 5.62.
+    r_end1 = bar("reset", 5.62)
+    rd = [d for d in downbeats("reset") if d >= 119.09]
+    m_intro, m0, m1 = bar("miami", 2.66), bar("miami", 82.68), bar("miami", 93.34)
+    # Song start times in each take (song time − take time = k).
+    k1 = song_offset("agent-dj-1.mkv", "reset", ev["seg1.reset"] + 8, span=4.0)
+    t_reset = 0.0 - k1  # take 1: Reset's first sample
+    k2 = song_offset("agent-dj-2.mkv", "miami", ev["seg2.miami"] + 85, span=6.0)
+    t_miami = 0.0 - k2  # take 2: Otra Noche en Miami's first sample
+    # Take 2's recording started 6 s before the end of the 10.5-min window counted from the
+    # agent's first change (agent-dj.ts): take-2 time 0 is take-1 time this.
+    t2_in_t1 = ev["seg1.queued"] + 630 - 6
+    a0, a1, b1 = ev["seg1.p1"], ev["seg1.sent"], 31.0  # typing, then the tests and the answer
+    e0, e1 = ev["seg2.resumed"] + 0.5, 21.0  # the resume, the prompt, the fix and the answer
+    # Flower: n bars from its drop under the sped-up seg 1, the last one ending where Reset starts.
+    la, lb = (a1 - a0) / 4, (b1 - a1) / 3
+    n = next(n for n in range(4, 12) if (FADE + fd[n] - fd[0]) - la - lb > 2.5)
+    c1 = FADE + fd[n] - fd[0]
+    sc = (t_reset - b1) / (c1 - la - lb)
+    c2 = c1 + r_end1
+    # Reset's drop: m bars under the sped-up seg 2, the last one ending where Miami starts.
+    le = (e1 - e0) / 4
+    m = next(m for m in range(3, 10) if rd[m] - rd[0] - le > 2.5)
+    c3 = c2 + rd[m] - rd[0]
+    sf = (t_miami - e1) / (c3 - c2 - le)
+    c4 = c3 + m_intro
+    end = c4 + (m1 - m0)
+    skip1 = (t2_in_t1 + e0) - (t_reset + r_end1)
+    skip2 = m0 - m_intro
+    fmt = lambda sec: f"+{int(sec // 60)} min {int(round(sec % 60))} s" if sec >= 60 else f"+{int(round(sec))} s"  # noqa: E731
+    parts = [
+        {"file": "agent-dj-1.mkv", "start": round(a0, 4), "end": round(a1, 4), "speed": 4, "label": "×4"},
+        {"file": "agent-dj-1.mkv", "start": round(a1, 4), "end": b1, "speed": 3, "label": "×3"},
+        {"file": "agent-dj-1.mkv", "start": b1, "end": round(t_reset, 4), "speed": round(sc, 6), "label": f"×{round(sc)}"},
+        {"file": "agent-dj-1.mkv", "start": round(t_reset, 4), "end": round(t_reset + r_end1, 4)},
+        {"file": "agent-dj-2.mkv", "start": round(e0, 4), "end": e1, "speed": 4, "label": f"{fmt(skip1)} · ×4"},
+        {"file": "agent-dj-2.mkv", "start": e1, "end": round(t_miami, 4), "speed": round(sf, 6), "label": f"×{round(sf)}"},
+        {"file": "agent-dj-2.mkv", "start": round(t_miami, 4), "end": round(t_miami + m_intro, 4)},
+        {"file": "agent-dj-2.mkv", "start": round(t_miami + m0, 4), "end": round(t_miami + m1, 4), "label": fmt(skip2)},
     ]
-    length = lambda q: (q["end"] - q["start"]) / q.get("speed", 1)  # noqa: E731
-    p[2]["end"] = round(p[2]["start"] + c1 - length(p[0]) - length(p[1]), 4)
-    p[6]["end"] = round(p[6]["start"] + (c2 - c1) - sum(length(q) for q in p[3:6]) - length(p[7]), 4)
-    p[8]["end"] = round(p[8]["start"] + (end - c2), 4)
-    segs = [{"song": "reset", "src": "songs/reset.wav", "offset": r0 - FADE}, {"song": "flower", "src": "songs/flower.wav", "offset": f0 - c1}, {"song": "miami", "src": "songs/miami.wav", "offset": m0 - c2}]
-    write("agent-dj", "05-agent-dj", p, segs, [0.0, c1, c2, end], "The NCS take's footage, real-time tails nudged so the cuts fall on the music's crossfades: Reset ends at the +10 min skip, Flower runs through the fix to celebrate's song, which starts on Otra Noche en Miami's chorus. Music at normal speed under the sped-up parts.")
+    segs = [
+        {"song": "flower", "src": "songs/flower.wav", "offset": fd[0] - FADE},
+        {"song": "reset", "src": "songs/reset.wav", "offset": -c1},
+        {"song": "reset", "src": "songs/reset.wav", "offset": rd[0] - c2},
+        {"song": "miami", "src": "songs/miami.wav", "offset": -c3},
+        {"song": "miami", "src": "songs/miami.wav", "offset": m0 - c4},
+    ]
+    write("agent-dj", "05-agent-dj", parts, segs, [0.0, c1, c2, c3, c4, end], f"The agent-dj.ts take: the songs Claude picked from CLAUDE.md, each heard while it shows. Flower ({n} bars from its drop) under seg 1 sped up ×4/×3/×{sc:.1f}; Reset live from 0:00 (3 bars); {fmt(skip1)} skip; Reset's main drop ({m} bars) under the fix ×4/×{sf:.1f}; Otra Noche en Miami live from 0:00 (1 bar), {fmt(skip2)} skip, its chorus live.")
 
 
 ASSETS = {"hero": hero, "arcade": arcade, "chat": chat, "agent-dj": agent_dj}

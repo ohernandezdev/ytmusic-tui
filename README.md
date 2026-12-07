@@ -397,7 +397,7 @@ queued songs stay in front of a mood's. The daemon enforces what agents may do:
   only when you asked the agent for it (`userAsked: true`).
 - `ytm dj off` (or `D`) turns agents into read-only observers.
 
-![A real Claude Code session beside ytm: three tests fail and the agent sets the debugging mood with its reason; ten minutes later it fixes the bug, the tests pass and it sets celebrate](docs/media/agent-dj.gif)
+![A real Claude Code session beside ytm: three tests fail and the agent queues the user's song for failing tests (MEUTE - Reset, from the project's CLAUDE.md); ten minutes later it fixes the bug, the tests pass and it queues the one for green (Bad Bunny - Otra Noche en Miami)](docs/media/agent-dj.gif)
 
 Taste (top artists from your liked songs, playlists and local plays) and history stay on this
 machine, in `~/.local/state/ytm/`.

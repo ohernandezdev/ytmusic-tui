@@ -11,8 +11,8 @@ Everything lands in `~/Videos/ytm-launch/` (deliverables) and `~/Videos/ytm-laun
 | `analyze.py` | Per song: beats and downbeats (beat_this), vocal activity (htdemucs' vocal stem), per-bar levels → `masters/songs/<key>.json`. |
 | `hero.ts` | Asset 2, two live takes: Reset (Now Playing, then a visualizer per bar), Flower In A Hurricane (the last three, back, ES→EN, Ámbar→Neón). Every change sent on a downbeat over the daemon's socket. |
 | `arcade.ts` | Asset 7: Arcade live on Reset's drop (ytm's demo autoplayer presses the notes); the round ends right after a downbeat, the results card shows. |
-| `agent-project.ts` | The throwaway project for the agent takes: a cart module with a wrong discount (3 of 5 tests fail), the ytm-dj skill in `.claude/skills`, a `.mcp.json` whose `ytm mcp` talks to the stage's daemon. |
-| `agent-dj.ts` | Asset 5: a real `claude` session (Sonnet) and ytm side by side. NCS warm-up (the local taste), DJ on, "run the tests" → `debugging`; the real 10-minute wait between agent changes; "fix it" → green → `celebrate`. |
+| `agent-project.ts` | The throwaway project for the agent takes: a cart module with a wrong discount (3 of 5 tests fail), the ytm-dj skill in `.claude/skills`, a `.mcp.json` whose `ytm mcp` talks to the stage's daemon, a CLAUDE.md with the user's music (a song for failing tests, one for green, one for deep work). |
+| `agent-dj.ts` | Asset 5: a real `claude` session (Sonnet) and ytm side by side; the project's CLAUDE.md names the user's songs per moment. Flower plays, DJ on, "run the tests" → Claude queues Reset; the real 10-minute wait between agent changes; "fix it" → green → Claude queues Otra Noche en Miami. |
 | `chat.ts` | Asset 6: "ponme Otra Noche en Miami de Bad Bunny desde el 1:22", then "baja a 35". |
 | `stills.ts` | Raw captures for assets 1, 4, 8 and 9 (badge states, Desktop close-up, Ghostty, Ptyxis, xterm, xterm.js). |
 | `compose.py` | Builds `01-cover.png`, `04-account-badge.png`, `08-real-images.png`, `09-terminals.png` from the raw stills. |
@@ -44,9 +44,9 @@ the grid, Playwright's chrome-headless-shell for xterm.js, Pillow, and a logged-
   Noche en Miami, Justice & Tame Impala - Flower In A Hurricane; excerpts of ≤ ~15 s per song per
   video, at a drop or the chorus. Every cut is a downbeat with no singing in its fade window
   (Flower's chorus has none at its exits, so it plays from its drop). Where a visualizer or the
-  Arcade reacts to the music, the music is the take's own; elsewhere (the agent DJ, whose mood
-  picks can't be limited to three songs) it's laid from the clean sources at normal speed under
-  sped-up footage. The stills and the agent DJ footage still show NCS releases (CREDITS.md).
+  Arcade reacts to the music, the music is the take's own; under sped-up footage (the agent DJ)
+  it's the song on screen, laid from its clean source at normal speed. In the agent DJ take
+  Claude picks the songs itself from the project's CLAUDE.md. The stills still show NCS art.
 - **Cue timing**: the recorded audio runs ~175 ms behind mpv's position (output and capture
   latency) while a ui action shows within a frame, so cues go 95 ms after the song clock's
   downbeat (`LEAD_MS`). A machine under heavy load delays the Now Playing repaint by over a second:
@@ -58,6 +58,7 @@ the grid, Playwright's chrome-headless-shell for xterm.js, Pillow, and a logged-
   one at a time through the clipboard; the rest is typed with xdotool.
 - **Agent etiquette is real**: the daemon allows one agent change per 10 min and the skill says so;
   Claude can't see the clock, so the second prompt says the time that passed. A pause never locks
-  the agent out, so the take pauses on an NCS track during the wait (what plays in the second part).
+  the agent out, so the take pauses Reset near its end during the wait: it ends during the second
+  segment and the song Claude queued then starts on camera.
 - **Sizes**: screen recordings of a terminal compress very well; even at CRF 1 some videos stay
   under 20 MB.
