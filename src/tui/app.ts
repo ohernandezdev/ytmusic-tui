@@ -306,6 +306,12 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       case "mood-refining":
         s.moodRefining = String(data.mood)
         break
+      case "mood-building":
+        // QA r2 Now Playing M10: an agent's mood takes a while: say so at once (the spinner on
+        // its sidebar row, a warn toast) until it lands (agent-action) or fails.
+        s.moodRefining = String(data.mood)
+        toast(t("toast.agentMoodBuilding", { mood: moodLabel(String(data.mood)) }), "agent", 60_000)
+        break
       case "mood-refined":
         if (s.moodRefining === data.mood) {
           s.moodRefining = null
@@ -329,6 +335,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       case "agent-action":
         // C5: what the agent did and why, undoable with U for 10 s.
         s.agentActed = true
+        if (data.mood && s.moodRefining === data.mood) s.moodRefining = null
         s.undoAt = performance.now()
         s.agentUndo = true
         if (data.mood) toast(data.reason ? t("toast.agentMoodWhy", { mood: moodLabel(data.mood), reason: localReason(String(data.reason)) }) : t("toast.agentMood", { mood: moodLabel(data.mood), n: data.added }), "agent", 5000)
@@ -339,7 +346,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         break
       case "agent-refused":
         // A refusal isn't the agent acting: only the toast.
-        toast(data.error === "dj-off" ? t("toast.agentRefusedDj") : t("toast.agentRefused"), "info")
+        // QA r2 Now Playing M4: each refusal in its own words ("you picked" only when you did).
+        toast(refusalText(String(data.error), String(data.cls ?? "")), "info")
         break
       case "error":
         toast(hasString(String(data.id)) ? t(data.id as StringId) : errorText(data.message), "error")
@@ -349,6 +357,18 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         break
     }
     redraw()
+  }
+
+  /** §6.13 an agent refusal's toast, per error and (asked-for changes) per what it wanted. */
+  function refusalText(error: string, cls: string): string {
+    if (error === "dj-off") return t("toast.agentRefusedDj")
+    if (error === "rate-limited") return t("toast.agentRefusedRate")
+    if (error === "reason-required") return t("toast.agentRefusedWhy")
+    if (error === "user-asked-required") {
+      const want: Record<string, StringId> = { "now-playing": "dj.want.nowPlaying", "user-queue": "dj.want.queue", account: "dj.want.account", settings: "dj.want.settings" }
+      return t("toast.agentRefusedAsk", { action: t(want[cls] ?? "dj.want.settings") })
+    }
+    return t("toast.agentRefused")
   }
 
   const moodLabel = (m: string) => (hasString(`mood.${m}`) ? t(`mood.${m}` as StringId) : m)

@@ -217,3 +217,49 @@ test("QA r2 M8: the keys overlay wraps a long description to a second row, never
   const cut = seen.filter((l) => /\p{L}…/u.test(l))
   assert.deepEqual(cut, [], "no description cut with …")
 })
+
+test("QA r2 Now Playing M4: each agent refusal says what happened", async () => {
+  await home()
+  await daemon.call("debug.advance", { ms: 21 * 60_000 })
+  const agent = (method: string, params: Record<string, unknown> = {}) => daemon.call(method, { ...params, source: "agent" }).catch(() => null)
+  await agent("next")
+  assert.equal(ytm.state.toast?.text, "◆ Agent wanted to change what plays · you didn't ask")
+  await agent("queue.add", { query: "kerala" })
+  assert.equal(ytm.state.toast?.text, "◆ Agent didn't say why")
+  await agent("queue.add", { query: "kerala", reason: "calm" })
+  await agent("queue.add", { query: "awake", reason: "calm" })
+  assert.equal(ytm.state.toast?.text, "◆ Agent waited: it changed the music recently")
+  await daemon.call("debug.advance", { ms: 11 * 60_000 })
+  await daemon.call("queue.add", { query: "nightcall" })
+  await agent("queue.add", { query: "awake", reason: "calm" })
+  assert.equal(ytm.state.toast?.text, "◆ Agent waited: you picked")
+})
+
+test("QA r2 Now Playing M6: an agent's mood reason stays on screen under the DJ row (sidebar, Tablet's Explore)", async () => {
+  await home()
+  ytm.state.agentActed = true
+  Object.assign(ytm.state.remote, { mood: "debugging", moodReason: "3 tests failing in auth", dj: true })
+  await tick()
+  const sidebar = app.screen().map((l) => [...l].slice(0, 28).join(""))
+  // The DJ row (◆ …) names the mood; its reason right under it.
+  const dj = sidebar.findIndex((l) => l.includes("◆"))
+  assert.ok(dj > 0, `the DJ row:\n${sidebar.join("\n")}`)
+  assert.match(sidebar[dj + 1]!, /“3 tests fail/)
+  await home(96, 30)
+  ytm.state.agentActed = true
+  Object.assign(ytm.state.remote, { mood: "debugging", moodReason: "3 tests failing in auth", dj: true })
+  ytm.run("view", { name: "explore" })
+  await tick()
+  assert.match(screen(), /“3 tests failing in auth”/)
+})
+
+test("QA r2 Now Playing M10: the player says at once that the agent is building a mood", async () => {
+  await home()
+  await daemon.call("debug.advance", { ms: 31 * 60_000 })
+  const pending = daemon.call("mood.set", { mood: "debugging", reason: "tests failing", source: "agent" }).catch((e: Error) => e)
+  await waitFor(() => /Agent is building Debugging/.test(ytm.state.toast?.text ?? ""), 1500, "the building toast")
+  await pending
+  // It landed (the agent's mood toast) or failed (the failure toast): never still "building".
+  await tick()
+  assert.ok(!/building/.test(ytm.state.toast?.text ?? ""), ytm.state.toast?.text)
+})

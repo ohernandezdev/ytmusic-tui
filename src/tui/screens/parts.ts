@@ -152,7 +152,10 @@ export function sidebar(v: VM, r: Rect): void {
     navItem(v.ctx, x, active ? y - 1 : y, w, { icon: icon(v.ctx, name), big: name, label: moodLabelOf(v, m), state: active ? "active" : hover(NAV.length + i) ? "hover" : "normal", on: v.on.mood(m) })
     y += 2
   })
-  if (v.s.agentActed && y <= sy - 2) djLine(v, inner.x, y, inner.w)
+  if (v.s.agentActed && y <= sy - 2) {
+    djLine(v, inner.x, y, inner.w)
+    if (y + 1 <= sy - 2) moodReasonLine(v, inner.x, y + 1, inner.w)
+  }
   const sActive = v.s.overlay?.kind === "settings"
   navItem(v.ctx, x, sActive ? sy - 1 : sy, w, { icon: icon(v.ctx, "settings"), big: "settings", label: t("settings.title"), state: sActive ? "active" : hover(NAV_SETTINGS) ? "hover" : "normal", on: v.on.act("settings") })
   // E3: a 2-row mini waveform, then "● YT Music" with the tier badge right-aligned on its row, and
@@ -182,6 +185,17 @@ function moodLabelOf(v: VM, m: string): string {
   const name = t(`mood.${m}` as StringId)
   if (v.s.moodRefining !== m) return name
   return `${name} ${"⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[Math.floor(v.ctx.now / 100) % 10]}`
+}
+
+/**
+ * §6.13 the mood's reason, under the DJ row (it names the active mood): `“{reason}”` in text-3,
+ * truncated. QA r2 Now Playing M6: it showed only in a 5 s toast, and nowhere for the coding moods
+ * the sidebar doesn't list.
+ */
+export function moodReasonLine(v: VM, x: number, y: number, w: number): void {
+  const r = v.s.remote
+  if (!r.dj || !r.mood || !r.moodReason) return
+  label(v.ctx, x + 2, y, { level: "caption", text: `“${localReason(r.moodReason)}”`, w: Math.max(1, w - 3) })
 }
 
 /** §6.13 the DJ row: playing / queued / off; idle shows the taste's size. */
@@ -795,6 +809,7 @@ export function contentPanel(v: VM, r: Rect, opts: { tabs: "all" | "short" | "no
   const body = { ...area, y: area.y + strip, h: area.h - strip }
   if (cur.id === "explore" && s.remote.dj !== undefined && s.agentActed) {
     djLine(v, body.x, body.y, body.w)
+    moodReasonLine(v, body.x, body.y + 1, body.w)
     body.y += 2
     body.h -= 2
   }

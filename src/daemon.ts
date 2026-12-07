@@ -336,7 +336,7 @@ class Daemon {
     if (source === "agent") {
       const d = decide(method, params, { dj: this.dj, now: this.now(), lastUserAction: this.lastUserAction, lastAgentChange: this.lastAgentChange, current: this.current })
       if (!d.ok) {
-        if (d.error !== "dj-off" || cls !== "read") this.emit("agent-refused", { error: d.error, method, mood: params.mood ?? null })
+        if (d.error !== "dj-off" || cls !== "read") this.emit("agent-refused", { error: d.error, method, cls, mood: params.mood ?? null })
         const data = { ...d.data, error: d.error } as Params
         if (typeof data.until === "string") data.until = new Date(Date.parse(data.until) - this.clockOffset).toISOString()
         throw new RpcError(POLICY_CODES[d.error] ?? -32005, d.message, data)
@@ -1136,6 +1136,20 @@ class Daemon {
     if (playing) exclude.add(playing.id)
     // §18: the user's mood starts at once; an agent's stays "after the current song".
     if (source === "user" && when === "now") return this.startMood(mood, reason, exclude)
+    if (source !== "agent") return this.buildMood(mood, params, source, userAsked, exclude)
+    // QA r2 Now Playing M10: the open player says at once that the agent builds a mood (it can
+    // take up to the budget), and says so when it fails.
+    this.emit("mood-building", { mood: mood.name, source })
+    return this.buildMood(mood, params, source, userAsked, exclude).catch((error: unknown) => {
+      this.emit("mood-failed", { mood: mood.name, source })
+      throw error
+    })
+  }
+
+  /** A mood resolved in full, then queued after the current song (an agent's, or `when: next`). */
+  private async buildMood(mood: Mood, params: Params, source: Source, userAsked: boolean, exclude: Set<string>): Promise<unknown> {
+    const when = params.when === "now" ? "now" : "next"
+    const reason = String(params.reason ?? "")
     // The caller waits for the whole answer (an MCP client gives it 60 s): the taste, when it has
     // to be built first, comes out of the resolution's budget.
     const started = performance.now()
