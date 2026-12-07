@@ -2247,6 +2247,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     visLastAsk = performance.now()
     call("vis.frame", visWanted)
       .then((v) => {
+        // C11: an answer that lands after the music paused (or the visualizer went) has nothing
+        // to move: no frame for it (a slow daemon's answer used to draw one paused frame).
+        if (!visWanted) return
         vis = v
         if (v.kbps) s.remote.kbps = v.kbps
         redraw()

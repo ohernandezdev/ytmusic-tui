@@ -3,6 +3,8 @@
  * terminal would show it (tui's test app). DESIGN.md §8 layouts, §11 keys and mouse, QA section A.
  */
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { after, before, test } from "node:test"
 import { createTestApp } from "tui"
 import { Client } from "../src/client.ts"
@@ -99,15 +101,29 @@ test("space pauses (mpv) and a paused screen draws 0 frames; space plays again",
   await waitFor(async () => (await mpv("pause")) === true, 5000, "mpv pause")
   await waitFor(() => ytm.state.remote.paused, 5000, "paused in the state")
   await sleep(700) // past the 400 ms release
-  app.settle()
-  const frames = ytm.frames()
-  for (let i = 0; i < 10; i++) {
-    await sleep(100)
-    app.settle()
+  try {
+    // A slow daemon (a loaded machine): the vis.frame the TUI asked before it drew the pause is
+    // answered after the baseline. Its answer must not draw (it drew one frame: 77 !== 76).
+    const pid = Number(readFileSync(join(process.env.YTM_RUNTIME_DIR!, "ytm.pid"), "utf8").trim())
+    process.kill(pid, "SIGSTOP")
+    let frames: number
+    try {
+      await sleep(60)
+      app.settle()
+      frames = ytm.frames()
+    } finally {
+      process.kill(pid, "SIGCONT")
+    }
+    for (let i = 0; i < 10; i++) {
+      await sleep(100)
+      app.settle()
+    }
+    assert.equal(ytm.frames(), frames, "frames drawn while paused")
+  } finally {
+    // Playing again whatever the assert said: the frame-time test below needs the music.
+    app.press("space")
+    await waitFor(async () => (await mpv("pause")) === false, 5000, "mpv playing")
   }
-  assert.equal(ytm.frames(), frames, "frames drawn while paused")
-  app.press("space")
-  await waitFor(async () => (await mpv("pause")) === false, 5000, "mpv playing")
 })
 
 test("frame p95 ≤ 8 ms at 160×48 while playing (visualizer on)", async () => {
