@@ -155,3 +155,26 @@ test("Now Playing H3: agents can't change Arcade's keys without userAsked, nor a
   assert.equal(ytm(["arcade", "keys", before]).code, 0)
   assert.equal(loadArcade().keys, before)
 })
+
+test("flows M3: library paging ends: `next` is null at the end, and total is what can be read", async () => {
+  const { ACTIONS } = await import("../src/actions/registry.ts")
+  const library = ACTIONS.find((a) => a.id === "library")!
+  // YouTube says "200" liked songs but hands out 185.
+  const all = Array.from({ length: 185 }, (_, i) => ({ id: `v${i}`, title: `Song ${i}`, artists: "A", album: "", duration: 100, thumb: "", year: "" }))
+  const call = async (method: string, p: Record<string, unknown> = {}) => (method === "playlist" ? { name: "Liked", count: "200", tracks: all.slice(0, Number(p.limit)) } : null)
+  const run = (offset: number, limit: number) => library.run({ call, source: "agent", via: "mcp" }, { what: "likes", offset, limit }) as Promise<{ total: number; next: number | null; items: unknown[] }>
+  const whole = await run(0, 200)
+  assert.deepEqual([whole.items.length, whole.total, whole.next], [185, 185, null])
+  const past = await run(195, 10)
+  assert.deepEqual([past.items.length, past.next], [0, null])
+  // An agent following `next` from the start reads 185 songs and stops.
+  let offset: number | null = 0
+  let read = 0
+  for (let pages = 0; offset !== null; pages++) {
+    assert.ok(pages < 10, "it ends")
+    const p = await run(offset, 50)
+    read += p.items.length
+    offset = p.next
+  }
+  assert.equal(read, 185)
+})

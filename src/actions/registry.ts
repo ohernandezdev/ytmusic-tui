@@ -686,9 +686,11 @@ export const ACTIONS: ActionDef[] = [
       const offset = Math.max(0, Math.floor(Number(a.offset ?? 0)) || 0)
       const limit = Math.min(200, Math.max(1, Math.floor(Number(a.limit ?? 50)) || 50))
       const what = a.what ?? (a.playlist ? "playlist" : "playlists")
+      // QA r3 flows M3: `next` is null once a page comes back short or empty (an agent following it
+      // looped on an empty page at the same offset).
       const page = <T,>(all: T[], total = all.length) => {
         const items = all.slice(offset, offset + limit)
-        return { offset, limit, total, next: offset + items.length < total ? offset + items.length : null, items }
+        return { offset, limit, total, next: items.length && offset + items.length < total ? offset + items.length : null, items }
       }
       if (what === "playlists") {
         const list = (await ctx.call("library")) as { id: string; name: string; count: string }[]
@@ -698,7 +700,10 @@ export const ACTIONS: ActionDef[] = [
       const view = await ctx.call("playlist", { id, kind: /^MPRE/.test(id) ? "album" : "playlist", limit: offset + limit })
       const tracks = (view.tracks as Track[]).map((t) => ({ id: t.id, title: t.title, artists: t.artists, album: t.album, duration: t.duration }))
       const stated = Number(String(view.count ?? "").replace(/[^\d]/g, ""))
-      return { what, id, name: view.name, ...page(tracks, Math.max(tracks.length, stated || 0)) }
+      // YouTube's count ("200", "200+") can be more than it hands out: when fewer came back than
+      // asked for, what came back is all there is.
+      const total = tracks.length < offset + limit ? tracks.length : Math.max(tracks.length, stated || 0)
+      return { what, id, name: view.name, ...page(tracks, total) }
     },
     format: (r) => {
       const head = r.what === "playlists" ? "Playlists" : `${r.name} [${r.id}]`
