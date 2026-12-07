@@ -1,6 +1,6 @@
 # Judging #5 fixes (FAIL 2.52)
 
-Coordinator msg_2252f921ce92. Judges: the owner's mockups
+Coordinator msg_2252f921ce92. Judges: the coordinator's round-5 judge files (outside the repo).
 
 ## Tasks
 

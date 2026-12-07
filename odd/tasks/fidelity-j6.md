@@ -1,6 +1,6 @@
 # Judging #6 margin fixes (PASS 2.67; one more pass closes the goal)
 
-Coordinator msg_bfc766531018. Judges: the owner's mockups
+Coordinator msg_bfc766531018. Judges: the coordinator's round-6 judge files (outside the repo).
 Surgical: only these; nothing that scored 3 changes.
 
 ## Tasks
@@ -19,4 +19,14 @@ Surgical: only these; nothing that scored 3 changes.
 
 ## Evidence
 
+- 6844656: all eight items, each checked 1:1 in Ghostty (wave/mini/tablet crops, cover corner
+  zoom, button edge pixels top = bottom (51,108,65), terrain crest ~78 %, laptop packed, Ahora
+  pill 230 px vs ref 228 px, amber 56×28 clock row clean, gallery hovers).
+- images-perf: 160×48 p95 5.8–6.3 ms, 250×80 6.4–6.7 ms (the big cover was evicted from a 4 MB
+  cache and remade every frame: 43 ms); memory test green with the 12 MB cache.
+- Suite: components, static, tui, icon-safe-area, kitty-store, arcade-tui, actions, memory green
+  (A32 flaky on real YouTube, green on rerun).
+
 ## Next step
+
+Regenerate, ff main, "Ready for judging #7".
