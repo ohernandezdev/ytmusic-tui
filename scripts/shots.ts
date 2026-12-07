@@ -168,9 +168,9 @@ try {
 {
   const { drawGallery, toAnsi } = await import("../src/ui/gallery.ts")
   const { Canvas } = await import("../src/ui/canvas.ts")
-  const { derive, MIDNIGHT, NEON } = await import("../src/ui/tokens.ts")
+  const { derive, DEFAULT_ACCENT, MIDNIGHT } = await import("../src/ui/tokens.ts")
   const cv = new Canvas()
-  const tk = derive(MIDNIGHT, NEON)
+  const tk = derive(MIDNIGHT, DEFAULT_ACCENT)
   const h = drawGallery(cv, tk, "unicode", 160, 400, 0)
   const rows = Math.min(h + 3, 64)
   drawGallery(cv, tk, "unicode", 160, rows, 0)

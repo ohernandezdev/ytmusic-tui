@@ -1,22 +1,22 @@
-╭─ ⚙ Ajustes ───────────────────────────────────────────────────────────────────╮
-│                    │                                                          │
-│▌ Apariencia        │ Fondo                                                    │
-│  Idioma            │ ● ██ Medianoche                                          │
-│  Iconos            │ ○ ██ Negro puro                                          │
-│  Imágenes          │ ○ ██ Azul profundo                                       │
-│  Visualizador      │ ○ ██ Ciruela                                             │
-│  DJ                │ ○ ██ Grafito                                             │
-│  Cuenta            │ ○ ██ Cálido                                              │
-│  Acerca de         │ › Personalizado… #070B09                                 │
-│                    │ Acento                                                   │
-│                    │ ● ██ Neón                                                │
-│                    │ ○ ██ Cian                                                │
-│                    │ ○ ██ Magenta                                             │
-│                    │ ○ ██ Ámbar                                               │
-│                    │ ○ ██ Álbum                                               │
-│                    │ › Personalizado… #39FF6A                                 │
-│                    │ Contraste sobre panel / raise:                           │
-│                    │ text 16.8 · text-2 8.3 / 7.7 · text-3 4.9 / 4.5          │
-│                    │ accent-dim 4.7 · on-accent 14.8                          │
-│                    │                                                          │
-╰───────────────────────────────────────────────────────────────────────────────╯
+╭━ ⚙ Ajustes ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╮
+┃                    │                                                          ┃
+┃▌ Apariencia        │ Fondo                                                    ┃
+┃  Idioma            │ ● ██ Medianoche                                          ┃
+┃  Iconos            │ ○ ██ Negro puro                                          ┃
+┃  Imágenes          │ ○ ██ Azul profundo                                       ┃
+┃  Visualizador      │ ○ ██ Ciruela                                             ┃
+┃  DJ                │ ○ ██ Grafito                                             ┃
+┃  Cuenta            │ ○ ██ Cálido                                              ┃
+┃  Acerca de         │ › Personalizado… #070B09                                 ┃
+┃                    │ Acento                                                   ┃
+┃                    │ ○ ██ Neón                                                ┃
+┃                    │ ○ ██ Cian                                                ┃
+┃                    │ ○ ██ Magenta                                             ┃
+┃                    │ ● ██ Ámbar                                               ┃
+┃                    │ ○ ██ Rojo                                                ┃
+┃                    │ ○ ██ Álbum                                               ┃
+┃                    │ › Personalizado… #FFB23D                                 ┃
+┃                    │ Bordes                                                   ┃
+┃                    │ ● Auto (lo mejor de este terminal)                       ┃
+┃                    │ ○ Fino                                                   ┃
+╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯

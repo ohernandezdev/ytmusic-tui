@@ -260,10 +260,10 @@ async function main(): Promise<number> {
         return 2
       }
       const { loadUi } = await import("./ui/settings.ts")
-      const { NEON } = await import("./ui/tokens.ts")
+      const { DEFAULT_ACCENT } = await import("./ui/tokens.ts")
       const { runGallery } = await import("./ui/gallery.ts")
       const ui = loadUi()
-      return runGallery(rest.slice(1), { bg: ui.bg, accent: ui.accent === "album" ? NEON : ui.accent, icons: ui.icons === "nerd" ? "nerd" : "unicode" })
+      return runGallery(rest.slice(1), { bg: ui.bg, accent: ui.accent === "album" ? DEFAULT_ACCENT : ui.accent, icons: ui.icons === "nerd" ? "nerd" : "unicode" })
     }
     case "help":
     case "--help":

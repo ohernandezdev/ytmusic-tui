@@ -51,11 +51,14 @@ const REFS: Record<string, Ref> = {
   tablet: { file: "ref-responsive.png", crop: [60, 442, 496, 312] },
   mobile: { file: "ref-responsive.png", crop: [616, 442, 268, 312] },
 }
+// The first is the default (Ámbar on Midnight since 2026-12-07): the plain np-* shots.
 const THEMES: [string, string, string][] = [
+  ["amber", "midnight", "amber-midnight"],
   ["neon", "midnight", "neon-midnight"],
   ["cyan", "deepBlue", "cyan-deepblue"],
   ["magenta", "plum", "magenta-plum"],
   ["amber", "graphite", "amber-graphite"],
+  ["red", "black", "red-black"],
 ]
 const SIZES: [number, number, string][] = [
   [160, 48, "desktop"],

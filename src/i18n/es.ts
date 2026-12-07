@@ -235,6 +235,7 @@ export const es: Record<StringId, string> = {
   "theme.accent.cyan": "Cian",
   "theme.accent.magenta": "Magenta",
   "theme.accent.amber": "Ámbar",
+  "theme.accent.red": "Rojo",
   "theme.accent.album": "Álbum",
   "theme.ratio": "{token} {ratio}:1",
   "lang.es": "Español",

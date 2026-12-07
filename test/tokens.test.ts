@@ -18,6 +18,10 @@ for (const bg of BG_PRESETS) {
       assert.ok(hueDistance(tk.warn, accent.hex) > 0 || accent.id !== "amber")
       if (accent.id === "amber") assert.equal(hex(tk.warn), "#FF5A8C")
       else assert.equal(hex(tk.warn), "#FFB23D")
+      // C13: error never collides with the accent's hue (Rojo moves it to #FF5ACD).
+      if (accent.id === "red") assert.equal(hex(tk.error), "#FF5ACD")
+      else assert.equal(hex(tk.error), "#FF5A5A")
+      assert.ok(hueDistance(tk.error, accent.hex) > 25 && hueDistance(tk.warn, accent.hex) > 25, `${hex(tk.error)} / ${hex(tk.warn)} near ${hex(accent.hex)}`)
     })
   }
 }
@@ -48,10 +52,43 @@ test("custom backgrounds and random accents still pass every rule (nudges)", () 
   }
 })
 
-test("C13: a red album accent moves error to #FF5ACD", () => {
-  const tk = derive(0x070b09, 0xec515d, { album: true })
-  assert.equal(hex(tk.error), "#FF5ACD")
-  assert.equal(hex(derive(0x070b09, 0xec515d).error), "#FF5A5A", "only in Album mode")
+test("C13: a red accent (album, preset or hex) moves error to #FF5ACD", () => {
+  assert.equal(hex(derive(0x070b09, 0xec515d, { album: true }).error), "#FF5ACD")
+  assert.equal(hex(derive(0x070b09, 0xec515d).error), "#FF5ACD", "a red hex too (2026-12-07)")
+  assert.equal(hex(derive(0x070b09, 0xff3b3b).error), "#FF5ACD", "the Rojo preset")
+  assert.equal(hex(derive(0x070b09, 0x3de7ff, { album: true }).error), "#FF5A5A", "far from red: unchanged")
+})
+
+test("Rojo: #FF3B3B, not YouTube's #FF0000, named in both languages", () => {
+  const red = ACCENT_PRESETS.find((a) => a.id === "red")!
+  assert.equal(hex(red.hex), "#FF3B3B")
+  assert.equal(es["theme.accent.red"], "Rojo")
+  assert.equal(en["theme.accent.red"], "Red")
+})
+
+test("a fresh config resolves to Ámbar on Midnight; a saved accent stays", async () => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs")
+  const { tmpdir } = await import("node:os")
+  const { join } = await import("node:path")
+  const { loadUi } = await import("../src/ui/settings.ts")
+  const { AMBER, DEFAULT_ACCENT, MIDNIGHT, NEON } = await import("../src/ui/tokens.ts")
+  const dir = mkdtempSync(join(tmpdir(), "ytm-fresh-"))
+  const saved = process.env.YTM_STATE
+  try {
+    process.env.YTM_STATE = join(dir, "state.json")
+    assert.equal(DEFAULT_ACCENT, AMBER)
+    const fresh = loadUi()
+    assert.equal(hex(fresh.accent as number), "#FFB23D")
+    assert.equal(fresh.bg, MIDNIGHT)
+    writeFileSync(process.env.YTM_STATE, JSON.stringify({ ui: { accent: NEON } }))
+    assert.equal(loadUi().accent, NEON, "an existing user's saved Neon")
+    writeFileSync(process.env.YTM_STATE, JSON.stringify({ ui: { accent: "neon" } }))
+    assert.equal(loadUi().accent, NEON, "a saved preset id")
+  } finally {
+    if (saved === undefined) delete process.env.YTM_STATE
+    else process.env.YTM_STATE = saved
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test("§9.4 album accent: brightest 40 %, saturation ≥ 0.55, lightness 0.55–0.70", () => {
@@ -66,7 +103,7 @@ test("§9.4 album accent: brightest 40 %, saturation ≥ 0.55, lightness 0.55–
   const [h, s, l] = toHsl(a)
   assert.ok(s >= 0.549 && l >= 0.549 && l <= 0.701, `${hex(a)} s=${s} l=${l}`)
   assert.ok(Math.abs(h - toHsl(0x3c5ac8)[0]) < 3)
-  assert.equal(albumAccent(new Uint8Array(400).fill(128), 0x070b09), null, "gray art → Neon fallback")
+  assert.equal(albumAccent(new Uint8Array(400).fill(128), 0x070b09), null, "gray art → null (the caller uses the default accent)")
 })
 
 test("C19: crossfades go through OKLab, not sRGB olive", () => {

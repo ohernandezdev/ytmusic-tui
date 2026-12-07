@@ -233,6 +233,7 @@ export const en = {
   "theme.accent.cyan": "Cyan",
   "theme.accent.magenta": "Magenta",
   "theme.accent.amber": "Amber",
+  "theme.accent.red": "Red",
   "theme.accent.album": "Album",
   "theme.ratio": "{token} {ratio}:1",
   "lang.es": "Español",

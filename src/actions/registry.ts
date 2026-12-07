@@ -751,7 +751,7 @@ export const ACTIONS: ActionDef[] = [
     label: "action.theme",
     group: "view",
     args: [{ name: "bg", type: "string", optional: true, flags: { "--bg": "" }, description: "midnight, black, deepBlue, plum, graphite, warm or #RRGGBB." },
-      { name: "accent", type: "string", optional: true, positional: true, description: "neon, cyan, magenta, amber, album or #RRGGBB." }, USER_ASKED],
+      { name: "accent", type: "string", optional: true, positional: true, description: "amber (the default), neon, cyan, magenta, red, album or #RRGGBB." }, USER_ASKED],
     keys: [],
     mouse: "Windows menu › Theme",
     cli: ["theme"],

@@ -35,7 +35,7 @@ import type { ArcadeView } from "../ui/components/arcade.ts"
 import { Surfaces } from "../ui/surface.ts"
 import { ratios, ACCENT_PRESETS, BG_PRESETS } from "../ui/tokens.ts"
 import type { SettingsItem } from "../ui/components/overlay.ts"
-import { albumAccent, BASIC_16, derive, NEON, quantize, ThemeFade, type Tokens } from "../ui/tokens.ts"
+import { albumAccent, BASIC_16, DEFAULT_ACCENT, derive, quantize, ThemeFade, type Tokens } from "../ui/tokens.ts"
 import type { AlbumSummary, ArtistPage, ArtistSummary, HomeSection, PlaylistSummary, PlaylistView, Track } from "../ytmusic.ts"
 import { type LayoutName, type Panel, PANELS, panelOn, pickLayout } from "./layout.ts"
 import { drawScreen } from "./screens/layouts.ts"
@@ -212,7 +212,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     if (ui.accent !== "album") return ui.accent
     const thumb = s.remote.track?.thumb
     const px = thumb ? art.rgba(thumb, 32) : null
-    return (px && albumAccent(px, ui.bg)) ?? NEON
+    return (px && albumAccent(px, ui.bg)) ?? DEFAULT_ACCENT
   }
   let accentNow = accentOf()
   const fade = new ThemeFade(derive(ui.bg, accentNow, { album: ui.accent === "album" }))

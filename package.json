@@ -54,7 +54,7 @@
     "shots": "node scripts/shots.ts docs/screens",
     "bench": "node scripts/bench.ts",
     "build:native": "scriptc build src/tui-native.ts -o ytm",
-    "prepack": "npm run build",
+    "prepare": "npm run build",
     "audit:public": "node scripts/audit-public.ts",
     "check:macos": "node scripts/check-platform.ts",
     "shots:ghostty": "node scripts/shots-ghostty.ts",

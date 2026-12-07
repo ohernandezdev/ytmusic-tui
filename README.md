@@ -1,6 +1,6 @@
 # ytm
 
-YouTube Music in the terminal: a neon player that adapts from a 160×48 desktop down to one line,
+YouTube Music in the terminal: an amber-on-black player that adapts from a 160×48 desktop down to one line,
 a CLI, and an MCP server so your coding agent can DJ for you. It plays through `mpv`, with
 real-time visualizers driven by the actual audio, and builds mood queues from your own taste. It
 uses a fraction of what a browser tab does ([benchmark](docs/BENCHMARK.md)).
@@ -105,6 +105,36 @@ audited but not yet tested on a Mac ([docs/PLATFORMS.md](docs/PLATFORMS.md)).
 Try it without an account: `YTM_DEMO=1 ytm` shows a made-up library (invented playlists of
 well-known songs) and plays without signing in.
 
+### Run it locally
+
+Every way below needs mpv, yt-dlp and ffmpeg: ytm uses your system's copies or fetches its own on
+first run, as above.
+
+From a checkout, without npx (Node runs the TypeScript sources directly):
+
+```console
+$ npm ci
+$ npm start                                  # the player (or: node src/main.ts)
+$ npm start -- doctor                        # any command after --
+$ node src/main.ts play "daft punk get lucky"
+$ node src/main.ts stop                      # stop the music and the daemon
+$ npm link                                   # a global ytm that runs this checkout
+$ npm unlink -g @ohernandezdev/ytm           # remove it
+```
+
+With npx, once it's on npm:
+
+```console
+$ npx @ohernandezdev/ytm
+$ npx @ohernandezdev/ytm doctor
+```
+
+Before that, from GitHub (the repo must be readable to you; npm builds `dist/` on install):
+
+```console
+$ npx github:ohernandezdev/ytmusic-tui doctor
+```
+
 ## Sign in and privacy
 
 ```console
@@ -136,7 +166,7 @@ ytm streams only: there is no download or offline feature.
 
 ## The player
 
-`ytm` opens the player. Its design is [docs/DESIGN.md](docs/DESIGN.md): one neon accent on a
+`ytm` opens the player. Its design is [docs/DESIGN.md](docs/DESIGN.md): one accent (amber by default) on a
 near-black background, rounded outlines, covers and visualizers bringing the color. Music plays in
 the daemon, so it keeps playing when the UI closes (`q` twice says so as it leaves). The UI is in
 Spanish by default; `ytm lang en` (or `ytm config set lang en`, or `YTM_LANG=en`) switches to
@@ -223,8 +253,8 @@ it off. Details: [docs/PLATFORMS.md](docs/PLATFORMS.md#6-media-keys).
 ### Theme, covers and visualizers
 
 The background (Midnight, Pure black, Deep blue, Plum, Graphite, Warm or any `#RRGGBB`) and the
-accent (Neon, Cyan, Magenta, Amber, Album: from the cover, or any hex) are yours: the Theme menu
-in `W`, or `ytm theme cyan --bg plum`. Every other color is derived and checked for contrast
+accent (Amber, the default; Neon, Cyan, Magenta, Red, Album: from the cover, or any hex) are yours:
+the Theme menu in `W`, or `ytm theme cyan --bg plum`. Every other color is derived and checked for contrast
 (the menu shows the ratios); changes crossfade in 300 ms.
 
 Covers draw as sextant blocks (2×3 pixels a cell; `ytm config set images half|octant|sextant|off`),
@@ -235,6 +265,22 @@ Nerd Font icons: `ytm config set icons nerd`.
 The visualizers analyse the real audio: the daemon decodes the stream with ffmpeg, runs a 2048-point
 FFT at the playback clock and detects beats from the bass. Nothing animates when nothing plays: a
 paused player draws no frames.
+
+### Arcade
+
+Arcade is a rhythm mode on the song that plays: its notes fall down lanes to a hit line, and you
+press each lane's key as a note reaches it. With the player open and a song playing, open it with
+`Shift+J`, from the `W` menu (Más on Mobile), or with `ytm arcade`.
+
+- Lanes: `D` `F` `J` `K`, or the arrows. `ytm arcade keys` shows the keys; `ytm arcade keys asdf`
+  sets four others (low to high).
+- Difficulty: `1` easy, `2` normal, `3` hard.
+- `Esc` leaves.
+- Mobile has 3 lanes.
+- `ytm arcade calibrate`: tap along to a click and Arcade learns how late your audio arrives.
+- `ytm arcade scores`: your best result per song (score, combo, accuracy, grade, difficulty).
+
+![Arcade](docs/screens/arcade/arcade.gif)
 
 ### Terminals and platforms
 

@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { isLang, type Lang, setLang } from "../i18n/index.ts"
 import { ensureConfigDir, statePath, stateWritable } from "../config.ts"
 import type { IconSet } from "./components/core.ts"
-import { ACCENT_PRESETS, BG_PRESETS, MIDNIGHT, NEON, parseHex } from "./tokens.ts"
+import { ACCENT_PRESETS, BG_PRESETS, DEFAULT_ACCENT, MIDNIGHT, parseHex } from "./tokens.ts"
 
 export type ImageSetting = "auto" | "kitty" | "sixel" | "iterm" | "octant" | "sextant" | "half" | "off"
 export const IMAGE_SETTINGS: ImageSetting[] = ["auto", "kitty", "sixel", "iterm", "octant", "sextant", "half", "off"]
@@ -29,7 +29,7 @@ export interface UiSettings {
   panels: Record<string, Record<string, boolean>>
 }
 
-export const UI_DEFAULTS: UiSettings = { bg: MIDNIGHT, accent: NEON, lang: "es", icons: "auto", images: "auto", viz: 0, frames: "auto", panels: {} }
+export const UI_DEFAULTS: UiSettings = { bg: MIDNIGHT, accent: DEFAULT_ACCENT, lang: "es", icons: "auto", images: "auto", viz: 0, frames: "auto", panels: {} }
 
 function readUi(): Record<string, unknown> {
   try {

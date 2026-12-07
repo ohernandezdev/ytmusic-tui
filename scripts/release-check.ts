@@ -1,7 +1,7 @@
 /**
  * `npm run release:check`: is this tree ready to publish? Exit 1 on any problem.
  *
- * 1. Package: `npm pack` (prepack builds dist/); the tarball holds only what runs.
+ * 1. Package: `npm pack` (prepare builds dist/; it also runs on a git install); the tarball holds only what runs.
  * 2. Fresh install: the tarball installed with `npm i -g` into a temporary prefix with a temporary
  *    HOME, nothing of this checkout on PATH. `ytm --version`, `--help` and `doctor` answer; the
  *    player opens in a pseudo-terminal (signed out, demo library, volume 0) and quits; `ytm mcp`

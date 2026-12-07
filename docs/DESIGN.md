@@ -49,11 +49,14 @@ The user picks `background` and `accent`. Everything else is derived. Changing e
 
 | Name | Hex |
 |---|---|
-| Neón / Neon (default) | `#39FF6A` |
+| Neón / Neon | `#39FF6A` |
 | Cian / Cyan | `#3DE7FF` |
 | Magenta | `#FF4FD8` |
-| Ámbar / Amber | `#FFB23D` |
+| Ámbar / Amber (default) | `#FFB23D` |
+| Rojo / Red | `#FF3B3B` (not YouTube's `#FF0000`) |
 | Álbum / Album | from the current cover (§9.4) |
+
+The default accent is Ámbar since 2026-12-07 (owner); a saved accent stays. The §3.2 "Default value" column is still the Neon reference.
 
 ### 3.2 Derived tokens (formulas; `mix(a,b,t)` = a·(1−t) + b·t in sRGB)
 
@@ -80,7 +83,7 @@ Contrast rules, checked whenever the theme changes. If a token fails, nudge its 
 
 Collision rules *(C13)*, applied after the formulas:
 - warn ≠ accent: when the accent's hue is within 25° of warn's (`#FFB23D`, e.g. the Ámbar preset, 1.0:1), `warn` becomes `#FF5A8C` (§16 #8).
-- error ≠ accent: in Album mode, when the accent's hue is within 25° of `error`'s, `error` becomes `#FF5ACD`, so a red cover never makes the whole UI read as an error.
+- error ≠ accent: when the accent's hue is within 25° of `error`'s (`#FF5A5A`: the Rojo preset, a red cover in Album mode, a red hex), `error` becomes `#FF5ACD`, so a red accent never makes the whole UI read as an error (2026-12-07; before, Album mode only).
 
 The Theme panel shows the measured ratios.
 
@@ -440,7 +443,7 @@ When accent = Album:
 - Take the cover's most saturated color among its 40% brightest pixels.
 - Clamp it to HSL saturation ≥ 0.55 and lightness 0.55–0.70.
 - Recompute every derived token, crossfading 300 ms per track change.
-- If contrast fails, fall back to Neon.
+- If contrast fails, fall back to the default accent (Ámbar).
 
 ## 10. Visualizers
 

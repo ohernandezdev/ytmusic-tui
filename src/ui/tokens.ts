@@ -35,7 +35,7 @@ export interface BgPreset {
   hex: number
 }
 export interface AccentPreset {
-  id: "neon" | "cyan" | "magenta" | "amber"
+  id: "neon" | "cyan" | "magenta" | "amber" | "red"
   hex: number
 }
 
@@ -55,9 +55,13 @@ export const ACCENT_PRESETS: AccentPreset[] = [
   { id: "cyan", hex: 0x3de7ff },
   { id: "magenta", hex: 0xff4fd8 },
   { id: "amber", hex: 0xffb23d },
+  { id: "red", hex: 0xff3b3b },
 ]
 
 export const NEON = 0x39ff6a
+/** §3.1: the default accent since 2026-12-07 (a fresh install; saved accents stay). */
+export const AMBER = 0xffb23d
+export const DEFAULT_ACCENT = AMBER
 export const MIDNIGHT = 0x070b09
 const WARN = 0xffb23d
 const ERROR = 0xff5a5a
@@ -192,7 +196,7 @@ export const CONTRAST_RULES: [TokenName, TokenName, number][] = [
 ]
 
 export interface DeriveOptions {
-  /** The accent came from album art (§9.4): the error rule of C13 applies. */
+  /** The accent came from album art (§9.4). */
   album?: boolean
 }
 
@@ -216,7 +220,8 @@ export function derive(bg: number, accent: number, options: DeriveOptions = {}):
     text3: nudgeAll(mix(text, bg, 0.52), [panel, raise], 4.5, bg),
     disabled: mix(text, bg, 0.72),
     warn: hueDistance(accent, WARN) <= 25 ? WARN_ALT : WARN,
-    error: options.album && hueDistance(accent, ERROR) <= 25 ? ERROR_ALT : ERROR,
+    // C13: any accent near error's hue (the Rojo preset, a red cover, a red hex) moves error.
+    error: hueDistance(accent, ERROR) <= 25 ? ERROR_ALT : ERROR,
     frame: desaturate(mix(bg, accent, 0.32), 0.45),
     activeFill: mix(bg, accent, 0.18),
     progressTrack: mix(bg, 0x46597a, 0.45),
@@ -306,7 +311,7 @@ export class ThemeFade {
 /**
  * §9.4: the album accent from RGBA pixels. The most saturated color among the 40 % brightest
  * pixels, clamped to saturation ≥ 0.55 and lightness 0.55–0.70. Null when no pixel has a hue, or
- * when the derived tokens fail a contrast rule (the caller falls back to Neon).
+ * when the derived tokens fail a contrast rule (the caller falls back to the default accent).
  */
 export function albumAccent(pixels: Uint8Array, bg: number): number | null {
   const n = Math.floor(pixels.length / 4)

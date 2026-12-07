@@ -173,8 +173,16 @@ window (keeps the window's own frame). Put them in `docs/screens/macos/` with th
 
 1. **Install.**
    ```sh
-   npm i -g @ohernandezdev/ytm      # or, from a checkout: npm link
+   npm i -g @ohernandezdev/ytm
    ```
+   Before the release the repo is private, so install from a checkout instead of `npm i -g`:
+   ```sh
+   brew install gh
+   gh auth login
+   gh repo clone ohernandezdev/ytmusic-tui ~/ytmusic-tui
+   cd ~/ytmusic-tui && npm ci && npm link
+   ```
+   To update it: `cd ~/ytmusic-tui && git pull && npm ci`.
    (Node must be ≥ 24: `node -v`.) Nothing else: ytm brings mpv, yt-dlp and ffmpeg
    (docs/PROVISIONING.md).
 2. **ytm's own tools** (the macOS builds in src/deps-manifest.ts: mpv.io's `macos-15-arm` /
