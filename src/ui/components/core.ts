@@ -224,6 +224,7 @@ export function box(ctx: Ctx, r: Rect, fg: number, bg: number): void {
   const x1 = r.x + r.w - 1
   const y1 = r.y + r.h - 1
   const e = edges(ctx)
+  cv.frame(r, "box")
   cv.cell(r.x, r.y, e.tl, fg, bg)
   cv.cell(x1, r.y, e.tr, fg, bg)
   cv.cell(r.x, y1, e.bl, fg, bg)

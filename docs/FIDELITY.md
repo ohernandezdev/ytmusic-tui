@@ -19,6 +19,32 @@ are for the judges; nothing here is self-judged.
 | Icon safe area | no glyph or icon in an icon's slot ± 1 cell, after hovering everything | `test/icon-safe-area.test.ts` |
 | Hover keeps icons (xterm.js + sixel) | 0 px changed after hovering every row and tab | `npm run check:xtermjs` |
 
+## Frame corners, every np-* capture
+
+Every outlined frame the TUI drew whole (box glyphs, shape images, buttons, the cover; the
+frames it lists in its marks, YTM_MARKS), each of its four corner cells on the Ghostty capture:
+the ink must reach both inner edges of the cell (the lines go on into the neighbours). 848 corners
+checked, 0 failing.
+
+| Capture | Frames | Corners | Result |
+|---|---|---|---|
+| np-128x40-en | 11 (3 box, 3 shape, 1 cover, 4 button) | 44 | pass |
+| np-128x40-es | 11 (3 box, 3 shape, 1 cover, 4 button) | 44 | pass |
+| np-160x48-en | 23 (6 box, 12 shape, 1 cover, 4 button) | 92 | pass |
+| np-160x48-es-amber-graphite | 23 (6 box, 12 shape, 1 cover, 4 button) | 92 | pass |
+| np-160x48-es-cyan-deepblue | 23 (6 box, 12 shape, 1 cover, 4 button) | 92 | pass |
+| np-160x48-es-magenta-plum | 23 (6 box, 12 shape, 1 cover, 4 button) | 92 | pass |
+| np-160x48-es | 23 (6 box, 12 shape, 1 cover, 4 button) | 92 | pass |
+| np-250x80-en | 23 (6 box, 12 shape, 1 cover, 4 button) | 92 | pass |
+| np-250x80-es | 23 (6 box, 12 shape, 1 cover, 4 button) | 92 | pass |
+| np-56x28-en | 3 (1 box, 1 cover, 1 button) | 12 | pass |
+| np-56x28-es-amber-graphite | 3 (1 box, 1 cover, 1 button) | 12 | pass |
+| np-56x28-es-cyan-deepblue | 3 (1 box, 1 cover, 1 button) | 12 | pass |
+| np-56x28-es-magenta-plum | 3 (1 box, 1 cover, 1 button) | 12 | pass |
+| np-56x28-es | 3 (1 box, 1 cover, 1 button) | 12 | pass |
+| np-96x30-en | 7 (1 box, 1 shape, 1 cover, 4 button) | 28 | pass |
+| np-96x30-es | 7 (1 box, 1 shape, 1 cover, 4 button) | 28 | pass |
+
 ## Sizes, ES (ref | ytm)
 
 ### Desktop 160×48

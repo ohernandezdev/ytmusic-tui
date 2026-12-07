@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 
@@ -53,7 +53,7 @@ export function isolate(name: string): { cleanup: () => Promise<void> } {
       }
       killDaemon(runtime)
       // YTM_TEST_LOGS=<dir>: the daemon's log survives the cleanup (as <name>.daemon.log).
-      if (process.env.YTM_TEST_LOGS) cpSync(join(state, "ytm", "daemon.log"), join(process.env.YTM_TEST_LOGS, `${name}.daemon.log`), { force: true, errorOnExist: false })
+      if (process.env.YTM_TEST_LOGS && existsSync(join(state, "ytm", "daemon.log"))) cpSync(join(state, "ytm", "daemon.log"), join(process.env.YTM_TEST_LOGS, `${name}.daemon.log`), { force: true, errorOnExist: false })
       for (const dir of [runtime, state, cache]) rmSync(dir, { recursive: true, force: true })
     },
   }

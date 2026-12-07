@@ -37,6 +37,7 @@ export function cover(ctx: Ctx, r: Rect, p: CoverProps): void {
       if (image) {
         cv.fill(r.x, r.y, r.w, r.h, 0x20, tk.text, tk.panel)
         cv.images.push({ ...r, image })
+        cv.frame(r, "cover")
         hit(ctx, r, p.on)
         return
       }

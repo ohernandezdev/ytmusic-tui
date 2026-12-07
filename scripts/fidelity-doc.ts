@@ -5,7 +5,7 @@
  * frame weight vs the "l" stem, the cover's share of Now Playing. Untested profiles are listed.
  */
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { ROOT } from "./demo-env.ts"
 
@@ -89,6 +89,73 @@ function cornerJoins(file: string, x: number, y: number, dx: number, dy: number)
   for (let i = 0; i < w; i++) if (ink(i, edgeY)) vert = true
   return horiz && vert
 }
+// ── Every frame's corners in every np-* capture (the TUI lists the frames it drew whole) ──────────
+/** A capture decoded once: RGB rows. */
+function raw(file: string): { w: number; h: number; b: Buffer } {
+  const { w, h } = size(file)
+  return { w, h, b: execFileSync("ffmpeg", ["-loglevel", "error", "-i", file, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { maxBuffer: 1 << 28 }) }
+}
+type Corner = "tl" | "tr" | "bl" | "br"
+/**
+ * A corner joins when its cell's ink (anything clearly off the background at the cell's outer
+ * corner) reaches both inner edges: the one toward the horizontal neighbour and the one toward the
+ * vertical one (the frame's lines go on there).
+ */
+function joins(img: { w: number; h: number; b: Buffer }, cw: number, ch: number, cx: number, cy: number, corner: Corner): boolean {
+  const x0 = Math.round(cx * cw)
+  const y0 = Math.round(cy * ch)
+  const x1 = Math.round((cx + 1) * cw) - 1
+  const y1 = Math.round((cy + 1) * ch) - 1
+  const px = (x: number, y: number) => {
+    const i = (Math.min(img.h - 1, Math.max(0, y)) * img.w + Math.min(img.w - 1, Math.max(0, x))) * 3
+    return [img.b[i]!, img.b[i + 1]!, img.b[i + 2]!]
+  }
+  const left = corner === "tl" || corner === "bl"
+  const top = corner === "tl" || corner === "tr"
+  const bg = px(left ? x0 : x1, top ? y0 : y1)
+  const ink = (x: number, y: number) => {
+    const c = px(x, y)
+    return Math.max(Math.abs(c[0]! - bg[0]!), Math.abs(c[1]! - bg[1]!), Math.abs(c[2]! - bg[2]!)) > 18
+  }
+  const edgeX = left ? x1 : x0
+  const edgeY = top ? y1 : y0
+  let horiz = false
+  let vert = false
+  for (let y = y0; y <= y1 && !horiz; y++) horiz = ink(edgeX, y)
+  for (let x = x0; x <= x1 && !vert; x++) vert = ink(x, edgeY)
+  return horiz && vert
+}
+const cornerRows: string[] = []
+let cornersChecked = 0
+let cornerFailures: string[] = []
+for (const f of readdirSync(SHOTS).filter((n) => /^np-.*\.marks\.json$/.test(n)).sort()) {
+  const name = f.replace(/\.marks\.json$/, "")
+  const png = join(SHOTS, `${name}.png`)
+  const m = JSON.parse(readFileSync(join(SHOTS, f), "utf8")) as { cols: number; rows: number; frames?: (Rect & { kind: string })[] }
+  if (!existsSync(png) || !m.frames) continue
+  const img = raw(png)
+  const cw = img.w / m.cols
+  const ch = img.h / m.rows
+  const seen = new Set<string>()
+  let n = 0
+  const fails: string[] = []
+  const kinds = new Map<string, number>()
+  for (const fr of m.frames) {
+    const k = `${fr.x},${fr.y},${fr.w},${fr.h}`
+    if (seen.has(k)) continue
+    seen.add(k)
+    kinds.set(fr.kind, (kinds.get(fr.kind) ?? 0) + 1)
+    const corners: [Corner, number, number][] = [["tl", fr.x, fr.y], ["tr", fr.x + fr.w - 1, fr.y], ["bl", fr.x, fr.y + fr.h - 1], ["br", fr.x + fr.w - 1, fr.y + fr.h - 1]]
+    for (const [c, x, y] of corners) {
+      n++
+      if (!joins(img, cw, ch, x, y, c)) fails.push(`${fr.kind} ${fr.w}×${fr.h} at ${fr.x},${fr.y} ${c}`)
+    }
+  }
+  cornersChecked += n
+  cornerFailures = cornerFailures.concat(fails.map((x) => `${name}: ${x}`))
+  cornerRows.push(`| ${name} | ${seen.size} (${[...kinds].map(([k, v]) => `${v} ${k}`).join(", ")}) | ${n} | ${fails.length ? `FAIL ${fails.length}: ${fails.slice(0, 3).join("; ")}` : "pass"} |`)
+}
+
 const checks: string[] = []
 const np = marks.marks.E4
 if (np) {
@@ -185,6 +252,17 @@ ${checks.join("\n")}
 | Icon safe area | no glyph or icon in an icon's slot ± 1 cell, after hovering everything | \`test/icon-safe-area.test.ts\` |
 | Hover keeps icons (xterm.js + sixel) | 0 px changed after hovering every row and tab | \`npm run check:xtermjs\` |
 
+## Frame corners, every np-* capture
+
+Every outlined frame the TUI drew whole (box glyphs, shape images, buttons, the cover; the
+frames it lists in its marks, YTM_MARKS), each of its four corner cells on the Ghostty capture:
+the ink must reach both inner edges of the cell (the lines go on into the neighbours). ${cornersChecked} corners
+checked, ${cornerFailures.length} failing.
+
+| Capture | Frames | Corners | Result |
+|---|---|---|---|
+${cornerRows.join("\n")}
+
 ## Sizes, ES (ref | ytm)
 
 ${size2.map(([t, n]) => (existsSync(join(OUT, `${n}.png`)) ? `### ${t}\n\n![${t}](fidelity/${n}.png)\n` : `### ${t}\n\n(capture pending)\n`)).join("\n")}
@@ -216,3 +294,5 @@ Konsole, Alacritty, tmux, Warp, iTerm2, real Terminal.app, Windows Terminal, the
 `
 writeFileSync(join(ROOT, "docs", "FIDELITY.md"), doc)
 console.log(`docs/FIDELITY.md: ${ELEMENT_SPEC.length} elements, ${checks.length} measured checks`)
+console.log(`frame corners: ${cornersChecked} checked, ${cornerFailures.length} failing`)
+for (const f of cornerFailures) console.log(`  ${f}`)

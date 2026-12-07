@@ -88,6 +88,7 @@ function boxedPixel(ctx: Ctx, x: number, y: number, w: number, h: number, p: But
     if (image) {
       ctx.cv.fill(x, y, w, h, 0x20, s.fg, bg)
       ctx.cv.images.push({ x, y, w, h, image })
+      ctx.cv.frame({ x, y, w, h }, "button")
       ctx.cv.iconSlots.push({ x: x + 1, y, w: w - 2, h })
       hit(ctx, { x, y, w, h }, state === "disabled" ? undefined : p.on)
       return

@@ -117,6 +117,7 @@ export function shapeBox(ctx: Ctx, r: Rect, s: ShapeStyle, hole?: { x: number; w
       }),
     )
     if (images.every((im) => im)) {
+      cv.frame(r, "shape")
       slices.forEach(([, sr], i) => {
         cv.fill(sr.x, sr.y, sr.w, sr.h, 0x20, s.outer, s.outer)
         cv.images.push({ ...sr, image: images[i]! })

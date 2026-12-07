@@ -111,6 +111,8 @@ class Daemon {
   private playStarted = 0
   private playSource: Source = "user"
   private playSerial = 0
+  /** The play (serial) that is already a retry of a failed start: it gets no second one. */
+  private retriedSerial = -1
   // Bumped by every call that replaces the queue: a late automix doesn't land on a newer queue.
   private querySerial = 0
   private prefetchedNext = ""
@@ -150,6 +152,16 @@ class Daemon {
             this.setFault("audio")
             this.finishTrack(false)
             this.player.stop().catch(() => undefined)
+            return
+          }
+          // The song failed as it started (a stale or refused stream URL, a network blip): once,
+          // a fresh URL and the same song again, before skipping the user's pick.
+          const track = this.current >= 0 ? this.queue[this.current] : undefined
+          if (track && this.retriedSerial !== this.playSerial && this.player.position() < 3) {
+            log(`retry ${track.id} with a fresh stream URL`)
+            this.streams.forget(track.id)
+            this.retriedSerial = this.playSerial + 1
+            this.playIndex(this.current)
             return
           }
         }

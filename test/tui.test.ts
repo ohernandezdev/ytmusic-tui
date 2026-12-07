@@ -76,11 +76,14 @@ test("A32 search shows Artists, Songs and Albums; Enter plays the song (mpv time
   await waitFor(() => ytm.state.search.songs.length > 0 && screen().includes("Get Lucky"), 15_000, "results")
   assert.match(screen(), /Songs/)
   assert.equal(ytm.state.focus, "list", "the results take the keys")
+  // Live YouTube ranks the songs differently from run to run: Enter plays the selected one (the
+  // first song row), whichever it is.
+  const picked = ytm.state.search.songs[0]!
   const started = performance.now()
   app.press("enter")
   await waitFor(async () => ((await mpv("time-pos")) as number) > 1, 20_000, "audio")
   console.log(`Enter→audio: ${Math.round(performance.now() - started)} ms`)
-  await waitFor(() => /Get Lucky/.test(ytm.state.remote.track?.title ?? ""), 5000, `the track in the state (${ytm.state.remote.track?.title})`)
+  await waitFor(() => ytm.state.remote.track?.id === picked.id, 5000, `the selected song in the state (${picked.title}; playing ${ytm.state.remote.track?.title})`)
   await tick(200)
   assert.match(screen(), /Now playing/)
 })

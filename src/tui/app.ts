@@ -2536,7 +2536,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     // Screenshot runs (YTM_MARKS): the element rects for the fidelity crops, when they change.
     if (MARKS) {
       // …and every image's cells (icons, buttons, covers): the resize check looks for ink in each.
-      const json = JSON.stringify({ cols: W, rows: H, marks: Object.fromEntries(canvas.marks), images: canvas.images.map(({ x, y, w, h }) => ({ x, y, w, h })) })
+      const json = JSON.stringify({ cols: W, rows: H, marks: Object.fromEntries(canvas.marks), images: canvas.images.map(({ x, y, w, h }) => ({ x, y, w, h })), frames: canvas.frames })
       if (json !== marksWritten) {
         marksWritten = json
         try {

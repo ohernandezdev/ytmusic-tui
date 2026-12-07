@@ -96,6 +96,11 @@ export class Canvas {
    * checked against them: nothing else draws in a slot or the cell on each side of it.
    */
   iconSlots: { x: number; y: number; w: number; h: number }[] = []
+  /**
+   * Every outlined frame drawn whole this frame (box glyphs, shape images, buttons, the cover):
+   * FIDELITY.md checks each corner joins on the capture. Drawn nowhere.
+   */
+  frames: { x: number; y: number; w: number; h: number; kind: string }[] = []
   /** Named element rects (FIDELITY.md crops, E1–E22): drawn nowhere. */
   marks = new Map<string, { x: number; y: number; w: number; h: number }>()
   /** Sharp images (kitty graphics), placed after the cells in flush. */
@@ -126,11 +131,17 @@ export class Canvas {
     return r.x >= c[0]! && r.y >= c[1]! && r.x + r.w <= c[2]! && r.y + r.h <= c[3]!
   }
 
+  /** Records an outlined frame drawn whole (the corner check); nothing when it's clipped. */
+  frame(r: { x: number; y: number; w: number; h: number }, kind: string): void {
+    if (r.w >= 2 && r.h >= 2 && this.inClip(r)) this.frames.push({ x: r.x, y: r.y, w: r.w, h: r.h, kind })
+  }
+
   /** An overlay covers `r`: the images drawn under it so far go (they'd show on top of it). */
   coverImages(r: { x: number; y: number; w: number; h: number }): void {
     const outside = (im: { x: number; y: number; w: number; h: number }) => im.x + im.w <= r.x || im.x >= r.x + r.w || im.y + im.h <= r.y || im.y >= r.y + r.h
     this.images = this.images.filter(outside)
     this.iconSlots = this.iconSlots.filter(outside)
+    this.frames = this.frames.filter(outside)
   }
 
   /** Clears bold on cells whose text color is one of `colors` (16-color terminals brighten it). */
@@ -144,6 +155,7 @@ export class Canvas {
     this.clusters.clear()
     this.images = []
     this.iconSlots = []
+    this.frames = []
     this.marks.clear()
     this.hits = []
     this.regions = []

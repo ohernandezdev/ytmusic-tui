@@ -60,6 +60,11 @@ export class Streams {
     return url
   }
 
+  /** Drops a video's URL (it failed to play): the next `url` resolves a fresh one. */
+  forget(id: string): void {
+    this.known.delete(id)
+  }
+
   /** Whether the URL is resolved or on its way. */
   has(id: string): boolean {
     return this.known.has(id)
