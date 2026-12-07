@@ -305,7 +305,7 @@ export function terrainMesh(
     const k = Math.max(0, Math.min(1, (z - ZM - 0.6) / ((peakZ - ZM - 0.6) || 1)))
     const rise = k * k * (3 - 2 * k)
     const fall = z > peakZ ? 1 - 0.2 * ((z - peakZ) / (ZF - peakZ)) : 1
-    return hmax * rise * fall * mountainEnvelope(u) * (0.78 + 0.17 * Math.min(1, music(u, z) * 1.6))
+    return hmax * rise * fall * mountainEnvelope(u, z) * (0.78 + 0.17 * Math.min(1, music(u, z) * 1.6))
   }
   const sky = new Float32Array(W).fill(H)
   const plot = (x0: number, y0: number, x1: number, y1: number, level: number) => seg(x0, y0, x1, y1, level, sky)
@@ -504,12 +504,32 @@ function terrainImage(ctx: Ctx, r: Rect, s: Surface, motion: TerrainMotion): voi
   s.commit(place)
 }
 
-/** E18's skyline: peaks near both sides, a lower range in the middle (0 … 1 across). */
-function mountainEnvelope(u: number): number {
-  const g = (c: number, w: number) => Math.exp(-(((u - c) / w) ** 2))
-  // Judging #4 QA: distinct peaks over a flat grid (two big ones at the sides, a smaller one in
-  // the middle, low foothills at the edges), not a rolling surface: the valleys go down to the floor.
-  return Math.min(1, 0.02 + 0.98 * g(0.21, 0.1) + 0.98 * g(0.79, 0.1) + 0.55 * g(0.5, 0.075) + 0.18 * g(0.02, 0.05) + 0.2 * g(0.98, 0.05))
+/**
+ * E18's skyline (0 … 1 across): a range, not a function plot (judging #5): a tall peak left, a
+ * slightly lower one right, a smaller middle one, each with its own width and uneven slopes,
+ * shoulders and secondary ridges beside them, and some roughness along the crests. The valleys
+ * still go down to the floor. `z` shifts and varies it a little with depth (layered ridges).
+ */
+export function mountainEnvelope(u: number, z = 0): number {
+  const v = u + 0.012 * Math.sin(z * 1.7 + 0.5)
+  // A peak with different slopes left (wl) and right (wr) of its center.
+  const pk = (c: number, h: number, wl: number, wr: number) => {
+    const d = (v - c) / (v < c ? wl : wr)
+    return h * Math.exp(-d * d)
+  }
+  const ridge = Math.max(
+    pk(0.2, 1, 0.075, 0.12),
+    pk(0.295, 0.5, 0.03, 0.045),
+    pk(0.47, 0.52, 0.055, 0.085),
+    pk(0.565, 0.34, 0.03, 0.04),
+    pk(0.76, 0.86, 0.11, 0.07),
+    pk(0.855, 0.56, 0.035, 0.03),
+    pk(0.025, 0.2, 0.04, 0.05),
+    pk(0.975, 0.24, 0.04, 0.04),
+  )
+  // Roughness: small, incommensurate ripples, stronger high up (crests), none on the floor.
+  const rough = 1 + (0.07 * Math.sin(v * 53 + 1.3) + 0.05 * Math.sin(v * 97 + 0.4) + 0.035 * Math.sin(v * 181 + z * 0.9)) * Math.min(1, ridge * 2)
+  return Math.min(1, 0.02 + 0.98 * ridge * rough * (0.93 + 0.07 * Math.sin(z * 2.3 + v * 9)))
 }
 
 /** The sidebar's mini spectrum: 1 row of eighth blocks in `accent`; silence is `▁` in `rule`. */
