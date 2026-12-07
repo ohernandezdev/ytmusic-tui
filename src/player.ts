@@ -286,6 +286,17 @@ export class Player {
     if (this.socket) await this.send(["stop"])
   }
 
+  /**
+   * Pauses or plays, and says so as soon as mpv has answered: its property event comes later (on a
+   * busy machine, late enough that MPRIS' Stop reported Paused and status said playing).
+   */
+  async setPaused(paused: boolean): Promise<void> {
+    await this.send(["set_property", "pause", paused])
+    if (this.paused === paused) return
+    this.paused = paused
+    this.events.onChange()
+  }
+
   async togglePause(): Promise<void> {
     if (!this.socket) return
     await this.send(["cycle", "pause"])

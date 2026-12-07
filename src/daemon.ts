@@ -441,7 +441,7 @@ class Daemon {
         return { index }
       }
       case "pause":
-        await this.player.send(["set_property", "pause", true]).catch(() => undefined)
+        await this.player.setPaused(true).catch(() => undefined)
         if (source === "user") this.userPaused = true
         return this.statusPayload()
       case "resume":
@@ -454,7 +454,7 @@ class Daemon {
           this.playIndex(0)
           return this.statusPayload()
         }
-        await this.player.send(["set_property", "pause", !resuming]).catch(() => undefined)
+        await this.player.setPaused(!resuming).catch(() => undefined)
         if (source === "user") this.userPaused = !resuming
         return this.statusPayload()
       }

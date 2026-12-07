@@ -160,3 +160,16 @@ test("flows M1: removing the playing row names the key that removes it (Del), an
   app.press("delete")
   await waitFor(async () => (await daemon.call("status")).track?.id !== before, 5000, "the playing song removed")
 })
+
+test("first run M6: pause, resume and toggle report the state they leave (CLI text and --json)", async () => {
+  await fresh()
+  await waitFor(async () => (await daemon.call("status")).playing === true, 10_000, "playing")
+  const seen: string[] = []
+  for (let i = 0; i < 5; i++) {
+    seen.push(cli(["pause"]).stdout.split(":")[0]!)
+    seen.push(String(JSON.parse(cli(["resume", "--json"]).stdout).paused))
+    seen.push(cli(["toggle"]).stdout.split(":")[0]!)
+    seen.push(String(JSON.parse(cli(["toggle", "--json"]).stdout).paused))
+  }
+  assert.deepEqual(seen, Array(5).fill(["Paused", "false", "Paused", "false"]).flat())
+})
