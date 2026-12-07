@@ -56,6 +56,7 @@ export function pidsWithArg(arg: string, platform = process.platform): number[] 
     }
     return out
   }
+  // platform-ok: BSD (macOS) and GNU ps both take -A -o pid=,command= (Linux reads /proc above).
   const ps = spawnSync("ps", ["-A", "-o", "pid=,command="], { encoding: "utf8" })
   for (const line of String(ps.stdout ?? "").split("\n")) {
     const m = /^\s*(\d+)\s+(.*)$/.exec(line)

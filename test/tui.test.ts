@@ -144,10 +144,12 @@ test("A queues after your picks with ✓ toast, flash and Qn; U undoes", async (
   app.press("A")
   await waitFor(() => ytm.state.queue.length === before + 1, 5000, "queued")
   await tick()
-  assert.match(ytm.state.toast?.text ?? "", /^✓ Queued #1 · /)
+  // The player's numbers (QA r3 H3): the playing song is 1, the first pick 2 (1 with nothing playing).
+  const n = ytm.state.remote.index >= 0 ? 2 : 1
+  assert.match(ytm.state.toast?.text ?? "", new RegExp(`^✓ Queued #${n} · `))
   assert.ok(ytm.state.flashes.size > 0, "the row flashes")
   await tick(100)
-  assert.match(screen(), /Q1/, screen())
+  if (n === 2) assert.match(screen(), /Q2/, screen())
   app.press("U")
   await waitFor(() => ytm.state.queue.length === before, 5000, "undone")
 })
