@@ -121,6 +121,8 @@ export interface YtmOptions {
   arcade?: boolean
   /** `ytm dev keycaps`: the keycaps, buttons and transport sheet instead of the player. */
   devKeycaps?: boolean
+  /** `ytm dev arcade-digits`: Arcade's big digits in each look instead of the player. */
+  devDigits?: boolean
 }
 
 export function createYtm(options: YtmOptions = {}): Ytm {
@@ -1381,7 +1383,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   function keys(key: Key): boolean {
     if (key.event === "release") return false
     // `ytm dev keycaps`: a sheet to look at; q, Esc or Ctrl+C close it.
-    if (options.devKeycaps && key.name !== "mouse" && key.name !== "focus" && key.name !== "blur") {
+    if ((options.devKeycaps || options.devDigits) && key.name !== "mouse" && key.name !== "focus" && key.name !== "blur") {
       if (key.name === "escape" || (key.name === "char" && (key.text === "q" || (key.ctrl && key.text.toLowerCase() === "c")))) close()
       return true
     }
@@ -2885,6 +2887,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       focused: (what) => (what === "list" ? s.focus === "list" || s.focus === "search" : s.focus === what),
       arcade: arcadeView(now),
       keycaps: options.devKeycaps ? keycapsInfo() : null,
+      digits: options.devDigits ? keycapsInfo() : null,
     }
     // QA r3 motion M1: a theme crossfade on a terminal with images. The cells fade over 300 ms; the
     // images (icons, buttons, the cover's outline) would be drawn again in every step's colors
@@ -3211,13 +3214,13 @@ function throttledOutput(out: NodeJS.WriteStream, after: () => string = () => ""
 }
 
 /** Runs the player until q q (closes the UI; music keeps playing) or Q (stops it). */
-export async function start(opts: { arcade?: boolean; devKeycaps?: boolean } = {}): Promise<number> {
+export async function start(opts: { arcade?: boolean; devKeycaps?: boolean; devDigits?: boolean } = {}): Promise<number> {
   // A14: signed out (and not the demo), say so before the UI.
   if (!hasCookies() && !DEMO) process.stdout.write(t("exit.signedOut") + "\n")
   let app: ReturnType<typeof runApp> | null = null
   // QA r3 H4: stop(), not exit(): tui's exit() ends the process at once, so nothing below ran (no
   // "ytm keeps playing", and focus reporting stayed on in the user's shell).
-  const ytm = createYtm({ onQuit: () => app?.stop(), arcade: opts.arcade, devKeycaps: opts.devKeycaps })
+  const ytm = createYtm({ onQuit: () => app?.stop(), arcade: opts.arcade, devKeycaps: opts.devKeycaps, devDigits: opts.devDigits })
   app = runApp({ ...ytm.options, output: throttledOutput(process.stdout, () => ytm.takeSixel()) as never, input: focusInput(process.stdin, (f) => ytm.focusChanged(f), (w, h) => ytm.cellPixels(w, h), () => ytm.sixelSupported(), (name) => ytm.terminalVersion(name), (w, h) => ytm.graphicsGeometry(w, h)) as never })
   // Focus reporting on (C11: a window in the background draws at ≤ 20 fps).
   // …and ask for the cell's size in pixels (images are decoded to fit it).

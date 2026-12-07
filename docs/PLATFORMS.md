@@ -177,6 +177,7 @@ echo "$TERM_PROGRAM $TERM_PROGRAM_VERSION $LC_TERMINAL $LC_TERMINAL_VERSION $COL
 ffmpeg -hide_banner -decoders | grep -i svg    # empty: no librsvg (Homebrew's ffmpeg); ytm draws its icons itself
 ytm doctor --terminal                          # profile, cell px (CSI 16t vs exact), images, glyph set, raw replies
 ytm dev keycaps                                # every keycap, button and transport control; q closes
+ytm dev arcade-digits                          # Arcade's score digits 0-9: images, full glyphs, macOS glyphs
 ```
 
 Screenshot the `ytm dev keycaps` sheet in each (`keycaps-orca.png`, `keycaps-terminal.png`,

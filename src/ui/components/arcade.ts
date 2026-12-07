@@ -6,8 +6,10 @@
  */
 import { type StringId, t } from "../../i18n/index.ts"
 import type { ArcadeGame, Difficulty, Grade } from "../../arcade/game.ts"
-import { BOLD, box, type Ctx, type Rect, width } from "./core.ts"
+import { BOLD, box, type Ctx, ellipsize, type Rect, width } from "./core.ts"
+import { bigDigits, DIGIT_ROWS, digitsWidth } from "./digits.ts"
 import { keycap, keycapWidth, outlinedKeycap, outlinedKeycapWidth } from "./keycap.ts"
+import { backdrop } from "./overlay.ts"
 import { shapeBox } from "./shape.ts"
 import { label } from "./text.ts"
 import { mix, ramp } from "../tokens.ts"
@@ -120,21 +122,27 @@ export function arcadeArea(ctx: Ctx, r: Rect, a: ArcadeView): void {
   }
   if (pw >= 14) {
     // QA r3 review: the HUD and the song's column at the same height, centered on the field: the
-    // score in 2-row digits, the combo as big with its multiplier as a badge, the accuracy; on the
-    // right the song, the difficulty and the keys.
+    // score and the combo in big digits (3 rows, odd/tasks/arcade-digits.md), the combo's
+    // multiplier as a badge on their middle row, the accuracy; on the right the song, the
+    // difficulty and the keys. Digits that don't fit left of the field: one bold row of text.
     const blockH = 12
     const by = top + Math.max(0, Math.floor((bottom - top - blockH) / 2))
     const scoreText = String(a.game.score).padStart(7, "0")
-    const hudW = Math.min(pw, Math.max(bigWidth(scoreText), 18))
+    const big = digitsWidth(scoreText) <= pw
+    const hudW = Math.min(pw, Math.max(big ? digitsWidth(scoreText) : 0, 18))
     const hx = Math.max(px, fx - 4 - hudW)
+    const rows = big ? DIGIT_ROWS : 1
     let y = by
     label(ctx, hx, y, { level: "meta", text: t("arcade.score"), w: hudW })
-    bigDigits(ctx, hx, y + 1, scoreText, ramp(tk, 1))
-    y += 4
+    if (big) bigDigits(ctx, hx, y + 1, scoreText, ramp(tk, 1))
+    else cv.put(hx, y + 1, scoreText, ramp(tk, 1), tk.panel, BOLD)
+    y += rows + 2
     label(ctx, hx, y, { level: "meta", text: t("arcade.combo"), w: hudW })
-    const comboW = bigDigits(ctx, hx, y + 1, String(a.game.combo), a.game.combo > 0 ? tk.accent : tk.text2)
-    multiplierBadge(ctx, hx + comboW + 2, y + 1, a.game.multiplier)
-    y += 4
+    const comboText = String(a.game.combo)
+    const comboFg = a.game.combo > 0 ? tk.accent : tk.text2
+    const comboW = big ? bigDigits(ctx, hx, y + 1, comboText, comboFg) : cv.put(hx, y + 1, comboText, comboFg, tk.panel, BOLD) - hx
+    multiplierBadge(ctx, hx + comboW + 2, y + 1 + Math.floor(rows / 2), a.game.multiplier)
+    y += rows + 2
     label(ctx, hx, y, { level: "meta", text: t("arcade.accuracy"), w: hudW })
     cv.put(hx, y + 1, `${a.game.accuracy.toFixed(1)} %`, tk.text, tk.panel, BOLD)
   }
@@ -175,31 +183,8 @@ export function arcadeArea(ctx: Ctx, r: Rect, a: ArcadeView): void {
   if (a.state === "results" && a.results) resultsCard(ctx, r, a)
 }
 
-/** 2-row digits, 3 cells and a gap each (half blocks): the score and the combo. */
-const BIG: Record<string, [string, string]> = {
-  "0": ["█▀█", "█▄█"],
-  "1": ["▀█ ", "▄█▄"],
-  "2": ["▀▀█", "█▄▄"],
-  "3": ["▀▀█", "▄▄█"],
-  "4": ["█ █", "▀▀█"],
-  "5": ["█▀▀", "▄▄█"],
-  "6": ["█▀▀", "█▄█"],
-  "7": ["▀▀█", "  █"],
-  "8": ["█▀█", "█▀█"],
-  "9": ["█▀█", "▀▀█"],
-}
-const bigWidth = (text: string) => text.length * 4 - 1
-function bigDigits(ctx: Ctx, x: number, y: number, text: string, fg: number): number {
-  ;[...text].forEach((ch, i) => {
-    const g = BIG[ch] ?? ["   ", "   "]
-    ctx.cv.put(x + i * 4, y, g[0], fg, ctx.tk.panel)
-    ctx.cv.put(x + i * 4, y + 1, g[1], fg, ctx.tk.panel)
-  })
-  return bigWidth(text)
-}
-
 /** The combo multiplier as a badge: ×1 quiet, ×2 and up in accent on the active tint. */
-function multiplierBadge(ctx: Ctx, x: number, y: number, m: number): void {
+export function multiplierBadge(ctx: Ctx, x: number, y: number, m: number): void {
   const { cv, tk } = ctx
   const on = m > 1
   const fill = on ? tk.activeFill : tk.raise
@@ -209,31 +194,40 @@ function multiplierBadge(ctx: Ctx, x: number, y: number, m: number): void {
   cv.put(x + 1 + width(text), y, "▌", fill, tk.panel)
 }
 
+/**
+ * The round's results: a §6.12 modal as the quit menu and the name prompt (the screen dimmed
+ * behind it, its images too; an accent frame with the title in it).
+ */
 function resultsCard(ctx: Ctx, r: Rect, a: ArcadeView): void {
   const { cv, tk } = ctx
   const res = a.results!
   const w = Math.min(r.w - 4, 40)
-  const h = 13
+  const h = 12
   const x = r.x + Math.floor((r.w - w) / 2)
   const y = r.y + Math.floor((r.h - h) / 2)
+  const card = { x, y, w, h }
+  backdrop(ctx, card)
+  cv.coverImages(card)
   cv.fill(x, y, w, h, 0x20, tk.text, tk.panel)
-  box(ctx, { x, y, w, h }, tk.accent, tk.panel)
-  label(ctx, x + 2, y + 1, { level: "h2", text: t("arcade.results"), w: w - 4 })
+  box(ctx, card, tk.accent, tk.panel)
+  cv.put(x + 2, y, ` ${ellipsize(t("arcade.results"), w - 6)} `, tk.accent, tk.panel, BOLD)
   // The grade: a big letter in a block of its own.
   const g = res.grade
   const gx = x + 3
-  cv.fill(gx, y + 3, 7, 3, 0x20, tk.onAccent, g === "S" || g === "A" ? tk.accent : mix(tk.accent, tk.panel, 0.5))
-  cv.put(gx + 3, y + 4, g, tk.onAccent, g === "S" || g === "A" ? tk.accent : mix(tk.accent, tk.panel, 0.5), BOLD)
+  const gy = y + 2
+  const gbg = g === "S" || g === "A" ? tk.accent : mix(tk.accent, tk.panel, 0.5)
+  cv.fill(gx, gy, 7, 3, 0x20, tk.onAccent, gbg)
+  cv.put(gx + 3, gy + 1, g, tk.onAccent, gbg, BOLD)
   const lx = x + 13
   const lw = w - 15
   const row = (yy: number, name: string, value: string) => {
     label(ctx, lx, yy, { level: "meta", text: name, w: lw })
     cv.put(lx + lw - width(value), yy, value, tk.text, tk.panel, BOLD)
   }
-  row(y + 3, t("arcade.score"), String(res.score))
-  row(y + 4, t("arcade.maxCombo"), String(res.maxCombo))
-  row(y + 5, t("arcade.accuracy"), `${res.accuracy.toFixed(1)} %`)
-  label(ctx, x + 3, y + 7, { level: "meta", text: `${t("arcade.perfect")} ${res.perfect} · ${t("arcade.good")} ${res.good} · ${t("arcade.miss")} ${res.miss}`, w: w - 6 })
-  if (a.record) label(ctx, x + 3, y + 9, { level: "h2", text: t("arcade.record"), w: w - 6 })
+  row(gy, t("arcade.score"), String(res.score))
+  row(gy + 1, t("arcade.maxCombo"), String(res.maxCombo))
+  row(gy + 2, t("arcade.accuracy"), `${res.accuracy.toFixed(1)} %`)
+  label(ctx, x + 3, y + 6, { level: "meta", text: `${t("arcade.perfect")} ${res.perfect} · ${t("arcade.good")} ${res.good} · ${t("arcade.miss")} ${res.miss}`, w: w - 6 })
+  if (a.record) label(ctx, x + 3, y + 8, { level: "h2", text: t("arcade.record"), w: w - 6 })
   label(ctx, x + 3, y + h - 2, { level: "caption", text: t("arcade.again"), w: w - 6 })
 }

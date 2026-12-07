@@ -109,6 +109,8 @@ export interface VM {
   arcade: ArcadeView | null
   /** `ytm dev keycaps`: the sheet (it takes the screen) and its lines about the terminal. */
   keycaps: string[] | null
+  /** `ytm dev arcade-digits`: the big digits sheet (it takes the screen) and its lines about the terminal. */
+  digits: string[] | null
 }
 
 export type { Rect }

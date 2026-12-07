@@ -263,10 +263,11 @@ const OWN_HELP: Record<string, string> = {
 
   Installs the Nerd Font symbols ytm's icons use, and sets icons = nerd.
 `,
-  dev: `Usage: ytm dev components [--print] [--cols N] | dev keycaps
+  dev: `Usage: ytm dev components [--print] [--cols N] | dev keycaps | dev arcade-digits
 
   components: the component gallery (DESIGN.md §6), every component in every state.
   keycaps: how this terminal draws the hint bar's keycaps (in a terminal).
+  arcade-digits: Arcade's score digits 0-9 in each look (in a terminal).
 `,
   help: `Usage: ytm help [<command>]
 
@@ -390,8 +391,16 @@ async function main(): Promise<number> {
         const { start } = await import("./tui/app.ts")
         return start({ devKeycaps: true })
       }
+      if (rest[0] === "arcade-digits") {
+        if (!process.stdout.isTTY) {
+          process.stderr.write("Usage: ytm dev arcade-digits (in a terminal)\n")
+          return 2
+        }
+        const { start } = await import("./tui/app.ts")
+        return start({ devDigits: true })
+      }
       if (rest[0] !== "components") {
-        process.stderr.write("Usage: ytm dev components [--print] [--cols N] | dev keycaps\n")
+        process.stderr.write("Usage: ytm dev components [--print] [--cols N] | dev keycaps | dev arcade-digits\n")
         return 2
       }
       const { loadUi } = await import("./ui/settings.ts")

@@ -960,7 +960,7 @@ test("QA r3 review: behind a modal the images show as dimmed copies, never dropp
   })
 })
 
-test("QA r3 review: Arcade at 160×48: the HUD centered, the score in 2-row digits, a multiplier badge, the song column level with it; judgements centered in their lane", async () => {
+test("QA r3 review: Arcade at 160×48: the HUD centered, the score in 3-row digits, a multiplier badge, the song column level with it; judgements centered in their lane", async () => {
   await playing()
   await home(160, 48)
   await ytm.run("arcade")
@@ -974,12 +974,13 @@ test("QA r3 review: Arcade at 160×48: the HUD centered, the score in 2-row digi
   const fieldBottom = 48 - 6
   const hudMid = scoreRow + 6
   assert.ok(Math.abs(hudMid - (fieldTop + fieldBottom) / 2) <= 3, `HUD at row ${scoreRow}`)
-  // 2-row digits under "Score": half blocks, not one row of text.
-  assert.match(lines[scoreRow + 1]!, /[█▀▄]{3} [█▀▄]{3}/)
-  assert.match(lines[scoreRow + 2]!, /[█▀▄]{3} [█▀▄]{3}/)
-  // The multiplier as a badge beside the combo.
+  // 3-row digits under "Score" (odd/tasks/arcade-digits.md): "0000000" in half blocks.
+  const hx = lines[scoreRow]!.indexOf("Score")
+  for (let j = 0; j < 3; j++) assert.equal(lines[scoreRow + 1 + j]!.slice(hx, hx + 27), Array(7).fill(["█▀█", "█ █", "█▄█"][j]).join(" "))
+  // The multiplier as a badge beside the combo, on the digits' middle row.
   const comboRow = lines.findIndex((l) => l.includes("Combo"))
-  assert.match(lines[comboRow + 1]!, /▐ ×\d+ ▌/)
+  assert.equal(comboRow, scoreRow + 5)
+  assert.match(lines[comboRow + 2]!, /▐ ×\d+ ▌/)
   // The song, level with the HUD, then the difficulties and the keys as keycaps.
   assert.ok(lines[scoreRow]!.includes("Get Lucky"), `the song's title on the HUD's first row: ${lines[scoreRow]}`)
   assert.ok(lines.slice(scoreRow, scoreRow + 10).some((l) => /1 Easy.*2 Normal.*3 Hard/.test(l)))

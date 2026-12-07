@@ -133,6 +133,9 @@ SHOTS.push(
   { name: "r3-new-playlist-81x22", cols: 81, rows: 22, ui: ["playlist.new"] },
   { name: "r3-arcade-56x28", cols: 56, rows: 28, ui: ["arcade"], extra: { YTM_ARCADE_AUTOPLAY: "1" } },
   { name: "r3-arcade-160x48", cols: 160, rows: 48, ui: ["arcade"], extra: { YTM_ARCADE_AUTOPLAY: "1" } },
+  // Arcade's big digits 0–9 in each look (odd/tasks/arcade-digits.md): kitty images, then cells.
+  { name: "arcade-digits-ghostty-120x33", cols: 120, rows: 33, cmd: [process.execPath, main, "dev", "arcade-digits"] },
+  { name: "arcade-digits-ptyxis-120x33", cols: 120, rows: 33, terminal: "ptyxis", cmd: [process.execPath, main, "dev", "arcade-digits"] },
   { name: "r3-viz-tabs-160x48", cols: 160, rows: 48, before: [["viz", "waves"]] },
   { name: "r3-viz-terrain-250x80", cols: 250, rows: 80, before: [["viz", "terrain"], ["fullscreen"]] },
   { name: "r3-viz-spectrogram-160x48", cols: 160, rows: 48, before: [["viz", "spectrogram"], ["fullscreen"]] },
