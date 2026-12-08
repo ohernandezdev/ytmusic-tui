@@ -220,11 +220,15 @@ above.
 
 ## Not fixed (for the owner)
 
-1. **`npx skills add` downloads 92 MB for an 18 KB skill.** The skills CLI runs
-   `git clone --depth 1` of the whole repo, and `docs/` holds 74 MB of screenshots and GIFs
-   (`docs/fidelity/*.png` and `docs/media/*.gif` are the biggest). Moving the media to release
-   assets or a separate branch would make the skill install about 1 MB. It's a repo-layout
-   decision, outside this task.
+1. **`npx skills add` downloads 51 MB for an 18 KB skill (was 92 MB).** skills 1.10.1 runs
+   `git clone --depth 1` of the default branch (no blob install for this owner), so the tree's
+   size is what counts, not the history. The internal QA images (`docs/fidelity/`,
+   `docs/qa-round/*/`, 39 MB) moved to the orphan branch `qa-assets` at the same paths: the
+   skills-add phase of scenario A went from 92.2 MB to 50.9 MB (8.0 s → 5.5 s), the shallow pack
+   from 88.5 MB to 48.1 MB. What is left: `docs/screens/` (20 MB, linked from the README,
+   written by `npm run shots`), `test/fixtures/` (14 MB, the tests read it) and `docs/media/`
+   (14 MB, the README's GIFs). A skill-only repo would bring it to about 1.5 MB (the skills
+   package itself).
 2. **git is a prerequisite of the one-line pitch.** The skills CLI has no fallback when git is
    missing. The README says so and gives the npm path, but a user who only reads the one-liner on
    a fresh Ubuntu server is stuck at step 1. If that matters, the fix belongs upstream: a tarball
