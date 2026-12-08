@@ -165,7 +165,9 @@ async function runScenario(scenario: string, secret: string): Promise<Result> {
   child.stdin.end(secret + "\n")
   await new Promise<void>((done) => child.on("exit", () => done()))
   const wallMs = Date.now() - started
-  writeFileSync(join(dir, "diff.txt"), spawnSync("docker", ["diff", name], { encoding: "utf8" }).stdout ?? "")
+  // ~10,000 lines (1+ MB): spawnSync's default 1 MB buffer cut the last line ("A /home").
+  const diff = spawnSync("docker", ["diff", name], { encoding: "utf8", maxBuffer: 256 << 20 })
+  if (diff.status === 0) writeFileSync(join(dir, "diff.txt"), diff.stdout)
   spawnSync("docker", ["rm", "-f", name], { stdio: "ignore" })
   return finish(scenario, dir, secret, wallMs)
 }

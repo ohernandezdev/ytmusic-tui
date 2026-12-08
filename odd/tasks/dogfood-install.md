@@ -31,7 +31,7 @@ sudo, zero credential access and as few Claude permission prompts as possible.
 - [x] fixes (install.md, SKILL.md + allowed-tools, doctor hints, README incl. no-git path)
 - [x] `--local` green on A, B, C, both prompts; prompts 2 (A, C) / 3 (B)
 - [x] sign-in research (recommend a dedicated browser window)
-- [ ] report, audit, commit, push; then the published run
+- [x] report, audit, commit, push; published run green on A, B, C
 
 ## Evidence
 
@@ -39,4 +39,4 @@ docs/qa-round/dogfood-install.md; runs in ~/.cache/ytm-dogfood/.
 
 ## Next step
 
-Push to main, then `npm run dogfood` against the published skill (npm 0.3.0) on A, B, C.
+Owner: npm 0.3.1 for the doctor wording (not needed for green); decide on moving docs media out of the repo (92 MB skill clone) and on building the dedicated-window sign-in.

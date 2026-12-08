@@ -112,7 +112,9 @@ container's wall time.
 | After, "pon música" | B | PASS | 39 s | 421 | 296 MB | 1.4 MB¹ | 123 MB, 22.6 s | **3** |
 | After (`--local`) | C (VM) | PASS | 67 s² | 250 | 119 MB, 7.7 s | 1.5 MB¹ | 130 MB, 21.0 s | **2** |
 | Published skill, VM without git | C | FAIL: `npx skills add` → `spawn git ENOENT` | 59 s | 121 | 119 MB | — | — | — |
-| After, published (post-push) | A, B, C | see the last section | | | | | | |
+| **After, published** (npm 0.3.0 + skill at `e0d6342`) | A | **PASS** | 41 s | 514 | 296 MB | 92 MB, 7.5 s | 126 MB, 19.8 s | **2** |
+| After, published | B | **PASS** | 51 s | 514 | 296 MB | 92 MB, 8.3 s | 126 MB, 26.7 s | **3** |
+| After, published | C (VM, with git) | **PASS** | 101 s² | 344 | 119 MB | 92 MB, 7.1 s | 132 MB, 27.2 s | **2** |
 
 ² C's time includes restoring the snapshot, booting the VM and its `apt-get` (about 30 s). The
 Claude Code installer downloaded 119 MB in the VM and 296 MB in Docker, measured both times as rx on
@@ -294,4 +296,18 @@ Sources:
 
 ## Against the published skill (after the push)
 
-See below; it's filled in after `main` is pushed.
+This is `npm run dogfood` with no flags, after `main` was pushed. The skill came from GitHub `main`
+and the package from npm 0.3.0. All three scenarios pass, with the same commands and prompts as the
+`--local` runs:
+
+- **A:** 2 prompts.
+- **B:** 3 prompts.
+- **C:** 2 prompts.
+
+The first published run of A failed on the harness, not on ytm. `docker diff` printed more than
+1 MB (about 10,000 lines), `spawnSync`'s default buffer cut its last line to `A /home`, and the
+judge read that as a write outside `$HOME`. The buffer is now 256 MB, and a diff that fails to run
+leaves no `diff.txt`, which fails the check ("no diff taken"). A rerun passed.
+
+The earlier `--local` diffs of A and B were near that size too, so they may have been cut the same
+way. The published runs above weren't.
