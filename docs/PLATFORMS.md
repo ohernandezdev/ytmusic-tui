@@ -157,7 +157,7 @@ What macOS needs, for the branch that owns src/fonts.ts and terminal detection:
 Native on Windows 10/11 x64 since 2026-12-08, tested on a Windows 11 Enterprise 26H2 VM
 (`win11-lab`, build 26300.9457) as a standard user: `npm run test:windows` restores a clean
 snapshot (Windows, OpenSSH, Node 24 from nodejs.org's MSI), installs `npm pack`'s tarball and checks
-doctor, play, now, pipes, MCP, PowerShell and stop (13/13). Screenshots and the glyph census:
+doctor, play, now, pipes, MCP, PowerShell, a killed daemon and stop (14/14). Screenshots and the glyph census:
 [docs/qa-round/windows.md](qa-round/windows.md). Nothing on the default path asks for admin or UAC.
 
 | Terminal | Works | Images | Glyphs | Notes |

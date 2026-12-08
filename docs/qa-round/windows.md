@@ -21,8 +21,9 @@ ok   pause / resume
 ok   MCP: initialize, tools/list, ytm_now_playing                (53 tools)
 ok   PowerShell: ytm.cmd --version
 ok   PowerShell: ytm (policy was Restricted; CurrentUser RemoteSigned, no admin)
-ok   ytm stop: no daemon pipe, no mpv left
-== 13/13 passed   (65 s in all, VM restore to stop)
+ok   killed daemon: its mpv dies with it, the next command starts a new one
+ok   ytm stop: no daemon pipe, no mpv pipe left
+== 14/14 passed   (the last run after the round-2 fixes; 65-175 s, VM restore to stop)
 ```
 
 ## The TUI, per terminal
