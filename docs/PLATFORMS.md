@@ -1,6 +1,7 @@
 # Platforms: Linux, macOS, Windows
 
-Status, 2026-12-08: Linux is tested. macOS is tested by the owner on a real Mac. Windows 10/11 x64 is
+Status, 2026-12-08: Linux is tested. macOS is audited and fixed from Linux but not yet tested on a
+real Mac: no Mac run is recorded here yet (§5 is the owner's plan for it). Windows 10/11 x64 is
 native and tested on a Windows 11 VM in cmd, PowerShell, Windows Terminal and Warp
 (`npm run test:windows`; §4).
 
@@ -366,10 +367,10 @@ keys when Music or a browser played last. Fallback if mpv doesn't take them with
 node so macOS treats it as playing), built with `swiftc` on first use, talking to the daemon's
 socket.
 
-### Windows: SMTC (notes only)
+### Windows: SMTC (done; §4 W7)
 
 mpv ≥ 0.40 drives SystemMediaTransportControls itself (`--media-controls=yes`, the default),
 turning the overlay's buttons and the keys into the same PLAYPAUSE/NEXT/PREV keys: the bindings
 above already handle them, and `force-media-title` names the song in the overlay. `mpv --register`
-makes the overlay say "mpv" with its icon instead of "Unknown app". A native port needs only the
-named-pipe IPC (§4 W2).
+makes the overlay say "mpv" with its icon instead of "Unknown app". mpv maps next and previous to
+its own playlist, so ytm puts a silent entry on each side of the song (§4 W7); tested in the VM.

@@ -111,8 +111,8 @@ dependencies under their own licenses) and ffmpeg (these builds are GPL-3.0-or-l
 you used last), sockets and pidfiles left by a daemon that's gone, a second daemon on the same
 runtime dir, and a copy of mpv, yt-dlp or ffmpeg whose files changed. A terminal asks first;
 `ytm doctor --fix` repairs without asking (installing a system package always asks). `ytm help
-<command>` lists a command's flags; `ytm --version` prints the version. Linux is tested; macOS is
-audited but not yet tested on a Mac ([docs/PLATFORMS.md](docs/PLATFORMS.md)).
+<command>` lists a command's flags; `ytm --version` prints the version. Linux and Windows 11 are
+tested; macOS is audited but not yet tested on a Mac ([Tested on](#tested-on)).
 
 Try it without an account: `YTM_DEMO=1 ytm` shows a made-up library (invented playlists of
 well-known songs) and plays without signing in.
@@ -150,6 +150,79 @@ $ npx github:ohernandezdev/ytmusic-tui doctor
 npx runs ytm once without installing a `ytm` command. To get the command, use
 `npm i -g @ohernandezdev/ytm` (or `npm i -g github:ohernandezdev/ytmusic-tui` before it is on npm),
 and remove it with `npm rm -g @ohernandezdev/ytm`.
+
+## Tested on
+
+| OS | Terminal | Result |
+|---|---|---|
+| Ubuntu 26.04 x64 | Ghostty 1.3 | works; covers and icons as images (kitty graphics) |
+| Ubuntu 26.04 x64 | Ptyxis 50 (VTE 0.84) | works; covers drawn in blocks (no images in this VTE) |
+| Ubuntu 26.04 x64 | xterm 407 | works; images with `xterm -ti vt340` (sixel) |
+| Ubuntu 24.04 x64 (Docker, a VM) | none: install from zero, CLI and agent | music plays, no sudo |
+| Windows 11 26H2 x64 (a VM) | Windows Terminal 1.25 | works; covers and icons as images (sixel) |
+| Windows 11 26H2 x64 (a VM) | Windows Terminal 1.18 (inbox), cmd and PowerShell in the console | works; covers in blocks, no images |
+| Windows 11 26H2 x64 (a VM) | Warp v0.2026.12.02 | works; no images; line height 1.0 for unbroken frames |
+| — | xterm.js 6 + addon-image (Orca's and VS Code's engine) | works in a headless browser; not tested in Orca or VS Code themselves |
+| macOS | Terminal.app, iTerm2, Ghostty | not tested yet (no Mac); Terminal.app emulated on Linux only |
+
+Not tested yet: GNOME Terminal, kitty, WezTerm, foot, Konsole, Alacritty, tmux, Warp on Linux,
+Windows 10, Linux on arm64.
+Per terminal (frames, images, colors): [Terminals and platforms](#terminals-and-platforms);
+evidence: [docs/qa-round/windows.md](docs/qa-round/windows.md),
+[docs/qa-round/dogfood-install.md](docs/qa-round/dogfood-install.md),
+[docs/FIDELITY.md](docs/FIDELITY.md#terminals).
+
+## FAQ and known issues
+
+**`ytm login` fails with Chrome or Edge on Windows.** Their app-bound cookie encryption can't be
+read by yt-dlp ([yt-dlp#10927](https://github.com/yt-dlp/yt-dlp/issues/10927)). Sign in to
+music.youtube.com in Firefox and run `ytm login --browser firefox` (the default on Windows), or
+export a cookies.txt and run `ytm login --cookies <file>`.
+
+**Covers are blocks, not images.** Images need kitty graphics, sixel or iTerm2's protocol. The
+Windows console, Windows Terminal before 1.22 (Windows 11's inbox 1.18), Warp and VTE terminals
+(Ptyxis, GNOME Terminal) have none ytm speaks, so it draws blocks. The `images` line of
+`ytm doctor` says what yours gets; Windows Terminal 1.22 or later shows images.
+
+**Frames have gaps or dashed sides in Warp.** At Warp's default line height (1.2) box-drawing lines
+don't meet. Set Settings › Appearance › Text › Line height to 1.0.
+
+**Icons look odd or show as boxes.** Without the Symbols Nerd Font, ytm uses Unicode symbols from
+your terminal's font, and some fonts draw them small or not at all. `ytm config set icons unicode`
+pins the Unicode set; `ytm fonts install` (not on Windows) then Settings › Icons › Nerd uses the
+Nerd icons.
+
+**PowerShell says running scripts is disabled.** Windows blocks npm's `ytm.ps1` by default. Run
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once (no admin), or type `ytm.cmd`.
+
+**The media keys don't control ytm.** The daemon takes them: on Linux as an MPRIS player
+(`busctl --user list | grep mpris` lists `org.mpris.MediaPlayer2.ytm`; needs a desktop session),
+on Windows through mpv's media session (the volume flyout shows it), on macOS through mpv (not yet
+tested). The app that played last may own the keys. `ytm mediakeys on` turns them back on.
+
+**No sound, or "mpv is missing".** Run `ytm doctor`: it checks mpv, yt-dlp and ffmpeg and offers
+the repairs (`ytm doctor --fix` applies them without asking); `ytm deps update` re-fetches ytm's
+own copies. On Linux, "No sound device found" means PipeWire or PulseAudio isn't running. Then `R`.
+
+**YouTube asks to check you're not a bot, or a song won't play.** Signed out, YouTube's bot check
+sometimes refuses a stream: wait a few minutes and press `R`, or sign in. Cookies that stopped
+working: `ytm doctor` signs in again. If YouTube changed and nothing plays, update ytm (its
+releases pin a newer yt-dlp) or install a current yt-dlp with yt-dlp-ejs, which ytm prefers.
+
+**Windows on ARM64?** Not supported: ytm has no mpv, yt-dlp or ffmpeg builds for it. It would use
+copies on your PATH, but that is untested.
+
+**The terminal is small, or a split pane.** The layout follows the size down to 12 columns or one
+row ([Sizes](#sizes)); panels toggle with `Alt+V` `Alt+E` `Alt+B` `Alt+H` `Alt+G` or `W`. The full
+Desktop layout needs 150×40.
+
+**macOS asks for a password on `ytm login`.** yt-dlp reads Chrome's (Brave's, Edge's) cookie key
+from the Keychain ("Chrome Safe Storage"): choose Always Allow; Deny means it can't sign in. Safari
+needs Full Disk Access for the terminal. Not yet tested on a Mac.
+
+**`Alt` shortcuts do nothing on macOS.** Option types characters there by default. `Ctrl+W` then
+`V` `E` `B` `H` `G` toggles the same panels, and `ytm doctor` names the setting that makes Option
+act as Alt in your terminal.
 
 ## Sign in and privacy
 
@@ -318,13 +391,14 @@ quantized to 256 or 16 colors when that's all the terminal shows (roles and cont
 | Ghostty | thick | kitty | truecolor | yes (Ghostty 1.3) |
 | kitty | thick | kitty | truecolor | no |
 | WezTerm, foot | thick | sixel if offered | truecolor | no |
-| Orca, VS Code (xterm.js) | thin | sixel (addon-image) | truecolor | yes (xterm.js 6 + addon-image) |
+| Orca, VS Code (xterm.js) | thin | sixel (addon-image) | truecolor | the engine only (xterm.js 6 + addon-image, headless browser) |
 | Ptyxis, GNOME Terminal (VTE) | thin | none on Ubuntu's VTE 0.84 (no sixel) | truecolor | yes (Ptyxis, VTE 0.84) |
 | xterm | thin | sixel with `-ti vt340` | 16, 256 or truecolor | yes (XTerm 407) |
 | Konsole | thin | sixel if offered | truecolor | no |
 | Alacritty | thin | none | truecolor | no |
 | tmux, screen | thin | none | from TERM | no |
 | macOS Terminal.app | thin | none | 256 | emulated only (no Mac yet) |
+| iTerm2 | thin | iTerm2's inline images from 3.5 | truecolor | no (no Mac yet) |
 | Warp | thin | none | truecolor | yes on Windows (v0.2026.12.02); no legacy-computing glyphs there; line height 1.0 for unbroken frames |
 | Windows Terminal | thin | sixel from 1.22 (DA1); sextants from 1.22 | truecolor | yes (1.18 inbox, 1.25) |
 | Windows console (cmd, PowerShell) | thin | none; Consolas' symbols only | truecolor | yes (Windows 11 26H2) |
