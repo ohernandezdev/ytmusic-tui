@@ -246,7 +246,8 @@ export async function cookieFinding(probe: () => Promise<string>, stream: () => 
     if (status === 401 || status === 403) problem = `YouTube refuses the stream with them (${status})`
   }
   if (!problem) return null
-  return { id: "cookies", text: `your saved cookies don't work: ${problem}`, fix: `sign in again: ytm login --browser ${browser}`, apply: relogin }
+  // Always asked (--fix too): signing in again reads the browser's cookies, which needs the user's yes.
+  return { id: "cookies", text: `your saved cookies don't work: ${problem}`, fix: `sign in again: ytm login --browser ${/\s/.test(browser) ? `"${browser}"` : browser}`, apply: relogin, confirm: true }
 }
 
 /** A short stream request with the saved cookies (a private copy): the HLS manifest's HTTP status. */

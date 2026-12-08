@@ -55,8 +55,22 @@ Compared with the qa-assets screenshots too: same chrome. Nothing to fix.
   CLI's Windows line naming a "From file…" entry it doesn't have.
 - npm test 554/554; audit:public 0 hits (a fixture profile name matched the private list: renamed).
 
+### Approval and build (2026-12-08)
+
+Approved with five changes, all done: the path the copy names is `cookiesPath()` at run time on
+every system (macOS `~/.config/ytm`, P4; a test checks it's the file written); red only for
+errors (notes, the OS line and "locked" are text with an accent mark: Ámbar's warn token is a
+pink); "Más reciente", and the ES table reread; Mobile keeps R (the arrows go first) and every
+state is sized to its content at every size (tested at 6 sizes); one not-signed-in profile is
+named, several get one line.
+
+Built: src/login/ (detect, model, view, tui, cli, window, source), the TUI wiring (Ctrl+L, the
+badge, Settings › Account with the source, Re-import, Sign out), `ytm login` (list, confirm,
+`--json`, `--yes`, `--window`, `--paste`, `--cookies`), doctor (the source), logout (the source
+too), the skill and install.md (two steps for agents), README, PLATFORMS.md. Evidence:
+docs/qa-round/login-picker.md §7 (Linux real flow, Windows VM, tests, what the real tests found).
+
 ## Next step
 
-Approval of the spec and sheet by the coordinator (Jesus reviews the sheet). Then: detect.ts,
-the TUI wiring (keys, Settings › Account, badge, Ctrl+L), `ytm login` interactive/`--json`/
-`--window`/`--paste`, doctor, skill; tests (real Chromium throwaway profile, unit, dogfood, VM).
+Omar: the real sign-in with his Google account (Linux: `ytm login`; macOS: also
+`ytm login --window`, untested on a Mac: the mock Keychain's password).

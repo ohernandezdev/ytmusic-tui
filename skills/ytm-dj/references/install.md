@@ -79,20 +79,33 @@ just ask you for music.
 
 ## 4. Sign in (only when the user asks)
 
+Never sign in on your own: signed out plays music, and signing in reads the user's browser cookies.
+When the user asked to sign in, the best is that they run `ytm login` themselves in a terminal: it
+lists their browser profiles with a YouTube sign-in, explains what it reads, and asks them.
+
+If you run it for them, two steps, and the second only after their yes:
+
 ```sh
-ytm login                       # the browser Chrome last used
-ytm login --browser firefox     # or chrome:"Profile 2", chromium, brave, edge, safari (macOS)
+ytm login --json        # reads nothing: the profiles with a YouTube sign-in, as JSON (exit 2)
 ```
 
-The user runs it, or you run it only after they asked to sign in. Tell them first what it does: it
-reads their YouTube cookies from that browser's profile (through yt-dlp), keeps only the
-youtube.com and google.com ones in `~/.config/ytm/cookies.txt` (mode 0600) and sends them only to
-YouTube; `ytm logout` deletes the file. Their system may ask for access: on Linux the keyring may
-ask to unlock, on macOS Chrome-family browsers show a Keychain prompt ("Chrome Safe Storage") and
-Safari needs Full Disk Access for the terminal. On Windows, Chrome and Edge encrypt their cookies so
-that yt-dlp can't read them (app-bound encryption): Firefox is the default there, and
-`ytm login --cookies <cookies.txt>` takes a file the user exported. It prints
-`Signed in as <name> (Premium|Free).`
+Show them the candidates (`label`, e.g. `Chrome · Personal`; `readable: false` means locked, as
+Chrome and Edge on Windows) and tell them, in your words, exactly this: ytm reads only the
+youtube.com and google.com cookies of that browser profile (through yt-dlp), keeps them in
+`~/.config/ytm/cookies.txt` (Windows: `%APPDATA%\ytm\cookies.txt`, mode 0600) and sends them only
+to YouTube; it never reads passwords, history or other sites; `ytm logout` deletes them. Their
+system may ask for access: macOS asks to allow "Chrome Safe Storage" (Choose Allow), a locked
+Linux keyring asks for its password, Safari needs Full Disk Access for the terminal. Then, after
+they said yes to that profile:
+
+```sh
+ytm login --json --browser chrome:Default --yes   # the profile they chose (its `profile` or name)
+```
+
+It prints `{"signedIn":true,"name":"…","tier":"premium","source":"Chrome · Personal"}`. Other
+ways, for the user: `ytm login --window` (a browser window on a new, empty profile: they sign in
+there and close it; their own profiles aren't read), `ytm login --cookies <cookies.txt>` or
+`--paste` (an exported cookies.txt; on Windows the way for Chrome and Edge users).
 
 ## More
 

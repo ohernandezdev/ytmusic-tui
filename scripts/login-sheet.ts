@@ -49,11 +49,14 @@ const TUI: Shot[] = [
   ["window-waiting", "New sign-in window: waiting"],
   ["not-signed-in", "Read, but no YouTube sign-in"],
   ["error", "Error"],
+  ["file", "From file…: the path"],
+  ["window-error", "The window closed without a sign-in"],
 ].map(([state, caption]) => ({ name: `tui-${state}-en`, state, lang: "en", cols: 160, rows: 48, caption: caption! }))
 TUI.push(
-  ...["list", "list-windows", "confirm-mac", "window"].map((state) => ({ name: `tui-${state}-es`, state, lang: "es" as const, cols: 160, rows: 48, caption: `${state} (ES)` })),
+  ...["list", "list-windows", "confirm-mac", "window", "list-many"].map((state) => ({ name: `tui-${state}-es`, state, lang: "es" as const, cols: 160, rows: 48, caption: `${state} (ES)` })),
   { name: "tui-list-mobile-en", state: "list", lang: "en", cols: 56, rows: 28, caption: "Mobile 56×28: the whole screen" },
   { name: "tui-confirm-mobile-es", state: "confirm", lang: "es", cols: 56, rows: 28, caption: "Mobile 56×28 (ES)" },
+  { name: "tui-list-tablet-en", state: "list-many", lang: "en", cols: 81, rows: 22, caption: "Tablet 81×22: 10 profiles" },
   { name: "tui-list-ptyxis-en", state: "list", lang: "en", cols: 160, rows: 48, terminal: "ptyxis", caption: "Ptyxis (no images)" },
   { name: "tui-confirm-ptyxis-es", state: "confirm-mac", lang: "es", cols: 160, rows: 48, terminal: "ptyxis", caption: "Ptyxis (ES)" },
 )

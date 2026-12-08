@@ -1,3 +1,4 @@
+import { loginSource, sourceText } from "./auth.ts"
 import { en, type StringId } from "./i18n/en.ts"
 import { detectTerminal, fontTipOf } from "./ui/terminal.ts"
 import { spawnSync } from "node:child_process"
@@ -217,7 +218,9 @@ export function checks(): Check[] {
     const keys = optionAsAltHint()
     if (keys) result.push(check("keys", false, "panels: Ctrl+W then V/E/B/H/G (Alt+V… needs Option to act as Alt)", keys, true))
   }
-  result.push(hasCookies() ? check("cookies", true, cookiesPath()) : check("account", false, "signed out", "music plays signed out; ytm login adds your library (optional)", true))
+  // Where the sign-in came from (ytm login): the browser and profile, ytm's window, or a file.
+  const from = sourceText(loginSource())
+  result.push(hasCookies() ? check("cookies", true, `${cookiesPath()}${from ? ` (from ${from})` : ""}`) : check("account", false, "signed out", "music plays signed out; ytm login adds your library (optional)", true))
   // The text size is the terminal's (ytm can't change it): how to make it bigger in this one.
   {
     // An agent runs ytm without a terminal: say so instead of "unknown terminal".

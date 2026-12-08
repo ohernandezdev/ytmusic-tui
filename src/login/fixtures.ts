@@ -4,12 +4,12 @@
  */
 import { explainLoginError } from "../auth.ts"
 import { getLang, t } from "../i18n/index.ts"
-import { cliConfirm, cliList, lastUsedOf, osPromptLine, sortCandidates, sourceLabel, type BrowserId, type Candidate } from "./model.ts"
+import { cliConfirm, cliList, lastUsedOf, osPromptLine, sortCandidates, sourceLabel, type BrowserId, type Candidate, type PathOf } from "./model.ts"
 import type { LoginState } from "./view.ts"
 
 const DAY = 86_400_000
 const NOW = Date.UTC(2026, 11, 8, 15, 0)
-const c = (browser: BrowserId, profile: string, name: string, signedIn: boolean | null, readable = true, ago = 5): Candidate => ({ browser, profile, name, signedIn, readable, lastUsed: NOW - ago * DAY })
+const c = (browser: BrowserId, profile: string, name: string, signedIn: boolean | null, readable = true, ago = 5): Candidate => ({ browser, profile, name, dir: `/home/you/.config/${browser}/${profile}`, signedIn, readable, lastUsed: NOW - ago * DAY })
 
 const LINUX = [c("chrome", "Default", "Personal", true, true, 0.1), c("chrome", "Profile 2", "Work", true, true, 2), c("firefox", "abcd1234.default-release", "default-release", true, true, 9), c("chrome", "Profile 3", "Guest", false, true, 30)]
 const MANY = [
@@ -23,13 +23,14 @@ const MANY = [
 ]
 const WINDOWS = [c("firefox", "k2j4.default-release", "default-release", true, true, 0.2), c("chrome", "Default", "Personal", null, false, 0.1), c("edge", "Default", "Personal", null, false, 3)]
 
-/** A made-up computer's path (the screenshots run in temp dirs). */
-const LINUX_PATH = "~/.config/ytm/cookies.txt"
+/** Made-up computers: their cookie paths come from the code that writes them (config.ts). */
+const ON_LINUX: PathOf = { platform: "linux", env: {}, home: "/home/you" }
+const ON_MAC: PathOf = { platform: "darwin", env: {}, home: "/Users/you" }
+const ON_WINDOWS: PathOf = { platform: "win32", env: { APPDATA: "C:\\Users\\you\\AppData\\Roaming" }, home: "C:\\Users\\you" }
 const list = (candidates: Candidate[], more: Partial<Extract<LoginState, { phase: "list" }>> = {}): LoginState => ({ phase: "list", candidates, query: "", searchFocused: false, selected: 0, top: 0, windowBrowser: "Chrome", ...more })
 
 /** The state for a sheet name, or null. */
 export function devLoginState(name: string): LoginState | null {
-  const path = LINUX_PATH
   const chrome = LINUX[0]!
   switch (name) {
     case "detecting":
@@ -51,28 +52,32 @@ export function devLoginState(name: string): LoginState | null {
     case "list-empty":
       return list([], { selected: 0 })
     case "confirm":
-      return { phase: "confirm", candidate: chrome, path, osLine: "", focus: 0, reading: false }
+      return { phase: "confirm", candidate: chrome, osLine: "", focus: 0, reading: false, of: ON_LINUX }
     case "confirm-mac":
-      return { phase: "confirm", candidate: chrome, path: "~/Library/Application Support/ytm/cookies.txt", osLine: osPromptLine(chrome, "darwin"), focus: 0, reading: false }
+      return { phase: "confirm", candidate: chrome, osLine: osPromptLine(chrome, "darwin"), focus: 0, reading: false, of: ON_MAC }
     case "confirm-keyring":
-      return { phase: "confirm", candidate: chrome, path, osLine: osPromptLine(chrome, "linux", true), focus: 0, reading: false }
+      return { phase: "confirm", candidate: chrome, osLine: osPromptLine(chrome, "linux", true), focus: 0, reading: false, of: ON_LINUX }
     case "confirm-windows":
-      return { phase: "confirm", candidate: WINDOWS[0]!, path: "C:\\Users\\you\\AppData\\Roaming\\ytm\\cookies.txt", osLine: "", focus: 0, reading: false }
+      return { phase: "confirm", candidate: WINDOWS[0]!, osLine: "", focus: 0, reading: false, of: ON_WINDOWS }
     case "reading":
-      return { phase: "confirm", candidate: chrome, path: "~/Library/Application Support/ytm/cookies.txt", osLine: osPromptLine(chrome, "darwin"), focus: 0, reading: true }
+      return { phase: "confirm", candidate: chrome, osLine: osPromptLine(chrome, "darwin"), focus: 0, reading: true, of: ON_MAC }
     case "window":
-      return { phase: "window", browser: "Chrome", path, focus: 0, waiting: false }
+      return { phase: "window", browser: "Chrome", focus: 0, waiting: false, of: ON_LINUX }
     case "window-waiting":
-      return { phase: "window", browser: "Chrome", path, focus: 0, waiting: true }
+      return { phase: "window", browser: "Chrome", focus: 0, waiting: true, of: ON_LINUX }
     case "not-signed-in":
       return { phase: "notSignedIn", candidate: LINUX[1]! }
+    case "file":
+      return { phase: "file", value: "~/Downloads/music.youtube.com_cookies.txt" }
+    case "window-error":
+      return { phase: "windowError", browser: "Chrome", message: t("login.windowNoSignIn") }
     case "error":
       return { phase: "error", candidate: chrome, message: explainLoginError("chrome", `could not find chrome cookies database in "/home/you/.config/google-chrome/Profile 9"`, "linux"), focus: 0 }
   }
   return null
 }
 
-export const DEV_LOGIN_STATES = ["detecting", "list", "list-second", "list-file", "list-many", "list-search", "list-nomatch", "list-windows", "list-empty", "confirm", "confirm-mac", "confirm-keyring", "confirm-windows", "reading", "window", "window-waiting", "not-signed-in", "error"]
+export const DEV_LOGIN_STATES = ["detecting", "list", "list-second", "list-file", "list-many", "list-search", "list-nomatch", "list-windows", "list-empty", "confirm", "confirm-mac", "confirm-keyring", "confirm-windows", "reading", "window", "window-waiting", "not-signed-in", "error", "file", "window-error"]
 
 /**
  * `ytm dev login-cli <name>`: what `ytm login` prints for a made-up computer, the answers typed
@@ -81,13 +86,12 @@ export const DEV_LOGIN_STATES = ["detecting", "list", "list-second", "list-file"
 export function devLoginCli(name: string, color: boolean): string | null {
   const dim = (s: string) => (color ? `\x1b[2m${s}\x1b[0m` : s)
   const cmd = (s: string) => dim("$ ") + s
-  const path = LINUX_PATH
   const out: string[] = []
-  const pick = (cs: Candidate[], n: number, os = "", p = path) => {
+  const pick = (cs: Candidate[], n: number, os = "", of: PathOf = ON_LINUX) => {
     const l = cliList(cs, { color, window: true })
     out.push(t("login.detecting"), "", ...l.lines, "", `${t("login.which", { n: l.defaultChoice })} ${n}`, "")
     const choice = l.choices[n - 1]
-    if (choice?.kind === "profile") out.push(...cliConfirm(choice.candidate, p, { color, osLine: os }), "")
+    if (choice?.kind === "profile") out.push(...cliConfirm(choice.candidate, { color, osLine: os, of }), "")
     return choice
   }
   const yes = getLang() === "es" ? "s" : "y"
@@ -101,13 +105,13 @@ export function devLoginCli(name: string, color: boolean): string | null {
     case "one": {
       // macOS, one Chrome profile: no list.
       const only = [c("chrome", "Default", "Personal", true, true, 0.1)]
-      out.push(cmd("ytm login"), t("login.detecting"), "", ...cliConfirm(only[0]!, "~/Library/Application Support/ytm/cookies.txt", { color, osLine: osPromptLine(only[0]!, "darwin") }), "")
+      out.push(cmd("ytm login"), t("login.detecting"), "", ...cliConfirm(only[0]!, { color, osLine: osPromptLine(only[0]!, "darwin"), of: ON_MAC }), "")
       done(only[0]!)
       break
     }
     case "windows":
       out.push(cmd("ytm login"))
-      pick(WINDOWS, 1, "", "C:\\Users\\you\\AppData\\Roaming\\ytm\\cookies.txt")
+      pick(WINDOWS, 1, "", ON_WINDOWS)
       done(WINDOWS[0]!)
       break
     case "no":

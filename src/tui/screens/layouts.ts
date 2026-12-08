@@ -101,9 +101,8 @@ export function drawScreen(v: VM): void {
 /** Sign in with your browser (docs/qa-round/login-picker.md §2): over everything, the screen dimmed. */
 function loginOverlay(v: VM): void {
   if (!v.login) return
-  const small = v.W < 66 || v.H < 26 || v.layout === "mobile" || v.layout === "mini"
-  const r = loginPanelRect(v.login, v.W, v.H, small)
-  if (!small) backdrop(v.ctx, r)
+  const r = loginPanelRect(v.login, v.W, v.H)
+  backdrop(v.ctx, r)
   mark(v.ctx, "login", r)
   loginPanel(v.ctx, r, v.login)
 }
@@ -440,6 +439,8 @@ function overlay(v: VM): void {
   }
   if (o.kind === "settings") return settingsOverlay(v)
   if (o.kind === "prompt") return promptOverlay(v)
+  // Drawn last, over everything (loginOverlay).
+  if (o.kind === "login") return
   helpOverlay(v)
 }
 

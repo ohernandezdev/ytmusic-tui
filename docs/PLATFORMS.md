@@ -178,7 +178,7 @@ doctor, play, now, pipes, MCP, PowerShell, a killed daemon and stop (14/14). Scr
 | W5 | Tools (src/deps-manifest.ts) | A clean Windows 11 has no Visual C++ runtime: mpv.io's MSVC build exits 0xC0000135 (DLL not found). | mpv 0.42.0 MinGW `full` build (65.7 MB, static); yt-dlp.exe 2026.12.06 (bundles yt-dlp-ejs); ffmpeg-static's 6.1.1 (`Asset.version`: the only pinned 9.x Windows builds are gyan.dev's 119 MB zips). All pinned by size and SHA-256. First doctor: 118.9 MB in about 5 s. |
 | W6 | Child consoles | The daemon runs detached with no console: every console program it starts would open a window. | `windowsHide` on every spawn (ffmpeg, yt-dlp, mpv, the art and icon rasterizers). |
 | W7 | Media keys | mpv's SMTC session (osdep/win32/smtc.cpp) plays and pauses mpv itself, and maps next and previous to mpv's own playlist (greyed out for one file). | Play/pause: ytm follows mpv's pause. Next/previous: a 50 ms silent entry on each side of the song; mpv moving onto one is the key (the daemon's media key message). Turning media keys off also sets `media-controls=no`. Tested through the SMTC session manager (TryTogglePlayPause, TrySkipNext, TrySkipPrevious); a natural end of song moves on once. |
-| W8 | Cookies (src/auth.ts) | Chrome 127+ and Edge (measured: Edge 158) encrypt cookies with app-bound encryption; yt-dlp says "Failed to decrypt with DPAPI" (yt-dlp#10927, open). Chromium browsers also lock the cookie file while running. | `ytm login` defaults to Firefox on Windows, explains the app-bound limit and the lock, and `ytm login --cookies <cookies.txt>` imports an exported file. Chrome and Edge sign-in through yt-dlp isn't possible; that's the browsers' design, not something ytm can work around without the browser's own key service. |
+| W8 | Cookies (src/auth.ts, src/login/) | Chrome 127+ and Edge (measured: Edge 158) encrypt cookies with app-bound encryption; yt-dlp says "Failed to decrypt with DPAPI" (yt-dlp#10927, open). Chromium browsers also lock the cookie file while running. | `ytm login` lists Chrome and Edge profiles as locked (never a pick that then fails) with one line saying to use Firefox, the sign-in window (Firefox) or a cookies.txt; `ytm login --cookies <cookies.txt>` and `--paste` import one. Chrome and Edge sign-in through yt-dlp isn't possible; that's the browsers' design, not something ytm can work around without the browser's own key service. |
 | W9 | PowerShell | Windows client's default execution policy (Restricted) blocks npm's `ytm.ps1` and `npm.ps1`. Windows Terminal's default profile and Warp both open PowerShell. | `ytm doctor` says so with the fix: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` (no admin); `ytm.cmd` works either way. |
 | W10 | PATH lookup (src/doctor.ts) | npm puts a shell script `ytm` beside `ytm.cmd`. | `findExecutable` tries PATHEXT's extensions only (never the bare script). |
 | W11 | Agents (src/agent.ts) | Agents spawn MCP servers without a shell; Node won't run a `.cmd` without one. | `ytm agent install` registers `node.exe <package>\bin\ytm mcp`, runs `claude.cmd` through cmd.exe with quoted arguments, links the skill as a junction (no admin) and removes it with rmdir. |
@@ -264,10 +264,17 @@ window (keeps the window's own frame). Put them in `docs/screens/macos/` on the 
    naming your terminal's Option setting. Screenshot `doctor.png`. If Homebrew has mpv, ffmpeg or
    yt-dlp (with yt-dlp-ejs) recent enough, those lines name no "(ytm's copy)": ytm uses yours.
    Then also from a minimal PATH, the way an app from the Dock starts it: `env -i HOME="$HOME" PATH=/usr/bin:/bin "$(which node)" "$(which ytm)" doctor` → still `ok` for mpv, ffmpeg and yt-dlp.
-4. **Login with Chrome.** `ytm login` → it warns about the Keychain; macOS asks for "Chrome Safe
-   Storage": choose Always Allow → "Signed in as … (Premium)". Screenshot the prompt (`keychain.png`).
-   Then `ytm logout`, run `ytm login` again and choose **Deny** once: the message must say to
-   choose Allow. Finish signed in.
+4. **Login with Chrome.** `ytm login` → the list of profiles with a YouTube sign-in, then the
+   confirmation, whose last line names the prompt (`macOS will ask to allow "Chrome Safe Storage":
+   that is this step. Choose Allow.`) and whose path is `~/.config/ytm/cookies.txt` → `y` → macOS
+   asks for "Chrome Safe Storage": choose Always Allow → "Signed in as … (Premium) · from Chrome ·
+   <profile>". Screenshot the prompt (`keychain.png`). Then `ytm logout`, run `ytm login` again and
+   choose **Deny** once: the message must say to choose Allow. Finish signed in.
+4b. **The sign-in window.** `ytm logout`, then `ytm login --window` → Chrome opens on an empty
+   profile (no Keychain prompt: ytm's own key, `--use-mock-keychain`); sign in at
+   music.youtube.com and close the window → "Signed in as … · from a Chrome window of ytm's". Not
+   tested on a Mac yet: if the cookies can't be read, the error says "encrypted the window's
+   cookies with a key ytm doesn't know" (the mock Keychain's password differs): report it.
 5. **Login with Safari.** `ytm login --browser safari` without Full Disk Access → the error says how
    to grant it (`safari-fda.png`). Grant it to the terminal (System Settings › Privacy & Security ›
    Full Disk Access), quit and reopen the terminal, run it again → signed in.

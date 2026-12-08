@@ -7,8 +7,10 @@ import { spawnSync } from "node:child_process"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
+import { setLang } from "../src/i18n/index.ts"
 import { checkPlatform, scanSource } from "../scripts/check-platform.ts"
-import { explainLoginError, loginNotice, notSignedInHelp } from "../src/auth.ts"
+import { explainLoginError, notSignedInHelp } from "../src/auth.ts"
+import { osPromptLine } from "../src/login/model.ts"
 import { childPath, extraBinDirs, fixCommand, installHint, optionAsAltHint, toolHint, ytdlpHint } from "../src/doctor.ts"
 import { isNode } from "../src/launch.ts"
 import { pickRuntimeDir, runtimeCandidates, socketFits } from "../src/paths.ts"
@@ -92,11 +94,12 @@ test("doctor on macOS: how to make Option send Alt, per terminal", () => {
 })
 
 test("login on macOS: Keychain and Full Disk Access say what to do", () => {
-  assert.match(loginNotice("chrome", "darwin"), /Keychain/)
-  assert.match(loginNotice("chrome:Profile 2", "darwin"), /Keychain/)
-  assert.match(loginNotice("safari", "darwin"), /Full Disk Access/)
-  assert.equal(loginNotice("chrome", "linux"), "")
-  assert.equal(loginNotice("firefox", "darwin"), "")
+  setLang("en")
+  const at = (browser: "chrome" | "safari" | "firefox") => ({ browser, profile: "", name: "", dir: "", signedIn: true, readable: true, lastUsed: 0 })
+  assert.match(osPromptLine(at("chrome"), "darwin"), /"Chrome Safe Storage"/)
+  assert.match(osPromptLine(at("safari"), "darwin"), /Full Disk Access/)
+  assert.equal(osPromptLine(at("chrome"), "linux"), "")
+  assert.equal(osPromptLine(at("firefox"), "darwin"), "")
   const fda = explainLoginError("safari", "[Errno 1] Operation not permitted: '/Users/o/Library/Cookies/Cookies.binarycookies'", "darwin")
   assert.match(fda, /Full Disk Access/)
   assert.match(explainLoginError("chrome", "cannot extract encryption key", "darwin"), /Chrome Safe Storage/)

@@ -76,6 +76,8 @@ export type Overlay =
   | { kind: "menu"; items: MenuEntry[]; x: number; y: number; selected: number; title?: string; center?: boolean; quit?: boolean }
   /** A name to type (+ Nueva playlist): Enter creates, Esc cancels; empty uses the placeholder. */
   | { kind: "prompt"; title: string; value: string; placeholder: string }
+  /** Sign in with your browser (docs/qa-round/login-picker.md): src/login/tui.ts holds its state. */
+  | { kind: "login" }
   | null
 
 export interface MenuEntry {

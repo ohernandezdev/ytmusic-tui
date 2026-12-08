@@ -91,7 +91,9 @@ Every action has a class, and the daemon judges each agent call by it:
   (`user-asked-required` otherwise). Pass it only when the user asked for that change in this
   conversation ("skip this", "louder", "like it"); then no lock or rate limit applies.
 - `dj-off`: DJ mode is off. You may only read; tell the user how to turn it on (`ytm dj on` or `D`).
-- `ytm_login` is the user's: you can't sign in for them; ask them to run `ytm login`.
+- `ytm_login` is the user's: you can't sign in for them through MCP. When the user asked to sign
+  in, follow references/install.md §4 (`ytm login --json`, show them the profiles and what is read,
+  then `--browser <browser>:<profile> --yes` only after their yes); otherwise never.
 - Arcade (the rhythm mode, `J`) is the user's to play: `ytm_arcade` refuses agents; `ytm_arcade_scores` reads their bests.
 
 Queue positions are the player's own numbers everywhere: the playing song is 1, the next 2

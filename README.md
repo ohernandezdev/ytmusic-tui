@@ -227,17 +227,38 @@ act as Alt in your terminal.
 ## Sign in and privacy
 
 ```console
-$ ytm login                          # the Chrome profile Chrome last used
-$ ytm login --browser chrome:"Profile 2"
-$ ytm login --browser firefox        # also chromium, brave, edge
-Signed in as Your Name (Premium).
+$ ytm login
+Looking for YouTube sign-ins in your browsers…
+
+  1  Chrome   Personal         last used
+  2  Firefox  default-release
+  3  New sign-in window (a fresh browser profile just for ytm)
+  4  From a cookies.txt file
+
+Which one? [1] 1
+
+ytm can reuse the YouTube Music sign-in you already have in Chrome · profile "Personal".
+• It reads only the youtube.com and google.com cookies from that browser.
+• It saves them in ~/.config/ytm/cookies.txt (only you can read it) and sends them only to YouTube.
+• It never reads passwords, history or other sites. `ytm logout` deletes them.
+
+Use this sign-in? [Y/n] y
+Signed in as Your Name (Premium) · from Chrome · Personal.
 ```
 
-`ytm login` reads your YouTube cookies from your browser through yt-dlp and keeps only the
-`youtube.com` and `google.com` ones, in `~/.config/ytm/cookies.txt` (mode 0600). They're sent
-only to YouTube, to act as your signed-in browser would. Your taste profile, history and the DJ's
-measurements stay on your machine (`~/.local/state/ytm/`); ytm has no server and sends nothing
-anywhere else. `ytm logout` deletes the cookies.
+`ytm login` reuses the YouTube Music sign-in you already have in a browser: no Google Cloud, no
+app to register. It lists the browser profiles that hold a YouTube sign-in (it checks cookie names
+only, nothing decrypted), says what it will read, and reads only after you say yes: that profile's
+`youtube.com` and `google.com` cookies, through yt-dlp, kept in `~/.config/ytm/cookies.txt` (mode
+0600). They're sent only to YouTube, to act as your signed-in browser would. Your taste profile,
+history and the DJ's measurements stay on your machine (`~/.local/state/ytm/`); ytm has no server
+and sends nothing anywhere else. `ytm logout` deletes the cookies. In the player: Ctrl+L, or
+Settings › Account.
+
+Other ways: `ytm login --window` opens a browser window on a new, empty profile of ytm's (sign in
+there and close it; your own profiles aren't read), `ytm login --paste` takes a cookies.txt on a
+headless machine, `ytm login --cookies <file>` a file. On Windows, Chrome and Edge lock their
+cookies (app-bound encryption): Firefox, the window, or a cookies.txt.
 
 ## Free, Premium or no account
 

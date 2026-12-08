@@ -1,16 +1,35 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { join, posix, win32 } from "node:path"
 import { appData, guardRoot } from "./paths.ts"
 
-/** `${XDG_CONFIG_HOME:-~/.config}/ytm`; Windows: `%APPDATA%\ytm` (roams with the account). */
+/**
+ * `${XDG_CONFIG_HOME:-~/.config}/ytm`, macOS included (docs/PLATFORMS.md P4); Windows:
+ * `%APPDATA%\ytm` (roams with the account). For any system: the sign-in's confirm step names it.
+ */
+export function configDirFor(platform: string, env: NodeJS.ProcessEnv, home: string): string {
+  const path = platform === "win32" ? win32 : posix
+  const base = env.XDG_CONFIG_HOME || (platform === "win32" ? env.APPDATA || path.join(home, "AppData", "Roaming") : path.join(home, ".config"))
+  return path.join(base, "ytm")
+}
+
 export function configDir(): string {
-  const base = process.env.XDG_CONFIG_HOME || (process.platform === "win32" ? appData() : join(homedir(), ".config"))
-  return guardRoot(join(base, "ytm"))
+  return guardRoot(configDirFor(process.platform, process.env, homedir()))
+}
+
+/** Where the sign-in's cookies live, for any system (`cookiesPath()` is this one's). */
+export function cookiesPathFor(platform: string, env: NodeJS.ProcessEnv, home: string): string {
+  return (platform === "win32" ? win32 : posix).join(configDirFor(platform, env, home), "cookies.txt")
 }
 
 export function cookiesPath(): string {
   return join(configDir(), "cookies.txt")
+}
+
+/** A path as the user reads it: `~` for the home directory (not on Windows, where it means nothing). */
+export function displayPath(path: string, platform: string = process.platform, home: string = homedir()): string {
+  if (platform === "win32" || !home) return path
+  return path === home ? "~" : path.startsWith(home + "/") ? "~" + path.slice(home.length) : path
 }
 
 export function statePath(): string {

@@ -34,8 +34,10 @@ Firefox (`-profile`); with no Firefox installed it is not shown.
 
 - A §6.12 frame (`accent` rounded border on `panel`), the screen behind it dimmed (`backdrop`, as
   Settings), title in the frame: ` Sign in with your browser ` (`accent`, bold).
-- **64 columns** wide, as tall as its content, at most **24 rows** (Settings' footprint), centered.
-  On Mobile/Mini, or a window under 66×26: the whole screen (as Settings).
+- **64 columns** wide (the whole width under 66 columns), as tall as its content, at most **24
+  rows** (Settings' footprint) and the screen, centered, the screen dimmed around it at every size.
+  No empty band: on a short screen the list shows fewer rows (and scrolls), and the text of a
+  confirm step stops a row above its buttons.
 - Inside: 2 columns of padding each side; content width **60** (Mobile 56×28: 52).
 - Rows are 1 cell tall; the selected row gets `activeFill`, an `accent` `▌` in column 1 and bold
   `accent` text (§6.12 menus).
@@ -65,7 +67,7 @@ Firefox (`-profile`); with no Firefox installed it is not shown.
 | next | `≡  From file… (cookies.txt)` | icon `accent`, text `text` |
 | next | rule | `rule` |
 | next | `i  Only youtube.com and google.com cookies are read.` | `text3` |
-| next | warning lines, when they apply (below) | `warn` |
+| next | warning lines, when they apply (below) | `!` in `accent`, text `text` (red is for errors only; in Ámbar the `warn` token is a pink that reads as red, C13) |
 | next | blank | |
 | next | keycaps: `↑↓ Move · Enter Choose · R Rescan · Esc Close`; with the search field `Enter Choose · / Search · R Rescan · Esc Close` (5 keys don't fit 60 columns in Spanish); narrower (Mobile), keys go until the row fits: R Rescan, then ↑↓ Move, then / Search (Enter and Esc stay) | keycap §6.4, text `text2` |
 | last | frame | |
@@ -78,7 +80,7 @@ name (`text2`, ellipsized); right-aligned, the tag:
 |---|---|---|
 | `Last used` | the newest pickable candidate | `accentDim` |
 | `not signed in` | no YouTube sign-in in that profile | `text3`; the row in `disabled`, skipped by ↑↓ |
-| `locked` | unreadable (Chrome/Edge on Windows) | `warn`; the row in `disabled`, skipped by ↑↓ |
+| `locked` | unreadable (Chrome/Edge on Windows) | `text2`; the row in `disabled`, skipped by ↑↓ |
 
 Browser dot colors: Chrome `#4285F4`, Chromium `#5A8DEE`, Edge `#1FA9E8`, Brave `#FB542B`,
 Vivaldi `#EF3939`, Opera `#FF1B2D`, Firefox `#FF7139`, Safari `#1C9BF0`; `disabled` on an
@@ -88,7 +90,8 @@ Warning lines, for the rows shown (each wraps to the content width, at most 2 ro
 
 - any `locked` row: `{browsers} on Windows locks its cookies; use Firefox, the ytm window, or From file…`
   (two browsers: `Chrome and Edge on Windows lock their cookies; …`).
-- any `not signed in` row: `Not signed in: open music.youtube.com in that profile, sign in, then press R.`
+- one `not signed in` row: it's named, `Chrome · Guest isn't signed in: open music.youtube.com there, sign in, then press R.`;
+  several: one line, `Some profiles aren't signed in: open music.youtube.com in them, sign in, then press R.`
 
 **Search**: the list keeps its height while a search narrows it (no jump as you type). `/` focuses the field; typing filters profile rows by browser + profile name
 (case- and accent-insensitive); the fixed entries stay. Nothing matches: one row `No matches`
@@ -118,10 +121,13 @@ follow, the first one selected.
 ```
 
 - The source (`Chrome · profile "Personal"`) in `accent` bold; the lead in `text`; bullets `text2`
-  with a hanging indent of 2; the OS line `warn` with `!`, only when it applies (§4).
+  with a hanging indent of 2; the OS line in `text` with a bold `accent` `!`, only when it applies (§4).
 - Two §6.3 pills: **Use this sign-in** (focused: `accent` fill, `onAccent` bold) and **Back**.
   ←/→ or Tab move between them, Enter presses, Esc is Back.
-- The path is the real one (`~` for the home directory; Windows: the full `%APPDATA%` path).
+- The path is `cookiesPath()`, the file the import writes, computed at run time on every system
+  (`~` for the home directory): `~/.config/ytm/cookies.txt` on Linux and macOS (docs/PLATFORMS.md
+  P4), `%APPDATA%\ytm\cookies.txt` in full on Windows, `$XDG_CONFIG_HOME/ytm/…` when set. Never a
+  per-OS string (test/login.test.ts checks the copy names the file written).
 
 **Reading**: the pills row becomes `⠋ Reading cookies from Chrome · Personal…` (`text2`, braille
 spinner at 10 fps). The OS line stays visible, since that is when the OS prompt shows.
@@ -130,7 +136,7 @@ spinner at 10 fps). The OS line stays visible, since that is when the OS prompt 
 account loads. Opened from Settings, Settings › Account shows the quiet result (§2.3).
 
 **Not signed in after reading** (the cookies came, no sign-in in them): title row
-`! No YouTube sign-in in Chrome · Work` (`warn`, bold), then `Open music.youtube.com there, sign in,
+`! No YouTube sign-in in Chrome · Work` (`accent`, bold), then `Open music.youtube.com there, sign in,
 and try again.` (`text2`), then one pill **Back**.
 
 **Error**: `✕ Couldn't read Chrome's cookies` (`error`, bold), the reason as today's
@@ -213,20 +219,26 @@ Shown in the confirm step (TUI and CLI) only when it is true for the chosen sour
 
 | When | EN | ES |
 |---|---|---|
-| macOS, a Chromium browser | `macOS will ask to allow "{browser} Safe Storage": that is this step. Choose Allow.` | `macOS pedirá permitir "{browser} Safe Storage": es este paso. Elige Permitir.` |
-| Linux, a Chromium browser, the Secret Service's default collection reports `Locked` (D-Bus) | `Your keyring will ask for its password so ytm can read {browser}'s cookie key: that is this step.` | `El llavero pedirá su contraseña para que ytm lea la clave de cookies de {browser}: es este paso.` |
+| macOS, a Chromium browser | `macOS will ask to allow "{browser} Safe Storage": that is this step. Choose Allow.` | `macOS te pedirá permiso para "{browser} Safe Storage": es por este paso. Elige Permitir.` |
+| Linux, a Chromium browser, the Secret Service's default collection reports `Locked` (D-Bus) | `Your keyring will ask for its password so ytm can read {browser}'s cookie key: that is this step.` | `El llavero del sistema te pedirá su contraseña para que ytm lea la clave de cookies de {browser}: es por este paso.` |
 | macOS, Safari | `Safari's cookies need Full Disk Access for this terminal (System Settings › Privacy & Security › Full Disk Access).` | `Las cookies de Safari necesitan Acceso total al disco para este terminal (Ajustes del Sistema › Privacidad y seguridad › Acceso total al disco).` |
 | Windows, Brave/Vivaldi/Opera/Chromium | `Close {browser} first: Windows locks its cookie file while it runs.` | `Cierra {browser} antes: Windows bloquea su archivo de cookies mientras se ejecuta.` |
 
 ## 5. Copy (i18n ids)
 
+Generated from src/i18n/en.ts and es.ts (the source of truth; this table is their copy).
+
 | id | EN | ES |
 |---|---|---|
+| fault.signedOut.help | Press Ctrl+L to sign in with your browser | Pulsa Ctrl+L para iniciar sesión con tu navegador |
+| settings.login | Sign in with your browser… | Iniciar sesión con tu navegador… |
+| settings.logout | Sign out | Cerrar sesión |
 | login.title | Sign in with your browser | Iniciar sesión con tu navegador |
 | login.detecting | Looking for YouTube sign-ins in your browsers… | Buscando sesiones de YouTube en tus navegadores… |
 | login.search | Search profiles | Buscar perfiles |
 | login.noMatches | No matches | Sin resultados |
-| login.lastUsed | Last used | Último usado |
+| login.lastUsed | Last used | Más reciente |
+| login.lastUsedCli | last used | más reciente |
 | login.notSignedIn | not signed in | sin sesión |
 | login.locked | locked | bloqueado |
 | login.window | New sign-in window… | Ventana nueva para iniciar sesión… |
@@ -236,11 +248,29 @@ Shown in the confirm step (TUI and CLI) only when it is true for the chosen sour
 | login.lockedTwo | {a} and {b} on Windows lock their cookies; use Firefox, the ytm window, or From file… | {a} y {b} en Windows bloquean sus cookies; usa Firefox, la ventana de ytm o Desde archivo… |
 | login.lockedOneCli | {browser} on Windows locks its cookies; use Firefox, a sign-in window, or a cookies.txt file. | {browser} en Windows bloquea sus cookies; usa Firefox, una ventana para iniciar sesión o un archivo cookies.txt. |
 | login.lockedTwoCli | {a} and {b} on Windows lock their cookies; use Firefox, a sign-in window, or a cookies.txt file. | {a} y {b} en Windows bloquean sus cookies; usa Firefox, una ventana para iniciar sesión o un archivo cookies.txt. |
-| login.signedOutHelp | Not signed in: open music.youtube.com in that profile, sign in, then press R. | Sin sesión: abre music.youtube.com en ese perfil, inicia sesión y pulsa R. |
-| login.signedOutHelpCli | Not signed in: open music.youtube.com in that profile, sign in, then run ytm login again. | Sin sesión: abre music.youtube.com en ese perfil, inicia sesión y vuelve a ejecutar ytm login. |
+| login.signedOutOne | {source} isn't signed in: open music.youtube.com there, sign in, then press R. | {source} no tiene sesión: abre music.youtube.com allí, inicia sesión y pulsa R. |
+| login.signedOutOneCli | {source} isn't signed in: open music.youtube.com there, sign in, then run ytm login again. | {source} no tiene sesión: abre music.youtube.com allí, inicia sesión y vuelve a ejecutar ytm login. |
+| login.signedOutHelp | Some profiles aren't signed in: open music.youtube.com in them, sign in, then press R. | Algunos perfiles no tienen sesión: abre music.youtube.com en ellos, inicia sesión y pulsa R. |
+| login.signedOutHelpCli | Some profiles aren't signed in: open music.youtube.com in them, sign in, then run ytm login again. | Algunos perfiles no tienen sesión: abre music.youtube.com en ellos, inicia sesión y vuelve a ejecutar ytm login. |
+| login.noSignInFile | No YouTube sign-in in those cookies: export them from music.youtube.com while signed in. | Esas cookies no tienen sesión de YouTube: expórtalas de music.youtube.com con la sesión iniciada. |
+| login.noWindowBrowser | No browser to open a sign-in window with: use ytm login --cookies <cookies.txt> or ytm login --paste. | No hay navegador para abrir una ventana de inicio de sesión: usa ytm login --cookies <cookies.txt> o ytm login --paste. |
+| login.askWindowGo | Open the window? [Y/n] | ¿Abrir la ventana? [S/n] |
+| login.windowNoSignIn | The window closed without a YouTube sign-in: nothing was kept. | La ventana se cerró sin sesión de YouTube: no se guardó nada. |
+| login.fromWindow | a {browser} window of ytm's | una ventana de {browser} de ytm |
+| login.notReadable | {source} can't be read: {why} | No se puede leer {source}: {why} |
+| login.needsYes | Reading a browser's cookies needs the user's OK: add --yes once they said yes. | Leer las cookies de un navegador necesita el permiso del usuario: añade --yes cuando haya dicho que sí. |
+| login.noSignInCli | No YouTube sign-in in {source}: open music.youtube.com there, sign in, and run ytm login again. | No hay sesión de YouTube en {source}: abre music.youtube.com allí, inicia sesión y vuelve a ejecutar ytm login. |
+| login.unknownBrowser | Unknown browser {browser}: chrome, chromium, edge, brave, vivaldi, opera, firefox or safari. | Navegador desconocido {browser}: chrome, chromium, edge, brave, vivaldi, opera, firefox o safari. |
+| login.fileError | Couldn't read that file | No se pudo leer ese archivo |
+| login.windowFailed | No sign-in from the {browser} window | Sin sesión desde la ventana de {browser} |
+| login.doneToast | ✓ Signed in as {name} ({tier}) · from {source} | ✓ Sesión iniciada como {name} ({tier}) · desde {source} |
 | login.empty | No browser here has a YouTube sign-in. | Ningún navegador de este equipo tiene una sesión de YouTube. |
 | login.emptyHelp | Sign in from a new window, or use a cookies.txt file. | Inicia sesión en una ventana nueva o usa un archivo cookies.txt. |
-| login.key.move / search / choose / rescan / close | Move · Search · Choose · Rescan · Close | Mover · Buscar · Elegir · Actualizar · Cerrar |
+| login.key.move | Move | Mover |
+| login.key.search | Search | Buscar |
+| login.key.choose | Choose | Elegir |
+| login.key.rescan | Rescan | Actualizar |
+| login.key.close | Close | Cerrar |
 | login.source | {browser} · profile "{profile}" | {browser} · perfil "{profile}" |
 | login.lead | ytm can reuse the YouTube Music sign-in you already have in {source}. | ytm puede reutilizar la sesión de YouTube Music que ya tienes en {source}. |
 | login.reads | It reads only the youtube.com and google.com cookies from that browser. | Solo lee las cookies de youtube.com y google.com de ese navegador. |
@@ -248,36 +278,87 @@ Shown in the confirm step (TUI and CLI) only when it is true for the chosen sour
 | login.never | It never reads passwords, history or other sites. `ytm logout` deletes them. | Nunca lee contraseñas, historial ni otros sitios. `ytm logout` las borra. |
 | login.neverTui | It never reads passwords, history or other sites. Sign out deletes them. | Nunca lee contraseñas, historial ni otros sitios. Cerrar sesión las borra. |
 | login.ask | Use this sign-in? [Y/n] | ¿Usar esta sesión? [S/n] |
-| login.use / back / retry / cancel | Use this sign-in · Back · Try again · Cancel | Usar esta sesión · Atrás · Reintentar · Cancelar |
+| login.use | Use this sign-in | Usar esta sesión |
+| login.back | Back | Atrás |
+| login.retry | Try again | Reintentar |
+| login.cancel | Cancel | Cancelar |
 | login.reading | Reading cookies from {source}… | Leyendo las cookies de {source}… |
 | login.done | Signed in as {name} ({tier}) · from {source}. | Sesión iniciada como {name} ({tier}) · desde {source}. |
 | login.noSignIn | No YouTube sign-in in {source} | No hay sesión de YouTube en {source} |
 | login.noSignInHelp | Open music.youtube.com there, sign in, and try again. | Abre music.youtube.com allí, inicia sesión y vuelve a intentarlo. |
 | login.error | Couldn't read {browser}'s cookies | No se pudieron leer las cookies de {browser} |
-| login.windowLead | ytm opens {browser} in a new window with an empty profile of its own. Sign in to YouTube Music there, then close the window. | ytm abre {browser} en una ventana nueva con un perfil vacío propio. Inicia sesión en YouTube Music allí y cierra la ventana. |
+| login.windowLead | ytm opens {browser} in a new window with an empty profile of its own. Sign in to YouTube Music there, then close the window. | ytm abre {browser} en una ventana nueva, con un perfil vacío solo para ytm. Inicia sesión en YouTube Music allí y cierra la ventana. |
 | login.windowKeeps | ytm keeps only that window's youtube.com and google.com cookies, in {path}. | ytm guarda solo las cookies de youtube.com y google.com de esa ventana, en {path}. |
 | login.windowNotRead | Your usual {browser} profiles are not read. | Tus perfiles habituales de {browser} no se leen. |
 | login.openWindow | Open window | Abrir ventana |
 | login.waiting | Waiting: sign in in the new window, then close it. | Esperando: inicia sesión en la ventana nueva y ciérrala. |
-| login.fileTitle / filePath | From file (cookies.txt) · Path to cookies.txt | Desde archivo (cookies.txt) · Ruta al cookies.txt |
+| login.fileTitle | From file (cookies.txt) | Desde archivo (cookies.txt) |
+| login.filePath | Path to cookies.txt | Ruta al cookies.txt |
 | login.which | Which one? [{n}] | ¿Cuál? [{n}] |
-| login.cliWindow | New sign-in window (a fresh browser profile just for ytm) | Ventana nueva para iniciar sesión (un perfil de navegador nuevo solo para ytm) |
+| login.cliWindow | New sign-in window (a fresh browser profile just for ytm) | Ventana nueva para iniciar sesión (un perfil de navegador vacío solo para ytm) |
 | login.cliFile | From a cookies.txt file | Desde un archivo cookies.txt |
 | login.notNow | Not now. Other ways: ytm login --window (a fresh browser window just for ytm) or ytm login --paste. | Ahora no. Otras formas: ytm login --window (una ventana de navegador nueva solo para ytm) o ytm login --paste. |
 | login.askWindow | Open a sign-in window instead? [y/N] | ¿Abrir una ventana para iniciar sesión? [s/N] |
+| login.askWindowNone | Open a sign-in window to sign in? [Y/n] | ¿Abrir una ventana para iniciar sesión? [S/n] |
 | login.pickHint | Pick one with ytm login --browser <browser>:<profile> --yes | Elige uno con ytm login --browser <navegador>:<perfil> --yes |
 | login.paste | Paste the cookies.txt (Netscape format) exported from a signed-in browser, then press Ctrl+D (Windows: Ctrl+Z, Enter): | Pega el cookies.txt (formato Netscape) exportado de un navegador con sesión y pulsa Ctrl+D (Windows: Ctrl+Z, Enter): |
-| settings.login | Sign in with your browser… | Iniciar sesión con tu navegador… |
+| login.os.mac | macOS will ask to allow "{browser} Safe Storage": that is this step. Choose Allow. | macOS te pedirá permiso para "{browser} Safe Storage": es por este paso. Elige Permitir. |
+| login.os.keyring | Your keyring will ask for its password so ytm can read {browser}'s cookie key: that is this step. | El llavero del sistema te pedirá su contraseña para que ytm lea la clave de cookies de {browser}: es por este paso. |
+| login.os.safari | Safari's cookies need Full Disk Access for this terminal (System Settings › Privacy & Security › Full Disk Access). | Las cookies de Safari necesitan Acceso total al disco para este terminal (Ajustes del Sistema › Privacidad y seguridad › Acceso total al disco). |
+| login.os.close | Close {browser} first: Windows locks its cookie file while it runs. | Cierra {browser} antes: Windows bloquea su archivo de cookies mientras se ejecuta. |
 | settings.from | From {source} | Desde {source} |
-| settings.fromFile / fromWindow | From a cookies.txt file · From a ytm window | Desde un archivo cookies.txt · Desde una ventana de ytm |
+| settings.fromFile | From a cookies.txt file | Desde un archivo cookies.txt |
+| settings.fromWindow | From a ytm window | Desde una ventana de ytm |
 | settings.reimport | Re-import | Volver a importar |
 | settings.another | Sign in with another browser… | Iniciar sesión con otro navegador… |
-| fault.signedOut.help | Press Ctrl+L to sign in with your browser | Pulsa Ctrl+L para iniciar sesión con tu navegador |
 
 The CLI answers `y`, `s`, `yes`, `sí`, `si` (any case) as yes; Enter takes the capital letter.
 
 ## 6. Agents
 
 `ytm login --json --browser <browser>:<profile> --yes` is the only non-interactive path. The skill
-(skills/ytm-dj) tells agents to run it only when the user asked to sign in, after showing the
-user the candidates from `ytm login --json`; the MCP `ytm_login` tool gets the same two steps.
+(skills/ytm-dj, references/install.md §4) tells agents to run it only when the user asked to sign
+in, after showing them the candidates from `ytm login --json` (which reads nothing) and what will
+be read. The MCP `ytm_login` tool stays the user's (agents are refused), as before.
+
+## 7. Evidence (2026-12-08)
+
+Images: this folder on the qa-assets branch (`<state>.png` at 1×, `<state>-4x.png`, `sheet-tui.png`,
+`sheet-cli.png`; `flow-*` the real Linux flow; `windows-*` the Windows VM).
+
+- **Sheet** (`node scripts/login-sheet.ts`): 31 TUI states (Ghostty and Ptyxis, EN/ES, 160×48,
+  81×22, 56×28) and 9 CLI transcripts, from the real components over the demo player.
+- **Linux, real flow** (`node scripts/login-flow.ts`, EN and ES): a made-up home with a Chrome user
+  data dir, two profiles seeded through the DevTools protocol (chrome-headless-shell): `Personal`
+  with a fake SAPISID on .youtube.com, `Guest` without. ytm in Ghostty: Ctrl+L → the list
+  (Personal pickable and "Last used", Guest "not signed in", named in the note) → Enter → the
+  confirmation (the real path, `~/.config/ytm/cookies.txt`) → Enter → yt-dlp reads the profile →
+  YouTube says the fake cookie signs nobody in → "No YouTube sign-in in Chrome · Personal", nothing
+  kept. Then New sign-in window… → Open window: Google Chrome opens on a new, empty profile
+  (YouTube's consent page) → Chrome quits → "No sign-in from the Chrome window", the profile deleted.
+- **Windows 11, real flow** (`bash scripts/windows/login-vm.sh <ytm.tgz> <dir>`, the win11-lab VM,
+  standard user, fresh `node` snapshot): Firefox from Mozilla's signed installer, a Firefox profile
+  seeded with a fake SAPISID and NID (schema 17: expiry in ms), Edge run once on the desktop.
+  `ytm login --json` lists Firefox signed in and pickable, Edge's default profile `readable: false`; the
+  read through yt-dlp (ytm's own code) keeps SAPISID and NID and drops example.com;
+  `ytm login --json --browser firefox:… --yes` → `signedIn: false` (the cookie is made up), nothing
+  kept. In Windows Terminal through the VM's screen: Ctrl+L → Firefox "Last used", Edge "locked"
+  with "Edge on Windows locks its cookies; use Firefox, the ytm window, or From file…" →
+  the confirmation with `C:\Users\ytm\AppData\Roaming\ytm\cookies.txt` → "No YouTube sign-in in
+  Firefox · default-release" → New sign-in window… → Firefox opens on an empty profile (its
+  welcome dialog, YouTube's consent page) → Firefox is closed → "No sign-in from the Firefox window".
+- **Tests**: test/login-browser.test.ts (a real Chromium profile seeded over CDP: detection, the
+  read through yt-dlp keeping only youtube.com/google.com, mode 0600; the window flow with ytm's
+  own decryption, the profile deleted; a Firefox sign-in still in the WAL reaching yt-dlp),
+  test/login.test.ts (copy EN/ES word for word, the path named = the file written, order, search,
+  warnings, the OS line per system, the picker's sizes at 6 screen sizes, colors, keys, Firefox
+  detection with seconds and millisecond expiries, the CLI's no/--json/no-terminal paths).
+- **Found by the real tests and fixed**: yt-dlp copies Firefox's cookies.sqlite without its WAL, so
+  a sign-in Firefox hasn't checkpointed (Firefox open, a crash) never reached it: ytm hands yt-dlp a
+  private copy with the WAL folded in (A/B: yt-dlp alone says "no such table: moz_cookies" on such
+  a profile). Firefox 142+ keeps cookie expiry in milliseconds: detection reads both units. On
+  Windows, Firefox's last processes hold the window's profile for a moment after it closes:
+  deleting it threw EPERM out of the picker and took the player down; the profile's removal now
+  never throws (retried, a leftover deleted by the next window) and nothing the picker runs can
+  crash the player (a "Sign-in failed" state instead).
+

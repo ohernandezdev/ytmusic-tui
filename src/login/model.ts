@@ -3,6 +3,7 @@
  * YouTube sign-in from, in the order the picker shows them, and the plain-terminal copy. Pure: the
  * detection that fills `Candidate` lives in detect.ts.
  */
+import { cookiesPath, cookiesPathFor, displayPath } from "../config.ts"
 import { t } from "../i18n/index.ts"
 
 export type BrowserId = "chrome" | "chromium" | "edge" | "brave" | "vivaldi" | "opera" | "firefox" | "safari"
@@ -14,6 +15,8 @@ export interface Candidate {
   profile: string
   /** Its name as the browser shows it ("Personal", "default-release"); "" for Safari. */
   name: string
+  /** The profile's directory, what ytm hands yt-dlp (a path, so snap and flatpak builds work too); "" for Safari. */
+  dir: string
   /** A YouTube sign-in in its cookies (SAPISID on .youtube.com); null when it can't be checked (Safari). */
   signedIn: boolean | null
   /** yt-dlp can read its cookies here (not Chrome or Edge on Windows: app-bound encryption, yt-dlp#10927). */
@@ -35,8 +38,24 @@ export const pickable = (c: Candidate) => c.readable && c.signedIn !== false
 export const sourceLabel = (c: Candidate) => (c.name || c.profile ? `${BROWSER_LABEL[c.browser]} · ${c.name || c.profile}` : BROWSER_LABEL[c.browser])
 /** `Chrome · profile "Personal"`, the confirm step's source. */
 export const sourceLong = (c: Candidate) => (c.name || c.profile ? t("login.source", { browser: BROWSER_LABEL[c.browser], profile: c.name || c.profile }) : BROWSER_LABEL[c.browser])
-/** `chrome:Default`, what `--browser` and yt-dlp take. */
-export const browserArg = (c: Candidate) => (c.profile ? `${c.browser}:${c.profile}` : c.browser)
+/** `chrome:Default`, what `--browser` takes (and `ytm login --json` prints). */
+export const browserSpec = (c: Candidate) => (c.profile ? `${c.browser}:${c.profile}` : c.browser)
+/** What yt-dlp's `--cookies-from-browser` gets: the browser and the profile's directory. */
+export const ytdlpArg = (c: Candidate) => (c.dir ? `${c.browser}:${c.dir}` : c.profile ? `${c.browser}:${c.profile}` : c.browser)
+
+/**
+ * The candidate a `--browser` value names: `chrome` (its last-used profile), `chrome:Default`
+ * (the directory), `chrome:Personal` (the name), or `chrome:/path/to/profile`; any case.
+ */
+export function findCandidate(cs: Candidate[], spec: string): Candidate | undefined {
+  const at = spec.indexOf(":")
+  const browser = (at < 0 ? spec : spec.slice(0, at)).toLowerCase()
+  const profile = at < 0 ? "" : spec.slice(at + 1).replace(/^"|"$/g, "")
+  const mine = sortCandidates(cs.filter((c) => c.browser === browser))
+  if (!profile) return mine.find(pickable) ?? mine[0]
+  const p = profile.toLowerCase()
+  return mine.find((c) => c.profile.toLowerCase() === p || c.dir === profile) ?? mine.find((c) => c.name.toLowerCase() === p)
+}
 
 const rank = (c: Candidate) => (pickable(c) ? 0 : c.readable ? 1 : 2)
 
@@ -74,7 +93,10 @@ export function listWarnings(cs: Candidate[], tui = true): string[] {
   const locked = [...new Set(cs.filter((c) => !c.readable).map((c) => BROWSER_LABEL[c.browser]))]
   if (locked.length === 1) out.push(t(tui ? "login.lockedOne" : "login.lockedOneCli", { browser: locked[0]! }))
   else if (locked.length > 1) out.push(t(tui ? "login.lockedTwo" : "login.lockedTwoCli", { a: locked.slice(0, -1).join(", "), b: locked.at(-1)! }))
-  if (cs.some((c) => c.readable && c.signedIn === false)) out.push(t(tui ? "login.signedOutHelp" : "login.signedOutHelpCli"))
+  // One such profile: named (the cursor may be on another row); several: one line for them all.
+  const out1 = cs.filter((c) => c.readable && c.signedIn === false)
+  if (out1.length === 1) out.push(t(tui ? "login.signedOutOne" : "login.signedOutOneCli", { source: sourceLabel(out1[0]!) }))
+  else if (out1.length > 1) out.push(t(tui ? "login.signedOutHelp" : "login.signedOutHelpCli"))
   return out
 }
 
@@ -90,9 +112,24 @@ export function osPromptLine(c: Candidate, platform: string = process.platform, 
   return ""
 }
 
-/** The confirm step's three bullets (`tui`: "Sign out deletes them" instead of `ytm logout`). */
-export function confirmBullets(path: string, tui: boolean): string[] {
-  return [t("login.reads"), t("login.saves", { path }), t(tui ? "login.neverTui" : "login.never")]
+/** Where a system keeps the cookies, as the copy names it: the path the code writes to (config.ts). */
+export interface PathOf {
+  platform: string
+  env: NodeJS.ProcessEnv
+  home: string
+}
+/** This system's cookie file as the confirm step names it. */
+export function cookiesShown(of?: PathOf): string {
+  return of ? displayPath(cookiesPathFor(of.platform, of.env, of.home), of.platform, of.home) : displayPath(cookiesPath())
+}
+
+/**
+ * The confirm step's three bullets (`tui`: "Sign out deletes them" instead of `ytm logout`). The
+ * path is `cookiesPath()`, where the import writes: never a string per system. `of`: another
+ * system's (the spec's sheet).
+ */
+export function confirmBullets(tui: boolean, of?: PathOf): string[] {
+  return [t("login.reads"), t("login.saves", { path: cookiesShown(of) }), t(tui ? "login.neverTui" : "login.never")]
 }
 
 /** What a number in the plain-terminal list picks. */
@@ -115,7 +152,7 @@ export function cliList(cs: Candidate[], o: { color: boolean; window: boolean })
   const numW = String(sorted.filter(pickable).length + 2).length
   for (const c of sorted) {
     const ok = pickable(c)
-    const tag = c === last ? t("login.lastUsed").toLowerCase() : !c.readable ? t("login.locked") : c.signedIn === false ? t("login.notSignedIn") : ""
+    const tag = c === last ? t("login.lastUsedCli") : !c.readable ? t("login.locked") : c.signedIn === false ? t("login.notSignedIn") : ""
     const num = ok ? String(choices.push({ kind: "profile", candidate: c })) : ""
     const row = `  ${num.padStart(numW)}  ${pad(BROWSER_LABEL[c.browser], bw)}  ${tag ? pad(c.name || c.profile, pw) + "  " + tag : c.name || c.profile}`.trimEnd()
     lines.push(ok ? row : SGR(o.color, "2", row))
@@ -128,10 +165,10 @@ export function cliList(cs: Candidate[], o: { color: boolean; window: boolean })
 }
 
 /** The confirm step in a plain terminal: the lead, the bullets, the OS line, then the question. */
-export function cliConfirm(c: Candidate, path: string, o: { color: boolean; osLine: string }): string[] {
+export function cliConfirm(c: Candidate, o: { color: boolean; osLine: string; of?: PathOf }): string[] {
   const source = sourceLong(c)
   const lead = t("login.lead", { source: SGR(o.color, "1", source) })
-  const lines = [lead, ...confirmBullets(path, false).map((b) => `• ${b}`)]
+  const lines = [lead, ...confirmBullets(false, o.of).map((b) => `• ${b}`)]
   if (o.osLine) lines.push("", o.osLine)
   return lines
 }

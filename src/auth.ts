@@ -82,33 +82,18 @@ export function resolveBrowser(browser: string): string {
 }
 
 const CHROMIUM = new Set(Object.keys(CHROMIUM_DIRS))
-/**
- * Chrome (127+) and Edge on Windows bind their cookie key to the browser (yt-dlp#10927): measured
- * on Windows 11 with Edge 158, "Failed to decrypt with DPAPI". Other Chromium browsers may follow.
- */
-const APP_BOUND = new Set(["chrome", "edge"])
 
-/** The browser `ytm login` reads by default: Chrome, but Firefox on Windows (APP_BOUND). */
+/**
+ * The browser `ytm login --browser` means without a profile: Chrome, but Firefox on Windows:
+ * Chrome (127+) and Edge there bind their cookie key to the browser (yt-dlp#10927; measured on
+ * Windows 11 with Edge 158, "Failed to decrypt with DPAPI"). login/detect.ts lists them as locked.
+ */
 export function defaultBrowser(platform = process.platform): string {
   return platform === "win32" ? "firefox" : "chrome"
 }
 const browserName = (browser: string) => browser.split(":")[0]!.toLowerCase()
 const LABELS: Record<string, string> = { chrome: "Chrome", chromium: "Chromium", brave: "Brave", edge: "Microsoft Edge", safari: "Safari", firefox: "Firefox" }
 const labelOf = (name: string) => LABELS[name] ?? name
-
-/**
- * What `ytm login` says before reading the cookies. On macOS, Chromium browsers keep their cookie
- * key in the Keychain ("Chrome Safe Storage"): yt-dlp asks `security` for it, and macOS shows a
- * prompt for the login password the first time.
- */
-export function loginNotice(browser: string, platform = process.platform): string {
-  const name = browserName(browser)
-  if (platform === "darwin" && CHROMIUM.has(name)) return "macOS may ask for your login password so yt-dlp can read the browser's cookie key from the Keychain: choose Always Allow (or Allow).\n"
-  if (platform === "darwin" && name === "safari") return "Safari's cookies need Full Disk Access for this terminal (System Settings › Privacy & Security › Full Disk Access).\n"
-  if (platform === "win32" && APP_BOUND.has(name)) return `${labelOf(name)} on Windows encrypts its cookies with app-bound encryption, which yt-dlp can't read (yt-dlp#10927): if this fails, sign in to music.youtube.com in Firefox and run ytm login --browser firefox, or export a cookies.txt and run ytm login --cookies <file>.\n`
-  if (platform === "win32" && CHROMIUM.has(name)) return `Close ${labelOf(name)} first (every window, and its background apps): Windows locks its cookie file while it runs.\n`
-  return ""
-}
 
 /** A yt-dlp cookie error, with what fixes it on this system. */
 export function explainLoginError(browser: string, message: string, platform = process.platform): string {
@@ -192,15 +177,63 @@ export function lastBrowser(): string {
  * can't read the browser itself: Chrome and Edge on Windows). Only the YouTube/Google cookies stay.
  */
 export function importCookies(file: string): void {
-  const kept = filterCookies(readFileSync(file, "utf8"))
-  if (!/\t/.test(kept)) throw new Error(`${file} has no youtube.com or google.com cookies (a Netscape cookies.txt, exported while signed in to music.youtube.com)`)
-  writePrivate(cookiesPath(), kept)
-  // `ytm doctor` can't read a file again: it signs in with the default browser instead.
-  rmSync(join(configDir(), "login-browser"), { force: true })
+  try {
+    saveCookieText(readFileSync(file, "utf8"), { kind: "file" })
+  } catch (error) {
+    throw new Error(`${file}: ${(error as Error).message}`)
+  }
 }
 
+// ── Where the sign-in came from (docs/qa-round/login-picker.md §2.3) ─────────────────────────
+
+export { type LoginSource, loginSource, saveSource } from "./login/source.ts"
+import { type LoginSource, saveSource, sourceFile } from "./login/source.ts"
+
+/** `Chrome · Personal`, `a ytm window`… as Settings and doctor say it: `From {this}`. */
+export function sourceText(source: LoginSource | null): string {
+  if (!source) return ""
+  if (source.kind === "file") return "a cookies.txt file"
+  const label = labelOf(source.browser)
+  if (source.kind === "window") return `a ${label} window of ytm's`
+  return source.name || source.profile ? `${label} · ${source.name || source.profile}` : label
+}
+
+/** Saves a Netscape cookies.txt's youtube.com and google.com lines as the sign-in. */
+export function saveCookieText(text: string, source: LoginSource): void {
+  const kept = filterCookies(text)
+  if (!/\t/.test(kept)) throw new Error("no youtube.com or google.com cookies in it (a Netscape cookies.txt, exported while signed in to music.youtube.com)")
+  writePrivate(cookiesPath(), kept)
+  saveSource(source)
+  // `ytm doctor` signs in again from the same browser profile only: not from a file or a window.
+  if (source.kind !== "browser") rmSync(join(configDir(), "login-browser"), { force: true })
+}
+
+/** Whether the saved cookies hold a sign-in (SAPISID), before asking YouTube. */
+export function hasSignInCookie(): boolean {
+  const cookie = cookieHeader()
+  return cookie.includes("SAPISID=") || cookie.includes("__Secure-3PAPISID=")
+}
+
+/** Asks YouTube who the saved cookies sign in: the account's name and tier, or not signed in. */
+export async function account(): Promise<{ signedIn: boolean; name: string; tier: "premium" | "free" | null }> {
+  if (!hasSignInCookie()) return { signedIn: false, name: "", tier: null }
+  const { YTMusic } = await import("./ytmusic.ts")
+  const { detectTier } = await import("./tier.ts")
+  try {
+    const music = new YTMusic(cookieHeader())
+    const name = await music.accountName()
+    const info = await detectTier(music, { refresh: true }).catch(() => null)
+    return { signedIn: true, name, tier: info?.tier === "premium" ? "premium" : info?.tier === "free" ? "free" : null }
+  } catch {
+    return { signedIn: false, name: "", tier: null }
+  }
+}
+
+/** Signs out: the cookies, where they came from and the browser doctor signs in again with. */
 export function deleteCookies(): void {
   rmSync(cookiesPath(), { force: true })
+  rmSync(sourceFile(), { force: true })
+  rmSync(join(configDir(), "login-browser"), { force: true })
 }
 
 /** Reads the browser's cookies and checks them: the account's name, or "" when not signed in. */

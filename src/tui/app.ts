@@ -27,7 +27,10 @@ import { IconImages } from "../ui/icons/raster.ts"
 import { ByteLru } from "../art.ts"
 import { nerdFontInstalled, nerdMonoAvailable } from "../fonts.ts"
 import { glyphMapper } from "../ui/glyphs.ts"
-import { loginView, type LoginState } from "../login/view.ts"
+import { accountFrom, loginView, type LoginState } from "../login/view.ts"
+import { doneToast, LoginPicker } from "../login/tui.ts"
+import { loginPanelRect } from "../ui/components/login.ts"
+import { loginSource as loginSourceNow } from "../login/source.ts"
 import { encodeIterm } from "../ui/iterm.ts"
 import { colorDepth, detectTerminal, withDa1, exactCell as exactCellOf, fontTipOf, FRAME_SETTINGS, type FrameSetting, frameStyle, itermImagesOk, parseXtversion, type TerminalReport, terminalLines } from "../ui/terminal.ts"
 import { encodeSixel, fitPixels } from "../ui/sixel.ts"
@@ -1043,19 +1046,46 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     call<Remote>("status").then(setRemote).catch(fail)
   }
 
-  function login(): void {
-    toast(t("loading"))
-    import("../auth.ts")
-      .then(({ signIn }) => signIn())
-      .then(async (r) => {
-        if (!r.signedIn) return toast(t("fault.signedOut.help"), "error")
-        await call("auth.reload").catch(() => undefined)
-        s.signedIn = true
-        s.account = r.name
-        toast(t("toast.signedIn", { name: r.name }))
-        loadLibrary(true)
-      })
-      .catch(fail)
+  // ── Sign in with your browser (docs/qa-round/login-picker.md) ───────────────────────────────
+  let picker: LoginPicker | null = null
+  /** Settings, when the picker opened from it: it comes back (Account shows the result). */
+  let loginReturn: State["overlay"] = null
+
+  /** Ctrl+L, the signed-out badge, Settings › Account: the picker. `reimport`: the last source again. */
+  function login(reimport?: { browser: string; profile: string }): void {
+    picker?.dispose()
+    loginReturn = s.overlay?.kind === "settings" ? s.overlay : null
+    const p = new LoginPicker({
+      redraw,
+      close: closeLogin,
+      done: (r) => {
+        closeLogin()
+        void call("auth.reload")
+          .catch(() => undefined)
+          .then(() => {
+            s.signedIn = true
+            s.account = r.name
+            toast(doneToast(r))
+            loadLibrary(true)
+            call<Remote>("status").then(setRemote).catch(() => undefined)
+          })
+      },
+    })
+    picker = p
+    s.overlay = { kind: "login" }
+    s.search.focused = false
+    redraw()
+    p.open(reimport).catch((error) => {
+      closeLogin()
+      fail(error)
+    })
+  }
+  function closeLogin(): void {
+    picker?.dispose()
+    picker = null
+    s.overlay = loginReturn
+    loginReturn = null
+    redraw()
   }
 
   /** Micro and Nano have no room for the quit menu: q q minimizes, Q Q stops (one-line hint). */
@@ -1158,6 +1188,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   }
 
   function close(): void {
+    // A sign-in window still open closes with ytm (its profile goes too).
+    picker?.dispose()
     // QA r3 M1 (first run): what keeps playing is read before dispose() closes the connection (its
     // onClose marks the daemon down and empties the state, so the message came out empty).
     closingMessage = exitMessage()
@@ -1400,8 +1432,9 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       focusChanged(key.name === "focus")
       return true
     }
-    // A name being typed (+ Nueva playlist) takes every key.
+    // A name being typed (+ Nueva playlist) takes every key; so does the sign-in picker.
     if (s.overlay?.kind === "prompt") return promptKeys(key)
+    if (s.overlay?.kind === "login") return picker ? picker.keys(key) : ((s.overlay = null), true)
     if (key.name === "paste") {
       if (s.search.focused) {
         s.search.value += key.text.replace(/\s+/g, " ")
@@ -2057,6 +2090,14 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         s.overlay = null
         return true
       }
+      // The sign-in picker: its own rows and buttons only (a click outside does nothing: the read
+      // happens only from its own button).
+      if (s.overlay?.kind === "login") {
+        const r = picker ? loginPanelRect(picker.view(0), W, H) : null
+        const h = r && m.button === "left" ? top((x) => x.fn !== noop && inside(r) && x.x >= r.x && x.y >= r.y && x.x < r.x + r.w && x.y < r.y + r.h) : undefined
+        h?.fn(m.x, m.y, "down")
+        return true
+      }
       if (m.button === "right") {
         const h = top((x) => !!x.menu)
         h?.menu?.()
@@ -2164,14 +2205,24 @@ export function createYtm(options: YtmOptions = {}): Ytm {
           { kind: "action", label: t("settings.djUndo"), disabled: !s.remote.agentUndo, run: () => void run("queue.undo", { by: "agent" }) },
           { kind: "toggle", label: t("settings.mediaKeys"), on: s.remote.mediaKeys !== false, run: () => void run("mediakeys", { on: s.remote.mediaKeys === false }) },
         ]
-      case 6:
+      case 6: {
+        // docs/qa-round/login-picker.md §2.3: the quiet result, where it came from, Re-import, Sign out.
+        const src = s.signedIn && !s.remote.demo ? loginSourceNow() : null
+        const from = accountFrom(src)
+        const demo = !!s.remote.demo
         return [
-          { kind: "info", label: s.remote.demo ? t("settings.demo") : s.signedIn ? t("settings.signedIn", { name: s.account || "—" }) : t("settings.signedOut") },
+          { kind: "info", label: demo ? t("settings.demo") : s.signedIn ? t("settings.signedIn", { name: s.account || "—" }) : t("settings.signedOut") },
           { kind: "info", label: t(`tier.${s.remote.tier === "premium" ? "premium" : s.remote.tier === "free" ? "free" : "none"}` as StringId) },
-          s.signedIn
-            ? { kind: "action", label: t("settings.logout"), disabled: !!s.remote.demo, run: logout }
-            : { kind: "action", label: t("settings.login"), run: () => void local("login", {}) },
+          ...(from ? [{ kind: "info" as const, label: from }] : []),
+          ...(s.signedIn
+            ? [
+                ...(src?.kind === "browser" ? [{ kind: "action" as const, label: t("settings.reimport"), run: () => login({ browser: src.browser, profile: src.profile }) }] : []),
+                { kind: "action" as const, label: t("settings.another"), disabled: demo, run: () => login() },
+                { kind: "action" as const, label: t("settings.logout"), disabled: demo, run: logout },
+              ]
+            : [{ kind: "action" as const, label: t("settings.login"), run: () => login() }]),
         ]
+      }
       default: {
         const e = imageEngine(ui.images, process.env, sixelOk)
         return [
@@ -2903,7 +2954,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       arcade: arcadeView(now),
       keycaps: options.devKeycaps ? keycapsInfo() : null,
       digits: options.devDigits ? keycapsInfo() : null,
-      login: options.devLogin ? loginView(options.devLogin, 0) : null,
+      login: options.devLogin ? loginView(options.devLogin, 0) : s.overlay?.kind === "login" && picker ? picker.view(now) : null,
     }
     // QA r3 motion M1: a theme crossfade on a terminal with images. The cells fade over 300 ms; the
     // images (icons, buttons, the cover's outline) would be drawn again in every step's colors

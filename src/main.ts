@@ -43,40 +43,9 @@ async function deps(args: string[]): Promise<number> {
   return list.every((r) => r.path) ? 0 : 1
 }
 
+/** `ytm login` (docs/qa-round/login-picker.md §3): src/login/cli.ts. */
 async function login(args: string[]): Promise<number> {
-  const { cookieHeader, defaultBrowser, exportCookies, importCookies, loginNotice, notSignedInHelp } = await import("./auth.ts")
-  const { detectTier } = await import("./tier.ts")
-  const { YTMusic } = await import("./ytmusic.ts")
-  const at = args.indexOf("--browser")
-  const browser = at >= 0 ? (args[at + 1] ?? defaultBrowser()) : defaultBrowser()
-  const file = args.includes("--cookies") ? args[args.indexOf("--cookies") + 1] : undefined
-  try {
-    if (file) {
-      process.stdout.write(`Reading your YouTube cookies from ${file} (copied to ${cookiesPath()}, mode 0600)…\n`)
-      importCookies(file)
-    } else {
-      await (await import("./deps.ts")).prepareTools(process.stdout, ["yt-dlp"])
-      process.stdout.write(`Reading your YouTube cookies from ${browser} (stays on this machine: ${cookiesPath()}, mode 0600)…\n${loginNotice(browser)}`)
-      await exportCookies(browser)
-    }
-  } catch (error) {
-    process.stderr.write(`Error: ${(error as Error).message}\n`)
-    return 1
-  }
-  const cookie = cookieHeader()
-  if (cookie.includes("SAPISID=") || cookie.includes("__Secure-3PAPISID=")) {
-    try {
-      const music = new YTMusic(cookie)
-      const name = await music.accountName()
-      const tier = await detectTier(music, { refresh: true }).catch(() => null)
-      process.stdout.write(`Signed in as ${name}${tier ? ` (${TIER_NAMES[tier.tier]})` : ""}.\n`)
-      return 0
-    } catch {
-      // Not signed in after all.
-    }
-  }
-  process.stdout.write(`${notSignedInHelp(browser)}\n`)
-  return 1
+  return (await import("./login/cli.ts")).runLogin(args)
 }
 
 const TIER_NAMES: Record<Tier, string> = { premium: "Premium", free: "Free", "signed-out": "signed out" }
@@ -239,12 +208,26 @@ const OWN_HELP: Record<string, string> = {
   --json      the checks and findings as JSON (asks nothing)
   --refresh   check the account's tier again instead of the 24 h cache
 `,
-  login: `Usage: ytm login [--browser chrome|chrome:"Profile 2"|firefox|safari|brave|edge] | --cookies <cookies.txt>
+  login: `Usage: ytm login [--browser <browser>[:<profile>]] [--yes] [--json] | --window | --paste | --cookies <cookies.txt>
 
-  Signs in with the browser's YouTube session: its cookies stay on this machine (mode 0600).
-  The default browser is chrome (Windows: firefox); safari is macOS only. On Windows, Chrome and
-  Edge encrypt their cookies with app-bound encryption, which yt-dlp can't read: use Firefox, or
-  export music.youtube.com's cookies as cookies.txt (a browser extension) and pass --cookies.
+  Reuses the YouTube Music sign-in you already have in a browser. It lists the browser profiles
+  with a YouTube sign-in, says what it will read, and reads only after you say yes: the
+  youtube.com and google.com cookies of that profile (through yt-dlp), kept in
+  ~/.config/ytm/cookies.txt (Windows: %APPDATA%\\ytm), mode 0600, sent only to YouTube.
+  ytm logout deletes them.
+
+  --browser   chrome, chrome:Default, chrome:"Personal" (the profile's directory or name),
+              firefox, firefox:default-release, edge, brave, chromium, vivaldi, opera, safari
+  --yes       don't ask (the user already said yes)
+  --json      asks nothing: without --browser, the profiles as JSON (exit 2); with --browser
+              and --yes, signs in and prints the result as JSON
+  --window    a browser window on a new, empty profile of ytm's: sign in there and close it;
+              your own profiles aren't read
+  --paste     paste a cookies.txt (headless machines)
+  --cookies   a cookies.txt file
+
+  On Windows, Chrome and Edge lock their cookies (app-bound encryption, which yt-dlp can't read):
+  use Firefox, --window, or a cookies.txt.
 `,
   logout: `Usage: ytm logout
 
@@ -300,7 +283,8 @@ const OWN_HELP: Record<string, string> = {
 
 const USAGE = `Usage:
   ytm                         open the player
-  ytm login [--browser chrome|chrome:"Profile 2"|firefox|safari|brave|edge | --cookies <file>] | logout | doctor [--fix] [--json]
+  ytm login [--browser <browser>[:<profile>]] [--yes] [--json] | --window | --paste | --cookies <file>
+  ytm logout | doctor [--fix] [--json]
   ytm deps [update]           where mpv, yt-dlp and ffmpeg come from; update re-verifies ytm's copies
   ytm now | search "<q>" | play ["<q>"|--id <videoId>|--playlist <id|name>] [--next|--queue] | shuffle-play <id|name>
   ytm queue [list|add "<q>"|next "<q>"|rm <n>|mv <n> <to>|jump <n>|clear] | undo [--agent-change]
@@ -366,8 +350,9 @@ async function main(): Promise<number> {
     case "login":
       return login(rest)
     case "logout":
+      // The cookies, where they came from, and the browser doctor would sign in again from.
       ;(await import("./auth.ts")).deleteCookies()
-      process.stdout.write("Signed out.\n")
+      process.stdout.write("Signed out: the cookies ytm kept are deleted.\n")
       return 0
     case "doctor":
       return doctor(rest)

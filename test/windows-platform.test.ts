@@ -5,7 +5,10 @@
 import assert from "node:assert/strict"
 import { join } from "node:path"
 import { test } from "node:test"
-import { defaultBrowser, explainLoginError, loginNotice } from "../src/auth.ts"
+import { setLang } from "../src/i18n/index.ts"
+import { defaultBrowser, explainLoginError } from "../src/auth.ts"
+import { unreadable } from "../src/login/detect.ts"
+import { osPromptLine } from "../src/login/model.ts"
 import { dataRoot, toolVersion } from "../src/deps.ts"
 import { MANIFEST } from "../src/deps-manifest.ts"
 import { candidates, installHint, nodeHint, powershellPolicy, ytdlpHint } from "../src/doctor.ts"
@@ -57,12 +60,15 @@ test("Windows hints: scoop (per user, no admin), never sudo or brew", () => {
 })
 
 test("login on Windows: Chrome and Edge's app-bound encryption said plainly; Firefox by default", () => {
+  setLang("en")
   assert.equal(defaultBrowser("win32"), "firefox")
   assert.equal(defaultBrowser("linux"), "chrome")
-  assert.match(loginNotice("chrome", "win32"), /app-bound.*firefox.*--cookies/s)
-  assert.match(loginNotice("edge", "win32"), /app-bound/)
-  assert.match(loginNotice("brave", "win32"), /Close Brave first/)
-  assert.equal(loginNotice("firefox", "win32"), "")
+  // The picker lists Chrome and Edge as locked (never a pick that then fails); Brave is asked to close first.
+  assert.equal(unreadable("chrome", "win32"), true)
+  assert.equal(unreadable("edge", "win32"), true)
+  const at = (browser: "brave" | "firefox") => ({ browser, profile: "Default", name: "P", dir: "", signedIn: true, readable: true, lastUsed: 0 })
+  assert.match(osPromptLine(at("brave"), "win32"), /Close Brave first/)
+  assert.equal(osPromptLine(at("firefox"), "win32"), "")
   const dpapi = "Failed to decrypt with DPAPI. See  https://github.com/yt-dlp/yt-dlp/issues/10927  for more info"
   assert.match(explainLoginError("edge", dpapi, "win32"), /app-bound.*--browser firefox.*--cookies/s)
   assert.match(explainLoginError("chrome", "Could not copy Chrome cookie database", "win32"), /Close Chrome completely/)

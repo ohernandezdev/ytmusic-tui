@@ -70,9 +70,17 @@ export interface LoginBusy {
   spin: number
 }
 
+/** A path to type (From file…): the field, then its keys. */
+export interface LoginPrompt {
+  kind: "prompt"
+  value: string
+  placeholder: string
+  keys: { key: string; desc: string }[]
+}
+
 export interface LoginView {
   title: string
-  body: LoginList | LoginText | LoginBusy
+  body: LoginList | LoginText | LoginBusy | LoginPrompt
 }
 
 const SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
@@ -80,10 +88,12 @@ export const spinnerFrame = (now: number) => [...SPINNER][Math.floor(now / 100) 
 /** Profile rows shown before the list scrolls. */
 export const LOGIN_VISIBLE_ROWS = 8
 
-/** The panel's size on a W×H screen: 64 wide, as tall as its content up to 24; the whole screen when small. */
-export function loginPanelRect(view: LoginView, W: number, H: number, small: boolean): Rect {
-  if (small) return { x: 0, y: 0, w: W, h: H }
-  const w = Math.min(64, W)
+/**
+ * The panel on a W×H screen: 64 wide (the whole width under 66 columns), as tall as its content,
+ * at most 24 rows (Settings' footprint) and the screen, centered.
+ */
+export function loginPanelRect(view: LoginView, W: number, H: number): Rect {
+  const w = W < 66 ? W : 64
   const h = Math.min(24, H, bodyRows(view.body, w - 4) + 2)
   return { x: Math.floor((W - w) / 2), y: Math.floor((H - h) / 2), w, h }
 }
@@ -93,6 +103,7 @@ const wrapped = (s: string, w: number) => (s ? wrap(s, Math.max(1, w)) : [])
 /** Rows a body takes inside the frame (blank rows around it included). */
 function bodyRows(b: LoginView["body"], iw: number): number {
   if (b.kind === "busy") return 3
+  if (b.kind === "prompt") return 1 + 3 + 1 + 1 + 1
   if (b.kind === "list") {
     const rows = Math.max(Math.min(LOGIN_VISIBLE_ROWS, b.slots ?? 0), b.rows.length ? Math.min(LOGIN_VISIBLE_ROWS, b.rows.length) : (b.empty?.length ?? 1))
     const notes = b.notes.reduce((n, x) => n + Math.min(2, wrapped(x.text, iw - 3).length), 0)
@@ -126,20 +137,31 @@ export function loginPanel(ctx: Ctx, r: Rect, view: LoginView): void {
     return
   }
   if (b.kind === "list") return listBody(ctx, r, b)
+  if (b.kind === "prompt") {
+    searchInput(ctx, x, r.y + 2, iw, { value: b.value, placeholder: b.placeholder, icon: "≡", state: "hover" })
+    let kx = x
+    for (const k of b.keys) {
+      kx += keycap(ctx, kx, r.y + 6, { key: k.key }) + 1
+      kx = cv.put(kx, r.y + 6, k.desc, tk.text2, tk.panel) + 3
+    }
+    return
+  }
   let y = r.y + 2
+  // On a screen too short for it all, the text stops a row above the pills (never under them).
+  const textEnd = bottom - 2 - (b.busy && b.busyPills?.length ? 2 : 0)
   const line = (s: string, cx: number, fg: number, attr = 0) => {
-    if (y < bottom) cv.put(cx, y, s, fg, tk.panel, attr)
+    if (y < textEnd) cv.put(cx, y, s, fg, tk.panel, attr)
     y++
   }
   if (b.heading) {
-    const fg = b.heading.tone === "error" ? tk.error : tk.warn
+    const fg = b.heading.tone === "error" ? tk.error : tk.accent
     const mark = b.heading.tone === "error" ? "✕" : "!"
     wrapped(b.heading.text, iw - 2).forEach((s, i) => line(`${i ? " " : mark} ${s}`, x, fg, BOLD))
     y++
   }
   if (b.lead) {
     for (const s of wrapped(b.lead.text, iw)) {
-      if (y < bottom) strongLine(ctx, x, y, s, b.lead.strong)
+      if (y < textEnd) strongLine(ctx, x, y, s, b.lead.strong)
       y++
     }
     y++
@@ -153,7 +175,10 @@ export function loginPanel(ctx: Ctx, r: Rect, view: LoginView): void {
     y++
   }
   if (b.os) {
-    wrapped(b.os, iw - 2).forEach((s, i) => line(`${i ? " " : "!"} ${s}`, x, tk.warn))
+    wrapped(b.os, iw - 2).forEach((s, i) => {
+      if (y < textEnd && !i) cv.put(x, y, "!", tk.accent, tk.panel, BOLD)
+      line(s, x + 2, tk.text)
+    })
     y++
   }
   // The pills (or the busy line and its pills) on the last row before the bottom padding.
@@ -224,9 +249,10 @@ function listBody(ctx: Ctx, r: Rect, b: LoginList): void {
   })
   hline(ctx, x, y++, iw, 0x2500, tk.rule, tk.panel)
   for (const n of notes) {
-    const fg = n.tone === "warn" ? tk.warn : tk.text3
-    if (n.i === 0) cv.put(x, y, n.tone === "warn" ? "!" : "i", fg, tk.panel)
-    cv.put(x + 3, y, n.s, fg, tk.panel)
+    // Red is for errors only: a note that matters is text with an accent mark (in Ámbar the warn
+    // token is a pink that reads as red, C13).
+    if (n.i === 0) cv.put(x, y, n.tone === "warn" ? "!" : "i", n.tone === "warn" ? tk.accent : tk.text3, tk.panel)
+    cv.put(x + 3, y, n.s, n.tone === "warn" ? tk.text : tk.text3, tk.panel)
     y++
   }
   y++
@@ -253,7 +279,7 @@ function drawRow(ctx: Ctx, x0: number, y: number, w: number, bw: number, row: Lo
   if (sel && !row.disabled) cv.put(x0, y, "▌", tk.accent, fill)
   const dim = row.disabled ? tk.disabled : null
   cv.put(x0 + 1, y, "●", dim ?? row.dot, fill)
-  const tagFg = row.tagTone === "warn" ? tk.warn : row.tagTone === "accent" ? tk.accentDim : tk.text3
+  const tagFg = row.tagTone === "warn" ? tk.text2 : row.tagTone === "accent" ? tk.accentDim : tk.text3
   const tagW = row.tag ? width(row.tag) : 0
   const right = x0 + w - 1
   if (row.tag) cv.put(right - tagW, y, row.tag, tagFg, fill)
