@@ -83,6 +83,139 @@ export function macSafe(cp: number): boolean {
   return CONTENT.test(String.fromCodePoint(cp))
 }
 
+// ── Windows (docs/PLATFORMS.md §4, odd/tasks/windows.md) ──────────────────────────────────────
+//
+// Measured on Windows 11 (26H2) in the win11-lab VM, 2026-12-08: every code point ytm draws, at a
+// known cell, screenshotted and compared with the terminal's own missing-glyph box (the census).
+//
+// - Windows Terminal (DirectWrite falls back through the system's fonts) draws everything ytm uses
+//   but the octants and, before 1.22, the legacy-computing block; 1.22+ draws U+1FB00–1FB94 itself
+//   (its built-in glyphs) and says so only by answering DA1 with sixel. ⏮ ⏭ ⏸ ♨ ✈ come out as
+//   color emoji there (Segoe UI Emoji), two cells wide.
+// - Warp (v0.2026.12.02 on Windows) draws neither block, nor ♫ ⚙ ✓ ✕ as text, and shows a glyph it
+//   lacks as nothing at all.
+// - The Windows console (conhost: cmd and PowerShell outside Windows Terminal) draws with GDI in
+//   Consolas, and falls back to other fonts only on rows that hold a "complex" character (one
+//   outside the BMP, braille): ⌕ and ♡ drew on one row and were boxes on the next. Its set is what
+//   Consolas has, plus braille (which takes the fallback path itself).
+
+/** Code point ranges [first, last] in Consolas 7.0 (Windows 11), U+00A0–U+2BFF. */
+export const CONSOLAS: [number, number][] = [
+  [0xa0, 0x377], [0x37a, 0x37f], [0x384, 0x38a], [0x38c, 0x38c], [0x38e, 0x3a1], [0x3a3, 0x52f],
+  [0x531, 0x556], [0x559, 0x55f], [0x561, 0x587], [0x589, 0x58a], [0x58d, 0x58f], [0xe3f, 0xe3f],
+  [0x1d00, 0x1dca], [0x1dfe, 0x1f15], [0x1f18, 0x1f1d], [0x1f20, 0x1f45], [0x1f48, 0x1f4d],
+  [0x1f50, 0x1f57], [0x1f59, 0x1f59], [0x1f5b, 0x1f5b], [0x1f5d, 0x1f5d], [0x1f5f, 0x1f7d],
+  [0x1f80, 0x1fb4], [0x1fb6, 0x1fc4], [0x1fc6, 0x1fd3], [0x1fd6, 0x1fdb], [0x1fdd, 0x1fef],
+  [0x1ff2, 0x1ff4], [0x1ff6, 0x1ffe], [0x2000, 0x2010], [0x2012, 0x2022], [0x2024, 0x2024],
+  [0x2026, 0x2026], [0x202f, 0x2030], [0x2032, 0x2034], [0x2039, 0x203a], [0x203c, 0x203e],
+  [0x2043, 0x2044], [0x205e, 0x205f], [0x2070, 0x2071], [0x2074, 0x208e], [0x2090, 0x2094],
+  [0x20a0, 0x20bf], [0x20c1, 0x20c1], [0x20dd, 0x20dd], [0x20f0, 0x20f0], [0x2105, 0x2105],
+  [0x2113, 0x2113], [0x2116, 0x2117], [0x2122, 0x2122], [0x2126, 0x2126], [0x212e, 0x212e],
+  [0x2132, 0x2132], [0x214d, 0x214e], [0x2153, 0x215e], [0x2183, 0x2184], [0x2190, 0x2195],
+  [0x21a8, 0x21a8], [0x2202, 0x2202], [0x2206, 0x2206], [0x220f, 0x220f], [0x2211, 0x2212],
+  [0x2215, 0x2215], [0x2219, 0x221a], [0x221e, 0x221f], [0x2229, 0x2229], [0x222b, 0x222b],
+  [0x2248, 0x2248], [0x2260, 0x2261], [0x2264, 0x2265], [0x2302, 0x2302], [0x2310, 0x2310],
+  [0x2320, 0x2321], [0x2460, 0x2473], [0x24ea, 0x24f4], [0x24ff, 0x2580], [0x2584, 0x2584],
+  [0x2588, 0x2588], [0x258c, 0x258c], [0x2590, 0x2593], [0x25a0, 0x25a1], [0x25aa, 0x25ac],
+  [0x25b2, 0x25b2], [0x25b4, 0x25b4], [0x25b8, 0x25b8], [0x25ba, 0x25ba], [0x25bc, 0x25bc],
+  [0x25be, 0x25be], [0x25c2, 0x25c2], [0x25c4, 0x25c4], [0x25ca, 0x25cc], [0x25cf, 0x25cf],
+  [0x25d8, 0x25d9], [0x25e6, 0x25e6], [0x263a, 0x263c], [0x2640, 0x2640], [0x2642, 0x2642],
+  [0x2660, 0x2660], [0x2663, 0x2663], [0x2665, 0x2666], [0x266a, 0x266b], [0x266f, 0x266f],
+  [0x2736, 0x2736], [0x2776, 0x277f],
+]
+
+/** Symbols Windows Terminal draws as color emoji, two cells wide (census, 1.18 and 1.25). */
+const WT_EMOJI = new Set([0x23ed, 0x23ee, 0x23f8, 0x2668, 0x2708])
+/** …and Warp on Windows (v0.2026.12.02), which also draws a glyph it lacks as nothing. */
+const WARP_EMOJI = new Set([...WT_EMOJI, 0x266b, 0x2699, 0x2713, 0x2715])
+
+/** Whether Windows Terminal draws `cp` as text; `legacy`: it's 1.22 or later (DA1 says sixel). */
+export function wtSafe(cp: number, legacy: boolean, emoji: Set<number> = WT_EMOJI): boolean {
+  if (cp < 0x2300) return true
+  if (emoji.has(cp)) return false
+  if (cp >= 0x1cc00 && cp <= 0x1cebf) return false
+  if (cp >= 0x1fb00 && cp <= 0x1fbff) return legacy && cp <= 0x1fb94
+  return true
+}
+
+/** Whether the Windows console draws `cp` on any row: Consolas, braille, or song text. */
+export function conhostSafe(cp: number): boolean {
+  if (cp < 0x7f) return true
+  if (cp >= 0x2800 && cp <= 0x28ff) return true
+  if (inRanges(CONSOLAS, cp)) return true
+  if (cp >= 0x2190 && cp <= 0x2bff) return false
+  if ((cp >= 0x1cc00 && cp <= 0x1cebf) || (cp >= 0x1fb00 && cp <= 0x1fbff)) return false
+  if (cp >= 0xe000 && cp <= 0xf8ff) return false
+  return CONTENT.test(String.fromCodePoint(cp))
+}
+
+/** What the Windows console gets instead of a symbol Consolas lacks (the nearest it has). */
+const CONHOST_SUBS: Record<string, string> = {
+  "▶": "►", "◀": "◄", "⏮": "◂", "⏭": "▸", "⏸": "‖", "❚": "▐", "❮": "‹", "❯": "›",
+  "⇄": "↔", "⇅": "↕", "↻": "∞", "↶": "«", "↯": "!", "⇪": "↑", "⌥": "~", "⋯": "…", "≣": "≡",
+  "⌕": "/", "♡": "♥", "⚙": "☼", "★": "*", "✦": "♦", "✱": "*", "✎": "~", "✓": "√", "✕": "×",
+  "♨": "≈", "✈": "»", "☾": "c", "◆": "♦", "◇": "◊", "◈": "♦", "◉": "●", "◎": "○", "◷": "○",
+  "⬤": "●", "＋": "+",
+  // Eighth blocks: Consolas has the halves and the full block only.
+  "▁": "_", "▂": "_", "▃": "▄", "▅": "▄", "▆": "█", "▇": "█", "▉": "█", "▊": "█", "▋": "▌",
+  "▍": "▌", "▎": "│", "▏": "│", "▔": "‾", "▕": "│",
+}
+
+/** Windows Terminal's and Warp's substitutes for their emoji-drawn symbols (all measured as text). */
+const WT_SUBS: Record<string, string> = { "⏮": "◂", "⏭": "▸", "⏸": "‖", "♨": "≈", "✈": "»", "♫": "♪", "⚙": "☼", "✓": "√", "✕": "×" }
+
+/** A quadrant block as the half or full block nearest it (the console has no quadrants). */
+const QUADRANT_HALF = [" ", "▀", "▀", "▀", "▄", "▌", "▒", "█", "▄", "▒", "▐", "█", "▄", "█", "█", "█"]
+
+/** The mapper for a profile's glyph set, or null when it draws everything ("any"). */
+export function glyphMapper(set: "mac" | "wt" | "warp" | "conhost" | "any", legacy = false): ((cp: number) => number) | null {
+  if (set === "mac") return macGlyph
+  if (set === "wt") return legacy ? wtModernGlyph : wtGlyph
+  if (set === "warp") return warpGlyph
+  if (set === "conhost") return conhostGlyph
+  return null
+}
+
+const memo = (f: (cp: number) => number) => {
+  const m = new Map<number, number>()
+  return (cp: number) => {
+    let to = m.get(cp)
+    if (to === undefined) m.set(cp, (to = f(cp)))
+    return to
+  }
+}
+
+/** Windows Terminal before 1.22. */
+export const wtGlyph = memo((cp) => {
+  const sub = WT_EMOJI.has(cp) ? WT_SUBS[String.fromCodePoint(cp)] : undefined
+  if (sub) return sub.codePointAt(0)!
+  return wtSafe(cp, false) ? cp : substituteWith(cp, (c) => wtSafe(c, false))
+})
+/** Windows Terminal 1.22 and later (built-in legacy-computing glyphs). */
+export const wtModernGlyph = memo((cp) => {
+  const sub = WT_EMOJI.has(cp) ? WT_SUBS[String.fromCodePoint(cp)] : undefined
+  if (sub) return sub.codePointAt(0)!
+  return wtSafe(cp, true) ? cp : substituteWith(cp, (c) => wtSafe(c, true))
+})
+/** Warp (on Windows; its macOS and Linux builds share the renderer). */
+export const warpGlyph = memo((cp) => {
+  const sub = WARP_EMOJI.has(cp) ? WT_SUBS[String.fromCodePoint(cp)] : undefined
+  if (sub) return sub.codePointAt(0)!
+  return wtSafe(cp, false, WARP_EMOJI) ? cp : substituteWith(cp, (c) => wtSafe(c, false, WARP_EMOJI))
+})
+/** The Windows console (conhost). */
+export const conhostGlyph = memo((cp) => {
+  if (conhostSafe(cp)) return cp
+  const sub = CONHOST_SUBS[String.fromCodePoint(cp)]
+  if (sub) return sub.codePointAt(0)!
+  const to = substituteWith(cp, conhostSafe)
+  if (conhostSafe(to)) return to
+  const q = QUADRANTS.indexOf(to)
+  if (q >= 0) return QUADRANT_HALF[q]!.codePointAt(0)!
+  const again = CONHOST_SUBS[String.fromCodePoint(to)]
+  return again ? again.codePointAt(0)! : 0x2022
+})
+
 /** Quadrant blocks by a 4-bit mask (1 top-left, 2 top-right, 4 bottom-left, 8 bottom-right). */
 const QUADRANTS = [0x20, 0x2598, 0x259d, 0x2580, 0x2596, 0x258c, 0x259e, 0x259b, 0x2597, 0x259a, 0x2590, 0x259c, 0x2584, 0x2599, 0x259f, 0x2588]
 
@@ -133,7 +266,12 @@ const MEMO = new Map<number, number>()
 function substitute(cp: number): number {
   const icon = ICON_SUBS[String.fromCodePoint(cp)]
   if (icon) return icon.codePointAt(0)!
-  if (macSafe(cp)) return cp
+  return substituteWith(cp, macSafe)
+}
+
+/** The substitutes for blocks and legacy-computing glyphs a terminal lacks (`safe` says which). */
+function substituteWith(cp: number, safe: (cp: number) => boolean): number {
+  if (safe(cp)) return cp
   const sextant = SEXTANT_MASK.get(cp)
   if (sextant !== undefined) return quadrantOf(sextant, 3)
   const octant = OCTANT_MASK.get(cp)

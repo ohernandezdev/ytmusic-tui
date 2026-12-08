@@ -3,6 +3,7 @@
  * (§4: `…`, never mid-word when a boundary is within 3 cells, by cells not code points) and icons (§7).
  * Components are the only code that draws cells; screens compose them (test/screens-lint.test.ts).
  */
+import type { GlyphSet } from "../terminal.ts"
 import { widthOf } from "tui"
 import { BOLD, type Canvas, type Hit } from "../canvas.ts"
 import type { Tokens } from "../tokens.ts"
@@ -43,7 +44,7 @@ export interface Ctx {
   /** The terminal's font has sextants (default yes); else bars in eighth blocks. */
   sextants?: boolean
   /** "mac": the profile draws only what SF Mono or Menlo has (Terminal.app, iTerm2; src/ui/glyphs.ts). */
-  glyphs?: "mac" | "any"
+  glyphs?: GlyphSet
   /** Controls without images: "tall" (one-eighth frame hugging a tinted row) or "chip" (half-block caps). */
   controls?: "tall" | "chip"
   /**

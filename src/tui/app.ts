@@ -26,9 +26,9 @@ import { imageEngine } from "../ui/engine.ts"
 import { IconImages } from "../ui/icons/raster.ts"
 import { ByteLru } from "../art.ts"
 import { nerdFontInstalled, nerdMonoAvailable } from "../fonts.ts"
-import { macGlyph } from "../ui/glyphs.ts"
+import { glyphMapper } from "../ui/glyphs.ts"
 import { encodeIterm } from "../ui/iterm.ts"
-import { colorDepth, detectTerminal, exactCell as exactCellOf, fontTipOf, FRAME_SETTINGS, type FrameSetting, frameStyle, itermImagesOk, parseXtversion, type TerminalReport, terminalLines } from "../ui/terminal.ts"
+import { colorDepth, detectTerminal, withDa1, exactCell as exactCellOf, fontTipOf, FRAME_SETTINGS, type FrameSetting, frameStyle, itermImagesOk, parseXtversion, type TerminalReport, terminalLines } from "../ui/terminal.ts"
 import { encodeSixel, fitPixels } from "../ui/sixel.ts"
 import { KittyStore } from "../ui/kitty-store.ts"
 import type { Onset } from "../arcade/chart.ts"
@@ -1043,7 +1043,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   function login(): void {
     toast(t("loading"))
     import("../auth.ts")
-      .then(({ signIn }) => signIn("chrome"))
+      .then(({ signIn }) => signIn())
       .then(async (r) => {
         if (!r.signedIn) return toast(t("fault.signedOut.help"), "error")
         await call("auth.reload").catch(() => undefined)
@@ -2969,7 +2969,8 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       if (pre) process.stdout.write(pre)
     }
     // macOS terminals: only what their fonts draw (src/ui/glyphs.ts).
-    if (terminal.glyphs === "mac") canvas.mapGlyphs(macGlyph)
+    const mapGlyph = glyphMapper(terminal.glyphs, terminal.sextants)
+    if (mapGlyph) canvas.mapGlyphs(mapGlyph)
     canvas.flush(f)
     if (canvas.imageMode === "sixel") queueSixel()
     canvas.settle()
@@ -3069,11 +3070,12 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     sixelSupported: () => {
       if (sixelOk) return
       sixelOk = true
+      terminal = withDa1(terminal, true)
       redraw()
     },
     terminalVersion: (name: string) => {
       xtversionName = name
-      const next = detectTerminal(process.env, name)
+      const next = withDa1(detectTerminal(process.env, name), sixelOk)
       if (next.id === terminal.id) return
       terminal = next
       redraw()

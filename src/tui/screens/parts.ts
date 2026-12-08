@@ -499,9 +499,10 @@ export function transport(v: VM, x: number, y: number, w: number, mode: "lg" | "
   const usable = !v.fault && (!!r.track || v.s.queue.length > 0)
   const primary = { icon: playing ? icon(v.ctx, "pause") : icon(v.ctx, "play"), state: (usable ? "normal" : "disabled") as CState, loading: !v.fault && !!r.track && r.loading, on: v.on.act("toggle") }
   let cx: number
-  // A macOS terminal without images (Terminal.app, iTerm2 < 3.5): five equal glyph buttons from
-  // what SF Mono or Menlo has, centered in the row's rows (odd/tasks/macos-terminals.md).
-  if ((mode === "lg" || mode === "md") && v.ctx.glyphs === "mac" && !v.ctx.pixImage) {
+  // A terminal with a limited glyph set and no images (Terminal.app, iTerm2 < 3.5, Windows Terminal,
+  // the Windows console): five equal glyph buttons, centered in the row's rows
+  // (odd/tasks/macos-terminals.md; the console maps their glyphs to Consolas').
+  if ((mode === "lg" || mode === "md") && v.ctx.glyphs && v.ctx.glyphs !== "any" && !v.ctx.pixImage) {
     glyphTransport(v.ctx, x, y + (big ? 1 : 0), w, [
       { name: "shuffle", toggled: r.shuffle, on: v.on.act("shuffle") },
       { name: "prev", state: r.track ? "normal" : "disabled", on: v.on.act("prev") },

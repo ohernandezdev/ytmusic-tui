@@ -23,6 +23,8 @@ export type ProfileId =
 
 export type ColorDepth = "truecolor" | "256" | "16"
 
+export type GlyphSet = "mac" | "wt" | "warp" | "conhost" | "any"
+
 export interface Profile {
   id: ProfileId
   /** The terminal's name as shown in Settings › About. */
@@ -46,17 +48,19 @@ export interface Profile {
   tested: boolean
   /**
    * "mac": only what SF Mono and Menlo have (src/ui/glyphs.ts): no macOS font has the
-   * legacy-computing blocks or octants, which show as "?" boxes there. "any": the profile's flags.
+   * legacy-computing blocks or octants, which show as "?" boxes there. "wt": Windows Terminal (no
+   * octants; the legacy-computing block from 1.22 on, when `sextants`). "conhost": the Windows
+   * console, Consolas only. "any": the profile's flags.
    */
-  glyphs: "mac" | "any"
+  glyphs: GlyphSet
 }
 
-const P = (id: ProfileId, name: string, heavyFrames: boolean, octants: boolean, images: Profile["images"], tested: boolean, colors?: ColorDepth): Profile => ({ id, name, heavyFrames, octants, wedges: WEDGES.has(id), sextants: !NO_SEXTANTS.has(id), images, tested, glyphs: MAC.has(id) ? "mac" : "any", ...(colors ? { colors } : {}) })
+const P = (id: ProfileId, name: string, heavyFrames: boolean, octants: boolean, images: Profile["images"], tested: boolean, colors?: ColorDepth): Profile => ({ id, name, heavyFrames, octants, wedges: WEDGES.has(id), sextants: !NO_SEXTANTS.has(id), images, tested, glyphs: MAC.has(id) ? "mac" : id === "windows-terminal" ? "wt" : id === "conhost" ? "conhost" : "any", ...(colors ? { colors } : {}) })
 
 /** Terminals that draw the wedge blocks themselves (VTE checked in Ptyxis; xterm draws them from fonts). */
 const WEDGES = new Set<ProfileId>(["ghostty", "kitty", "wezterm", "foot", "vte"])
 /** Menlo and SF Mono lack sextants and octants (docs/PLATFORMS.md X2): Terminal.app, iTerm2. */
-const NO_SEXTANTS = new Set<ProfileId>(["apple", "iterm"])
+const NO_SEXTANTS = new Set<ProfileId>(["apple", "iterm", "windows-terminal", "conhost"])
 /** macOS terminals on their default fonts (owner captures 2026-12-07: "?" boxes for U+1FBxx). */
 const MAC = new Set<ProfileId>(["apple", "iterm"])
 
@@ -75,10 +79,19 @@ export const PROFILES: Record<ProfileId, Profile> = {
   // iTerm2 advertises sixel, but places it unlike xterm (PLATFORMS.md X3): its own inline images.
   iterm: P("iterm", "iTerm2", false, false, "iterm", false, "truecolor"),
   warp: P("warp", "Warp", false, false, "none", false, "truecolor"),
-  "windows-terminal": P("windows-terminal", "Windows Terminal", false, false, "probe", false, "truecolor"),
-  conhost: P("conhost", "Windows console", false, false, "none", false, "truecolor"),
+  // Windows Terminal before 1.22 (no sextants, no sixel); withDa1 upgrades it when DA1 says sixel.
+  "windows-terminal": P("windows-terminal", "Windows Terminal", false, false, "probe", true, "truecolor"),
+  // cmd and PowerShell outside Windows Terminal: 24-bit color (Windows 10 1703+), Consolas only.
+  conhost: P("conhost", "Windows console", false, false, "none", true, "truecolor"),
   unknown: P("unknown", "unknown terminal", false, false, "probe", false),
 }
+
+/**
+ * Warp on Windows, measured (census in src/ui/glyphs.ts): no legacy-computing glyphs (it draws a
+ * missing glyph as nothing), some symbols as color emoji, no images. Its macOS and Linux builds
+ * aren't measured: they keep the plain profile.
+ */
+const WARP_WINDOWS: Profile = { ...PROFILES.warp, sextants: false, glyphs: "warp", tested: true }
 
 /** The profile for an environment, refined by the XTVERSION reply when there is one. */
 export function detectTerminal(env: Record<string, string | undefined> = process.env, xtversion = "", platform: string = process.platform): Profile {
@@ -97,7 +110,7 @@ export function detectTerminal(env: Record<string, string | undefined> = process
   if (/^(orca|vscode)$/i.test(program) || v.includes("xterm.js")) return PROFILES.xtermjs
   if (program === "Apple_Terminal") return PROFILES.apple
   if (program === "iTerm.app" || env.LC_TERMINAL === "iTerm2" || v.startsWith("iterm2")) return PROFILES.iterm
-  if (program === "WarpTerminal") return PROFILES.warp
+  if (program === "WarpTerminal") return platform === "win32" ? WARP_WINDOWS : PROFILES.warp
   if (env.WT_SESSION) return PROFILES["windows-terminal"]
   if (env.KONSOLE_VERSION || v.includes("konsole")) return PROFILES.konsole
   if (env.VTE_VERSION || v.includes("vte")) return PROFILES.vte
@@ -105,6 +118,16 @@ export function detectTerminal(env: Record<string, string | undefined> = process
   if (env.XTERM_VERSION || v.startsWith("xterm(")) return PROFILES.xterm
   if (platform === "win32") return PROFILES.conhost
   return PROFILES.unknown
+}
+
+/**
+ * The profile once DA1 answered: Windows Terminal 1.22 and later say sixel (attribute 4), and from
+ * then on draw the legacy-computing block themselves (sextants, wedges, eighths: census in
+ * src/ui/glyphs.ts). Nothing else in DA1 tells the versions apart, and they don't answer XTVERSION.
+ */
+export function withDa1(profile: Profile, sixel: boolean): Profile {
+  if (profile.id === "windows-terminal" && sixel && !profile.sextants) return { ...profile, sextants: true, wedges: true, name: "Windows Terminal 1.22+" }
+  return profile
 }
 
 /** The color depth: what the environment says, else the profile's, else 256. */
@@ -195,13 +218,15 @@ export interface TerminalReport {
   images: "kitty" | "sixel" | "iterm" | "cells"
 }
 
+const GLYPH_NAMES: Record<GlyphSet, string> = { mac: "SF Mono or Menlo only", wt: "Windows Terminal's (no octants)", warp: "Warp's (no legacy-computing blocks)", conhost: "Consolas only", any: "the profile's" }
+
 /** What ytm detected about its terminal, as lines (`ytm doctor --terminal`, `ytm dev keycaps`). */
 export function terminalLines(r: TerminalReport, env: Record<string, string | undefined> = process.env): string[] {
   const px = (c: { w: number; h: number }) => `${Number(c.w.toFixed(3))}×${Number(c.h.toFixed(3))} px`
   return [
     `terminal: ${r.profile.name} (profile ${r.profile.id}${r.xtversion ? `, XTVERSION "${r.xtversion}"` : ""}); TERM=${env.TERM ?? ""} TERM_PROGRAM=${env.TERM_PROGRAM ?? ""} ${env.TERM_PROGRAM_VERSION ?? ""}`.trimEnd(),
     `cell: ${px(r.cellPx)} for images; CSI 16t said ${r.reported.w ? px(r.reported) : "nothing"}; XTSMGRAPHICS ${r.geometry ? `${r.geometry.w}×${r.geometry.h} px over ${r.geometry.cols}×${r.geometry.rows} cells` : "nothing"}`,
-    `images: ${r.images} (kitty ${r.kitty ? "yes" : "no"}, sixel in DA1 ${r.sixel ? "yes" : "no"}); glyphs: ${r.profile.glyphs === "mac" ? "SF Mono or Menlo only" : "the profile's"}; octants ${r.profile.octants ? "yes" : "no"}, sextants ${r.profile.sextants ? "yes" : "no"}`,
+    `images: ${r.images} (kitty ${r.kitty ? "yes" : "no"}, sixel in DA1 ${r.sixel ? "yes" : "no"}); glyphs: ${GLYPH_NAMES[r.profile.glyphs]}; octants ${r.profile.octants ? "yes" : "no"}, sextants ${r.profile.sextants ? "yes" : "no"}`,
     "DPR: terminals don't report it; on a Retina Mac it is 2 (cell px above are the terminal's own, points or css px)",
   ]
 }
