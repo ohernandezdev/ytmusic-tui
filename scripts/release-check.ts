@@ -311,7 +311,8 @@ const GENERIC: [string, RegExp][] = [
   ["private key", /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
   ["bearer token", /\bBearer [A-Za-z0-9._~+/-]{24,}={0,2}/],
   ["this machine's home path", new RegExp(`${homedir().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(/|\\b)`)],
-  ["a user's home path", /(\/home\/|\/Users\/|C:\\Users\\)(?!(user|you|me|name|runner|<[^>]*>|\$USER|\.\.\.)[/\\'"`\s])[a-z][\w.-]+[/\\]/i],
+  // Made-up users pass: dev (the dogfood container's), ytm (the Windows VM's), someone (tests).
+  ["a user's home path", /(\/home\/|\/Users\/|C:\\Users\\)(?!(user|you|me|name|runner|dev|ytm|someone|<[^>]*>|\$USER|\.\.\.)[/\\'"`\s])[a-z][\w.-]+[/\\]/i],
   ["email address", /\b[A-Za-z0-9._%+-]+@(?!(example\.(com|org|net)|users\.noreply\.github\.com)\b)[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/],
 ]
 if (user && user.length > 2) GENERIC.push(["this machine's user name in a path", new RegExp(`[/\\\\]${user}[/\\\\]`)])
