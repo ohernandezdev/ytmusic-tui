@@ -27,6 +27,7 @@ import { IconImages } from "../ui/icons/raster.ts"
 import { ByteLru } from "../art.ts"
 import { nerdFontInstalled, nerdMonoAvailable } from "../fonts.ts"
 import { glyphMapper } from "../ui/glyphs.ts"
+import { loginView, type LoginState } from "../login/view.ts"
 import { encodeIterm } from "../ui/iterm.ts"
 import { colorDepth, detectTerminal, withDa1, exactCell as exactCellOf, fontTipOf, FRAME_SETTINGS, type FrameSetting, frameStyle, itermImagesOk, parseXtversion, type TerminalReport, terminalLines } from "../ui/terminal.ts"
 import { encodeSixel, fitPixels } from "../ui/sixel.ts"
@@ -125,6 +126,8 @@ export interface YtmOptions {
   devKeycaps?: boolean
   /** `ytm dev arcade-digits`: Arcade's big digits in each look instead of the player. */
   devDigits?: boolean
+  /** `YTM_DEV_LOGIN=<state>`: the sign-in picker in that state over the player (the spec's sheet). */
+  devLogin?: LoginState | null
 }
 
 export function createYtm(options: YtmOptions = {}): Ytm {
@@ -2900,6 +2903,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
       arcade: arcadeView(now),
       keycaps: options.devKeycaps ? keycapsInfo() : null,
       digits: options.devDigits ? keycapsInfo() : null,
+      login: options.devLogin ? loginView(options.devLogin, 0) : null,
     }
     // QA r3 motion M1: a theme crossfade on a terminal with images. The cells fade over 300 ms; the
     // images (icons, buttons, the cover's outline) would be drawn again in every step's colors
@@ -3238,7 +3242,8 @@ export async function start(opts: { arcade?: boolean; devKeycaps?: boolean; devD
   let app: ReturnType<typeof runApp> | null = null
   // QA r3 H4: stop(), not exit(): tui's exit() ends the process at once, so nothing below ran (no
   // "ytm keeps playing", and focus reporting stayed on in the user's shell).
-  const ytm = createYtm({ onQuit: () => app?.stop(), arcade: opts.arcade, devKeycaps: opts.devKeycaps, devDigits: opts.devDigits })
+  const devLogin = process.env.YTM_DEV_LOGIN ? (await import("../login/fixtures.ts")).devLoginState(process.env.YTM_DEV_LOGIN) : null
+  const ytm = createYtm({ onQuit: () => app?.stop(), arcade: opts.arcade, devKeycaps: opts.devKeycaps, devDigits: opts.devDigits, devLogin })
   app = runApp({ ...ytm.options, output: throttledOutput(process.stdout, () => ytm.takeSixel()) as never, input: focusInput(process.stdin, (f) => ytm.focusChanged(f), (w, h) => ytm.cellPixels(w, h), () => ytm.sixelSupported(), (name) => ytm.terminalVersion(name), (w, h) => ytm.graphicsGeometry(w, h)) as never })
   // Focus reporting on (C11: a window in the background draws at ≤ 20 fps).
   // …and ask for the cell's size in pixels (images are decoded to fit it).

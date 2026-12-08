@@ -48,6 +48,7 @@ import type { VM } from "./vm.ts"
 import { hintBar } from "../../ui/components/keycap.ts"
 import { arcadeArea } from "../../ui/components/arcade.ts"
 import { digitsSheet } from "./digits.ts"
+import { loginPanel, loginPanelRect } from "../../ui/components/login.ts"
 import { keycapsSheet } from "./keycaps.ts"
 
 const PRESET_NAMES = PRESETS.map((p) => p.name)
@@ -93,7 +94,18 @@ export function drawScreen(v: VM): void {
   }
   if (v.s.vizOverlay && !v.panel("visualizer") && v.layout !== "micro" && v.layout !== "nano") vizOverlay(v)
   overlay(v)
+  loginOverlay(v)
   toastLine(v)
+}
+
+/** Sign in with your browser (docs/qa-round/login-picker.md §2): over everything, the screen dimmed. */
+function loginOverlay(v: VM): void {
+  if (!v.login) return
+  const small = v.W < 66 || v.H < 26 || v.layout === "mobile" || v.layout === "mini"
+  const r = loginPanelRect(v.login, v.W, v.H, small)
+  if (!small) backdrop(v.ctx, r)
+  mark(v.ctx, "login", r)
+  loginPanel(v.ctx, r, v.login)
 }
 
 /**

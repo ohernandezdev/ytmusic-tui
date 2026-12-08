@@ -1,5 +1,6 @@
 import type { ArcadeView } from "../../ui/components/arcade.ts"
 import type { SettingsItem } from "../../ui/components/overlay.ts"
+import type { LoginView } from "../../ui/components/login.ts"
 /**
  * What the screens get from the controller: the drawing context, the state, derived values and
  * click handlers. Screens compose components only (test/screens-lint.test.ts); they never draw cells.
@@ -111,6 +112,8 @@ export interface VM {
   keycaps: string[] | null
   /** `ytm dev arcade-digits`: the big digits sheet (it takes the screen) and its lines about the terminal. */
   digits: string[] | null
+  /** Sign in with your browser (docs/qa-round/login-picker.md): the picker when it's open. */
+  login: LoginView | null
 }
 
 export type { Rect }

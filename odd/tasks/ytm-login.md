@@ -1,0 +1,62 @@
+# `ytm login`: reuse the browser's session, explained, with the user's OK
+
+Branch `ohernandezdev/ytm-login` from main at 76e807d5 (the Windows port). Coordinator task
+`task_497a8c358bc4`.
+
+## Goal
+
+`ytm login` (and the TUI's Ctrl+L / Settings › Account) finds the browser profiles that already
+hold a YouTube sign-in, says in plain words what it will read, where it keeps it and where it
+sends it, and reads the cookies only after the user says yes. No OAuth client, no Google Cloud.
+Same mechanism as today (yt-dlp `--cookies-from-browser`); the change is consent and clarity.
+
+## Scope
+
+1. Step 0: the Windows port changed src/ui/glyphs.ts and src/ui/terminal.ts: check Linux
+   (Ghostty, Ptyxis, demo mode) for regressions first.
+2. Screen spec (docs/qa-round/login-picker.md) and a 4x sheet of the TUI picker and the CLI list
+   (docs/qa-round/login-picker/, images on qa-assets). **Stop for approval.**
+3. After approval: detection without decrypting (Chromium `Cookies` and Firefox `cookies.sqlite`
+   read-only through node:sqlite, copied to a temp file when locked), the picker (TUI modal and
+   plain-terminal list), `--window`, `--paste`, `--json --browser … --yes`, doctor/logout, the
+   skill's rule for agents.
+4. Tests: a real Chromium launch on a throwaway profile seeded with a fake youtube.com cookie
+   (no account); unit tests for prompts and copy; `npm run dogfood` stays green; the Windows VM
+   with Firefox through its screen.
+
+## Evidence
+
+### Step 0 (2026-12-08): no Linux regression
+
+13 screens captured with `scripts/shots-ghostty.ts` on main (76e807d5) and on the commit before
+the Windows port (941139bd), same script, same demo daemon: np-160x48-en, np-56x28-es,
+settings-160x48, r3-help-160x48, r3-windows-menu-160x48, kb-album-page-160x48, kb-eq-160x48,
+nerd-ghostty-160x48 (Ghostty); ptyxis-160x48, ptyxis-56x28, kb-cover-ptyxis-96x30,
+r3-tablet-ptyxis-81x22, nerd-ptyxis-160x48 (Ptyxis). Pixel diff (threshold 24/255): every
+difference is live content (the demo radio's queue order, the waveform, the visualizer, the
+clock and kbps); frames, icons, transport, hearts, settings, menus and help are identical. The
+code agrees: Linux profiles keep `glyphs: "any"`, so `glyphMapper` returns null and the new
+Windows branches (glyph transport, gray hearts, braille waveform, Nerd option hidden) never run.
+Compared with the qa-assets screenshots too: same chrome. Nothing to fix.
+
+### Spec and sheet (2026-12-08)
+
+- Spec: docs/qa-round/login-picker.md (sources, order, sizes, every state, EN/ES copy, CLI, JSON).
+- Drawn with the real components, not a mockup: src/ui/components/login.ts (frame §6.12, search
+  §6.15, pills §6.3, keycaps, scrollbar), src/login/view.ts (state → view), src/login/model.ts
+  (order, filter, warnings, OS line, CLI text). Made-up profiles in src/login/fixtures.ts;
+  `YTM_DEV_LOGIN=<state> ytm` draws a state over the player, `ytm dev login-cli <name>` prints
+  `ytm login`'s output. Nothing reads a browser yet.
+- Sheet: `node scripts/login-sheet.ts` → docs/qa-round/login-picker/ (26 TUI states in Ghostty and
+  Ptyxis, EN/ES, Desktop and Mobile; 9 CLI transcripts), each at 1× and 4× (`-4x.png`), plus
+  sheet-tui.png and sheet-cli.png. Every crop looked at 1:1; fixed on the way: keycaps row too
+  wide with the search field, 10 profiles overflowing 24 rows, Mobile dropping Esc, the waiting
+  line cut by its Cancel pill, the list jumping while searching, warnings about hidden rows, the
+  CLI's Windows line naming a "From file…" entry it doesn't have.
+- npm test 554/554; audit:public 0 hits (a fixture profile name matched the private list: renamed).
+
+## Next step
+
+Approval of the spec and sheet by the coordinator (Jesus reviews the sheet). Then: detect.ts,
+the TUI wiring (keys, Settings › Account, badge, Ctrl+L), `ytm login` interactive/`--json`/
+`--window`/`--paste`, doctor, skill; tests (real Chromium throwaway profile, unit, dogfood, VM).

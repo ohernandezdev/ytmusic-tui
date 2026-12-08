@@ -409,6 +409,17 @@ async function main(): Promise<number> {
         const { start } = await import("./tui/app.ts")
         return start({ devDigits: true })
       }
+      if (rest[0] === "login-cli") {
+        // The spec's sheet (docs/qa-round/login-picker.md §3): `ytm login`'s output for made-up computers.
+        const { devLoginCli, DEV_LOGIN_CLI } = await import("./login/fixtures.ts")
+        const text = devLoginCli(rest[1] ?? "", !!process.stdout.isTTY && !process.env.NO_COLOR)
+        if (!text) {
+          process.stderr.write(`Usage: ytm dev login-cli ${DEV_LOGIN_CLI.join("|")}\n`)
+          return 2
+        }
+        process.stdout.write(text)
+        return 0
+      }
       if (rest[0] !== "components") {
         process.stderr.write("Usage: ytm dev components [--print] [--cols N] | dev keycaps | dev arcade-digits\n")
         return 2
