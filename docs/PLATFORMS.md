@@ -195,7 +195,7 @@ Anything else is a finding: send the screenshot and the `doctor --terminal` line
 hand, `ytm config set images half` turns images off (back with `ytm config set images auto`).
 
 Use a terminal you don't mind changing settings in. Screenshots: ⌘⇧4, then Space, then click the
-window (keeps the window's own frame). Put them in `docs/screens/macos/` with the names below.
+window (keeps the window's own frame). Put them in `docs/screens/macos/` on the `qa-assets` branch, with the names below.
 
 1. **Install.**
    ```sh

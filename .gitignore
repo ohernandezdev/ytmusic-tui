@@ -6,6 +6,8 @@ cookies.txt
 *.ll
 dist/
 test/fixtures/misses.log
-# Internal QA images live on the qa-assets branch (same paths), off main: docs/fidelity/, docs/qa-round/*/
+# Images live on the qa-assets branch (same paths), off main: README media, screenshots, QA sheets
+docs/media/
+docs/screens/
 docs/fidelity/
 docs/qa-round/*/

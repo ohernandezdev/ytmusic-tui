@@ -2,6 +2,7 @@
  * `node scripts/launch/gifs.ts [name…]`: the README's GIFs (docs/media/*.gif) from the delivered
  * videos in ~/Videos/ytm-launch: a few seconds each, 960–1280 px wide, a palette of their own
  * (palettegen/paletteuse), under 5 MB (fps and width step down until they fit).
+ * docs/media lives on the `qa-assets` branch (same path; the README links it there): commit them to it.
  */
 import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs"

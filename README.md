@@ -1,6 +1,6 @@
 # ytm
 
-![ytm in Ghostty playing MEUTE's Reset: Now Playing with the cover art, then the terrain and spectrum visualizers full screen](docs/media/hero.gif)
+![ytm in Ghostty playing MEUTE's Reset: Now Playing with the cover art, then the terrain and spectrum visualizers full screen](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/media/hero.gif)
 
 YouTube Music in the terminal: an amber-on-black player that adapts from a 160×48 desktop down to one line,
 a CLI, and an MCP server so your coding agent can DJ for you. It plays through `mpv`, with
@@ -203,9 +203,9 @@ visualizer fullscreen; `V` shows it over a layout that has no room for it.
 
 | Desktop (160×48) | Mobile (56×28) | Neon | Magenta on Plum |
 |---|---|---|---|
-| ![Desktop layout: sidebar with moods and the Premium badge, Now Playing, the terrain visualizer, the queue with covers](docs/media/desktop.png) | ![Mobile layout: the cover, title, progress and transport, an icon nav](docs/media/mobile.png) | ![The Laptop layout with the Neon accent](docs/media/theme-neon.png) | ![The Laptop layout with the Magenta accent on the Plum background](docs/media/theme-magenta.png) |
+| ![Desktop layout: sidebar with moods and the Premium badge, Now Playing, the terrain visualizer, the queue with covers](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/media/desktop.png) | ![Mobile layout: the cover, title, progress and transport, an icon nav](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/media/mobile.png) | ![The Laptop layout with the Neon accent](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/media/theme-neon.png) | ![The Laptop layout with the Magenta accent on the Plum background](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/media/theme-magenta.png) |
 
-More screenshots (demo library): [`docs/screens/`](docs/screens/).
+More screenshots (demo library): [`docs/screens/`](https://github.com/ohernandezdev/ytmusic-tui/tree/qa-assets/docs/screens) on the `qa-assets` branch.
 
 ### Keys
 
@@ -281,7 +281,7 @@ The visualizers analyse the real audio: the daemon decodes the stream with ffmpe
 FFT at the playback clock and detects beats from the bass. Nothing animates when nothing plays: a
 paused player draws no frames.
 
-![The eight visualizers full screen, a second each: terrain, spectrum, waves, oscilloscope, mirror, radial, spectrogram and sun](docs/media/visualizers.gif)
+![The eight visualizers full screen, a second each: terrain, spectrum, waves, oscilloscope, mirror, radial, spectrogram and sun](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/media/visualizers.gif)
 
 ### Arcade
 
@@ -297,7 +297,7 @@ press each lane's key as a note reaches it. With the player open and a song play
 - `ytm arcade calibrate`: tap along to a click and Arcade learns how late your audio arrives.
 - `ytm arcade scores`: your best result per song (score, combo, accuracy, grade, difficulty).
 
-![Arcade: notes falling down the D F J K lanes, the combo rising, then the results card with the score and grade](docs/media/arcade.gif)
+![Arcade: notes falling down the D F J K lanes, the combo rising, then the results card with the score and grade](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/media/arcade.gif)
 
 ### Terminals and platforms
 
@@ -379,7 +379,7 @@ others use this shape):
 Then ask your agent for music ("put on something for debugging", "skip this", "louder"), or let
 it set a mood when work starts and ends.
 
-![Claude Code beside ytm: "ponme Otra Noche en Miami de Bad Bunny desde el 1:22" plays it from there, then "baja a 35" lowers the volume](docs/media/chat-control.gif)
+![Claude Code beside ytm: "ponme Otra Noche en Miami de Bad Bunny desde el 1:22" plays it from there, then "baja a 35" lowers the volume](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/media/chat-control.gif)
 
 The MCP server has one tool per player action (`ytm_play`, `ytm_next`, `ytm_queue_add`,
 `ytm_set_mood`, `ytm_queue_undo`, `ytm_open_artist`…), the same list as the keys and the CLI; the
@@ -404,7 +404,7 @@ queued songs stay in front of a mood's. The daemon enforces what agents may do:
   only when you asked the agent for it (`userAsked: true`).
 - `ytm dj off` (or `D`) turns agents into read-only observers.
 
-![A real Claude Code session beside ytm: three tests fail and the agent queues the user's song for failing tests (MEUTE - Reset, from the project's CLAUDE.md); ten minutes later it fixes the bug, the tests pass and it queues the one for green (Bad Bunny - Otra Noche en Miami)](docs/media/agent-dj.gif)
+![A real Claude Code session beside ytm: three tests fail and the agent queues the user's song for failing tests (MEUTE - Reset, from the project's CLAUDE.md); ten minutes later it fixes the bug, the tests pass and it queues the one for green (Bad Bunny - Otra Noche en Miami)](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/media/agent-dj.gif)
 
 Taste (top artists from your liked songs, playlists and local plays) and history stay on this
 machine, in `~/.local/state/ytm/`.
@@ -434,7 +434,7 @@ $ npm install
 $ ./bin/ytm doctor          # runs src/*.ts directly with Node 24+
 $ ytm dev components        # every design-system component in every state, at your theme and language
 $ npm run build             # dist/, what the npm package ships (Node won't strip types under node_modules)
-$ npm run shots             # regenerates docs/screens/ from the demo library
+$ npm run shots             # regenerates docs/screens/ from the demo library (images live on the qa-assets branch)
 $ npm run bench             # docs/BENCHMARK.md
 $ YTM_AUDIT_PATTERNS=~/private/patterns.txt npm run audit:public   # fails if a tracked file has a private string
 $ npm run release:check     # packs, installs the tarball in a fresh HOME, runs it, scans tree and tarball for secrets

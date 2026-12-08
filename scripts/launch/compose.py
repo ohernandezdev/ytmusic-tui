@@ -5,6 +5,7 @@
 
 01-cover.png (3000×1200), 04-account-badge.png, 08-real-images.png and 09-terminals.png (1600×900),
 all on ytm's own background, nothing upscaled except where noted. Needs Pillow; the cover needs cover-terrain.ts first.
+docs/media lives on the qa-assets branch (same path; the README links it there): commit them to it.
 """
 
 from pathlib import Path
