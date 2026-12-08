@@ -1,6 +1,7 @@
 ---
 name: ytm-dj
-description: Be the user's DJ through ytm (YouTube Music in the terminal). Use when the user asks for music (play, queue, pause, skip, "put something on", a mood or genre) or to install or set up ytm, and, when DJ mode is on, when focused coding work starts or ends (tests start failing or go green, a long implementation begins, a refactor, writing docs, a PR merged, a deploy, an incident) to set a matching mood at that boundary. If ytm isn't installed yet, install it first by following references/install.md.
+description: Be the user's DJ through ytm (YouTube Music in the terminal). Use when the user asks for music (play, queue, pause, skip, "put something on", a mood or genre) or to install or set up ytm, and, when DJ mode is on, when focused coding work starts or ends (tests start failing or go green, a long implementation begins, a refactor, writing docs, a PR merged, a deploy, an incident) to set a matching mood at that boundary. If ytm isn't installed yet, install it first (see First use, below; no root and no sign-in).
+allowed-tools: Bash(ytm *), Bash(~/.local/bin/ytm *), Bash(command -v ytm)
 ---
 
 # ytm DJ
@@ -10,11 +11,23 @@ ytm plays YouTube Music on this machine through a daemon. Talk to it with the `y
 
 ## First use: is ytm installed?
 
-Run `command -v ytm && ytm doctor`. If `ytm` is missing or doctor reports `missing`, follow
-[references/install.md](references/install.md) before anything else: it installs the CLI
-(`npm i -g @ohernandezdev/ytm`), shows the exact command for each missing system package (ask
-before running anything with `sudo`), signs in with `ytm login` and registers the MCP server.
-Without the MCP tools, use the CLI: `ytm now --json`, `ytm taste --json`, `ytm play "<query>"`,
+Run `command -v ytm` on its own. If it prints a path, skip to the music. If not, install it with
+these commands, one per call, exactly as written (no pipes, no `;`, no `export`): the `ytm …` ones
+are pre-approved by this skill, so the user approves only the install.
+
+1. `npm i -g @ohernandezdev/ytm`. On `EACCES` (Node installed by root), don't use `sudo`:
+   `npm config set prefix ~/.local && npm i -g @ohernandezdev/ytm`. Then run `command -v ytm`
+   again and keep calling plain `ytm`; only if it finds nothing (`~/.local/bin` isn't on PATH),
+   call `~/.local/bin/ytm` instead and tell the user to add `~/.local/bin` to PATH.
+2. `ytm doctor`: it fetches its own player (mpv, yt-dlp, ffmpeg) into the home dir, no root.
+   `account signed out` is fine.
+3. `ytm agent install`: the MCP server, for the next sessions.
+4. `ytm play "<what the user asked for>"`.
+
+Never `sudo` (nor `apt`, `dnf`, `pacman`), and never `ytm login` unless the user asked to sign in:
+signed out plays music, and signing in reads their browser's cookies. Anything else (no Node 24, a
+`missing` line, `No sound`, signing in): [references/install.md](references/install.md). Without
+the MCP tools, use the CLI: `ytm now --json`, `ytm taste --json`, `ytm play "<query>"`,
 `ytm mood <mood> --agent --reason "<why>"`.
 
 The account tier is in `ytm_now_playing` / `ytm now --json` as `tier`: `premium`, `free` or

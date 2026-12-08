@@ -20,10 +20,15 @@ Roadmap: [ROADMAP.md](ROADMAP.md)
 $ npx skills add ohernandezdev/ytmusic-tui
 ```
 
-That installs the `ytm-dj` skill into your coding agents (Claude Code, Codex, Cursor, Amp…).
-Then ask your agent for music: the first time, the skill installs the `ytm` CLI (it brings its
-own player: nothing else to install), runs `ytm doctor`, signs you in with `ytm login` and
-registers the MCP server.
+That installs the `ytm-dj` skill into your coding agents (Claude Code, Codex, Cursor, Amp…). It
+clones this repo with `git`; without git (Ubuntu's cloud and server images have none),
+`npm i -g @ohernandezdev/ytm && ytm agent install` installs the same skill for Claude Code, and the
+MCP server, from the package.
+Then ask your agent for music ("put some music on"): the first time, the skill installs the `ytm`
+CLI with one `npm i -g` you approve (it brings its own player: nothing else to install), runs
+`ytm doctor`, registers the MCP server and plays. No `sudo`, and nothing reads your browser or
+keyring: music plays signed out. Signing in (`ytm login`) is optional and yours to run, for your
+library, likes and the DJ's taste.
 
 ## Install by hand
 
@@ -32,7 +37,9 @@ $ npm i -g @ohernandezdev/ytm
 $ ytm doctor
 ```
 
-That's all: ytm needs Node.js ≥ 24 and nothing else. The first time it runs (`ytm`, `ytm doctor`,
+That's all, and none of it needs root: ytm needs Node.js ≥ 24 and nothing else. No Node yet, or
+an older one? Install it per user: [fnm](https://github.com/Schniz/fnm) (`fnm install 24`) or the
+[nodejs.org](https://nodejs.org) tarball unpacked into `~/.local`. The first time it runs (`ytm`, `ytm doctor`,
 or any command that starts the player), it fetches the programs it plays with (mpv, yt-dlp and
 ffmpeg: about 107 MB, once), with one progress line:
 
@@ -44,14 +51,14 @@ ok  node 24.23.0
 ok  mpv 0.42.0 (ytm's copy)
 ok  yt-dlp 2026.12.06 (ytm's copy)
 ok  yt-dlp-ejs (bundled)
-ok  secretstorage (reads Chrome's cookies)
+ok  secretstorage (only for ytm login with Chrome)
 ok  ffmpeg 9.1 (ytm's copy)
---  account signed out — sign in: ytm login (or try YTM_DEMO=1 ytm)
+--  account signed out — music plays signed out; ytm login adds your library (optional)
 ok  terminal Ghostty · Bigger text: Ctrl+= now, or font-size = 14 in ~/.config/ghostty/config
 ok  images kitty graphics (Ghostty detected)
 ok  tier signed out
-$ ytm login
-$ ytm
+$ ytm                # plays signed out
+$ ytm login          # optional: your library, likes and taste
 ```
 
 It runs on Linux (x64 and arm64) and macOS (15 or later for ytm's own mpv); on Windows it runs
