@@ -139,20 +139,28 @@ const json = (args) => {
   report(`PowerShell: ytm (policy was ${policy}; CurrentUser RemoteSigned, no admin)`, after.status === 0 && /Playing|Paused/.test(after.stdout), (after.stdout + after.stderr).trim())
 }
 
-// 9. A daemon killed outright (Task Manager's End task) leaves its mpv playing on its pipe: the
-// next command's daemon stops it before starting its own (repair.ts stopStrayMpv).
+// 9. A daemon killed outright (Task Manager's End task): mpv goes with it (libuv puts a child
+// that isn't detached in a job object that kills it when its parent's handle closes, Windows'
+// pdeathsig), and the next command starts a fresh daemon. Over ssh a standard user gets "Access
+// denied" from tasklist and taskkill (and WMI): Node's process.kill and the pipes are the evidence.
 {
-  const pidFile = join(process.env.LOCALAPPDATA, "ytm", "run", "ytm.pid")
-  const pid = Number(readFileSync(pidFile, "utf8").trim())
-  const mpvCount = () => ((spawnSync("tasklist", ["/fi", "IMAGENAME eq mpv.exe", "/fo", "csv", "/nh"], { encoding: "utf8" }).stdout ?? "").match(/mpv\.exe/gi) ?? []).length
-  spawnSync("taskkill", ["/f", "/pid", String(pid)], { encoding: "utf8" })
+  const pipe = () => readdirSync("\\\\.\\pipe\\").filter((p) => /^ytm-/.test(p))
+  const pid = Number(readFileSync(join(process.env.LOCALAPPDATA, "ytm", "run", "ytm.pid"), "utf8").trim())
+  const before = pipe()
+  let killed = ""
+  try {
+    process.kill(pid)
+    killed = "terminated"
+  } catch (error) {
+    killed = String(error)
+  }
   await sleep(1500)
-  const orphaned = mpvCount()
-  const strays = readdirSync("\\\\.\\pipe\\").filter((p) => /^ytm-\d+\.sock$/.test(p))
+  const afterKill = pipe()
   const r = json("now")
-  await sleep(2500)
-  const left = readdirSync("\\\\.\\pipe\\").filter((p) => strays.includes(p))
-  report("killed daemon: its mpv is stopped by the next command", orphaned >= 1 && left.length === 0 && !r.error, JSON.stringify({ killed: pid, mpvAfterKill: orphaned, strayPipes: strays, stillThere: left, mpvNow: mpvCount() }))
+  await sleep(2000)
+  const afterNow = pipe()
+  const ok = killed === "terminated" && before.includes(`ytm-${pid}.sock`) && afterKill.length === 0 && afterNow.some((p) => p.endsWith(".daemon")) && !r.error
+  report("killed daemon: its mpv dies with it, the next command starts a new one", ok, JSON.stringify({ pid, killed, before, afterKill, afterNow }))
   ytm(`play "${song}"`, 120_000)
 }
 
@@ -160,9 +168,9 @@ const json = (args) => {
 {
   const r = ytm("stop")
   await sleep(2500)
+  // No ytm pipe left: the daemon's and mpv's (a pipe lives exactly as long as its server).
   const pipes = readdirSync("\\\\.\\pipe\\").filter((p) => /^ytm-/.test(p))
-  const mpv = spawnSync("tasklist", ["/fi", "IMAGENAME eq mpv.exe", "/fo", "csv", "/nh"], { encoding: "utf8" }).stdout ?? ""
-  report("ytm stop: no daemon pipe, no mpv left", !pipes.length && !/mpv\.exe/i.test(mpv), `${r.out}; pipes: ${pipes.join(", ") || "none"}`)
+  report("ytm stop: no daemon pipe, no mpv pipe left", !pipes.length, `${r.out}; pipes: ${pipes.join(", ") || "none"}`)
 }
 
 const failed = results.filter((r) => !r.ok).length
