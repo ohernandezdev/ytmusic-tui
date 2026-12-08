@@ -175,9 +175,19 @@ evidence: [docs/qa-round/windows.md](docs/qa-round/windows.md),
 ## FAQ and known issues
 
 **Chrome and Edge show as "locked" in `ytm login` on Windows.** Their app-bound cookie encryption
-can't be read by yt-dlp ([yt-dlp#10927](https://github.com/yt-dlp/yt-dlp/issues/10927)). Sign in
-to music.youtube.com in Firefox and pick it, choose "New sign-in window" (`ytm login --window`, a
-Firefox window just for ytm), or export a cookies.txt and choose "From file" (`ytm login --cookies <file>`).
+can't be read by yt-dlp ([yt-dlp#10927](https://github.com/yt-dlp/yt-dlp/issues/10927)), so ytm
+lists them but won't read them. Three ways in: sign in to music.youtube.com in Firefox and pick
+that profile; choose "New sign-in window…" (`ytm login --window`: a Firefox window on an empty
+profile just for ytm; it's offered when Firefox is installed); or export music.youtube.com's
+cookies as a cookies.txt and choose "From file…" (`ytm login --cookies <file>`, or
+`ytm login --paste`).
+
+**A profile shows "not signed in", or none shows at all.** `ytm login` lists the browser profiles it
+finds and marks those without a YouTube sign-in in their cookies as "not signed in" (they can't be
+picked). Open music.youtube.com in that profile, sign in, then press `R` in the list (or run
+`ytm login` again). With no profile at all, "New sign-in window…" or "From file…". On Linux,
+reading Chrome's (Chromium's, Brave's, Edge's) cookies may ask for your keyring's password;
+`ytm login` says so just before when the keyring (Secret Service) is locked.
 
 **Covers are blocks, not images.** Images need kitty graphics, sixel or iTerm2's protocol. The
 Windows console, Windows Terminal before 1.22 (Windows 11's inbox 1.18), Warp and VTE terminals
@@ -206,7 +216,7 @@ own copies. On Linux, "No sound device found" means PipeWire or PulseAudio isn't
 
 **YouTube asks to check you're not a bot, or a song won't play.** Signed out, YouTube's bot check
 sometimes refuses a stream: wait a few minutes and press `R`, or sign in. Cookies that stopped
-working: `ytm doctor` signs in again. If YouTube changed and nothing plays, update ytm (its
+working: `ytm doctor` offers to sign in again (it asks first). If YouTube changed and nothing plays, update ytm (its
 releases pin a newer yt-dlp) or install a current yt-dlp with yt-dlp-ejs, which ytm prefers.
 
 **Windows on ARM64?** Not supported: ytm has no mpv, yt-dlp or ffmpeg builds for it. It would use
@@ -248,7 +258,7 @@ Signed in as Your Name (Premium) · from Chrome · Personal.
 ```
 
 `ytm login` reuses the YouTube Music sign-in you already have in a browser: no Google Cloud, no
-app to register. It lists the browser profiles that hold a YouTube sign-in (it checks cookie names
+app to register. It lists your browser profiles and which hold a YouTube sign-in (it checks cookie names
 only, nothing decrypted), says what it will read, and reads only after you say yes: that profile's
 `youtube.com` and `google.com` cookies, through yt-dlp (it gets a copy of the profile's cookie
 database holding only those), kept in `~/.config/ytm/cookies.txt` (mode 0600). They're sent only to YouTube, to act as your signed-in browser would. Your taste profile,
