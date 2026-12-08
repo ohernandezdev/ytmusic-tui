@@ -4,7 +4,8 @@ The reference sheets are pixel truth (FIDELITY-SPEC.md); this file is generated 
 `node scripts/fidelity-doc.ts` from the Ghostty captures (`npm run shots:ghostty`, demo mode,
 volume 0, temp XDG dirs). Each element shows the reference crop on the left and ytm's on the
 right (ytm's rect comes from the TUI's own element marks, YTM_MARKS), then its targets. The boxes
-are for the judges; nothing here is self-judged.
+are for the judges; nothing here is self-judged. The images live on the
+[`qa-assets`](https://github.com/ohernandezdev/ytmusic-tui/tree/qa-assets/docs/fidelity) branch.
 
 ## Measured on the 160×48 capture
 
@@ -49,29 +50,29 @@ checked, 0 failing.
 
 ### Desktop 160×48
 
-![Desktop 160×48](fidelity/np-160x48-es.png)
+![Desktop 160×48](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/np-160x48-es.png)
 
 ### Laptop 128×40 (E19)
 
-![Laptop 128×40 (E19)](fidelity/np-128x40-es.png)
+![Laptop 128×40 (E19)](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/np-128x40-es.png)
 
 ### Tablet 96×30 (E20)
 
-![Tablet 96×30 (E20)](fidelity/np-96x30-es.png)
+![Tablet 96×30 (E20)](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/np-96x30-es.png)
 
 ### Mobile 56×28 (E21)
 
-![Mobile 56×28 (E21)](fidelity/np-56x28-es.png)
+![Mobile 56×28 (E21)](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/np-56x28-es.png)
 
 ### Wide 250×80
 
-![Wide 250×80](fidelity/np-250x80-es.png)
+![Wide 250×80](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/np-250x80-es.png)
 
 ## Elements at 160×48
 
 ### E1 Status bar
 
-![E1 ref | ytm](fidelity/elements/E1.png)
+![E1 ref | ytm](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/elements/E1.png)
 
 - [ ] logo box, `ytm` in accent, version, → , title in text
 - [ ] signal bars + `Hi-Fi · N kbps` in accent, wifi in accent, date in text
@@ -79,7 +80,7 @@ checked, 0 failing.
 
 ### E2 Sidebar nav
 
-![E2 ref | ytm](fidelity/elements/E2.png)
+![E2 ref | ytm](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/elements/E2.png)
 
 - [ ] icon 2 cols + gap 2 + label
 - [ ] active: 3 rows, accent outline, rounded, active-fill, icon+label accent
@@ -88,7 +89,7 @@ checked, 0 failing.
 
 ### E3 Sidebar footer
 
-![E3 ref | ytm](fidelity/elements/E3.png)
+![E3 ref | ytm](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/elements/E3.png)
 
 - [ ] a low ragged mini waveform (an image where shown) with a dashed tail
 - [ ] `● YT Music` left, the rounded Premium pill right on one row
@@ -96,27 +97,27 @@ checked, 0 failing.
 
 ### E4 Now Playing header
 
-![E4 ref | ytm](fidelity/elements/E4.png)
+![E4 ref | ytm](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/elements/E4.png)
 
 - [ ] icon + `Reproduciendo ahora` in accent inside the panel, a rule under it
 
 ### E5 Cover
 
-![E5 ref | ytm](fidelity/elements/E5.png)
+![E5 ref | ytm](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/elements/E5.png)
 
 - [ ] square in px, ≈ 40 % of the panel's inner width
 - [ ] rounded, thin outline
 
 ### E6 Track text
 
-![E6 ref | ytm](fidelity/elements/E6.png)
+![E6 ref | ytm](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/elements/E6.png)
 
 - [ ] title bold text, artist near-white one step down, album with a disc icon in text-2
 - [ ] a blank row between lines where there's room
 
 ### E7 Action buttons ♡ + ⋯
 
-![E7 ref | ytm](fidelity/elements/E7.png)
+![E7 ref | ytm](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/elements/E7.png)
 
 - [ ] three outlined buttons ≈ 7×3, 2-col gaps
 - [ ] left-aligned with the title, bottom-aligned with the cover
@@ -126,7 +127,7 @@ checked, 0 failing.
 
 ### E8 Waveform
 
-![E8 ref | ytm](fidelity/elements/E8.png)
+![E8 ref | ytm](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/elements/E8.png)
 
 - [ ] the inner width, ≈ 4 rows
 - [ ] an image where shown: ≈50 thin glowing bars, the song's loudness over time scaled to its 95th percentile: hills that swell and fall
@@ -134,20 +135,20 @@ checked, 0 failing.
 
 ### E9 Time
 
-![E9 ref | ytm](fidelity/elements/E9.png)
+![E9 ref | ytm](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/elements/E9.png)
 
 - [ ] `3:28 / 5:07` in a soft light accent under the waveform
 
 ### E10 Progress
 
-![E10 ref | ytm](fidelity/elements/E10.png)
+![E10 ref | ytm](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/elements/E10.png)
 
 - [ ] half-row thick bar with a faint light rim, played accent, track ≈ #1F2736
 - [ ] round knob in accent with a glow
 
 ### E11 Transport
 
-![E11 ref | ytm](fidelity/elements/E11.png)
+![E11 ref | ytm](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/elements/E11.png)
 
 - [ ] five controls evenly spaced
 - [ ] pause: a glowing accent outline around a near-black inside, light bars
@@ -155,7 +156,7 @@ checked, 0 failing.
 
 ### E12 Queue tabs
 
-![E12 ref | ytm](fidelity/elements/E12.png)
+![E12 ref | ytm](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/elements/E12.png)
 
 - [ ] active tab: solid accent pill ≈ 2 rows, rounded, on-accent text, a full-size icon
 - [ ] inactive: icon + text, no outline
@@ -163,20 +164,20 @@ checked, 0 failing.
 
 ### E13 Queue header
 
-![E13 ref | ytm](fidelity/elements/E13.png)
+![E13 ref | ytm](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/elements/E13.png)
 
 - [ ] `#  Título  Artista  Duración` in text-2, aligned with the cells
 
 ### E14 Queue rows
 
-![E14 ref | ytm](fidelity/elements/E14.png)
+![E14 ref | ytm](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/elements/E14.png)
 
 - [ ] one line per row, a rule between rows
 - [ ] 2 terminal rows a song, # text-2, a thumbnail ≈ 90 % of the row, title, artist, 2 cols, a 2-col heart, duration right-aligned
 
 ### E15 Playing row
 
-![E15 ref | ytm](fidelity/elements/E15.png)
+![E15 ref | ytm](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/elements/E15.png)
 
 - [ ] accent outline, rounded, the fill reaching it
 - [ ] `▶ 1` accent, title bold, duration in text, rising eq bars after it
@@ -189,7 +190,7 @@ checked, 0 failing.
 
 ### E17 Keycap bar
 
-![E17 ref | ytm](fidelity/elements/E17.png)
+![E17 ref | ytm](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/elements/E17.png)
 
 - [ ] keys as rounded outlined caps (accent-dim outline, accent text), `← →` and `↑ ↓` as two glyphs
 - [ ] descriptions in text
@@ -197,7 +198,7 @@ checked, 0 failing.
 
 ### E18 Visualizer tabs and terrain
 
-![E18 ref | ytm](fidelity/elements/E18.png)
+![E18 ref | ytm](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity/elements/E18.png)
 
 - [ ] tabs as the ref: the active one tinted with an accent underline; the four spread across the width, no ‹ ›
 - [ ] an image where shown: a dense anti-aliased wireframe range, bright crests, a soft glow, a radiating perspective floor, edge to edge

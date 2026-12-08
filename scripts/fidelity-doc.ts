@@ -3,6 +3,8 @@
  * first). Per element E1–E22: the reference crop beside ytm's (ytm's rect from the marks the TUI
  * writes, YTM_MARKS), the measurable targets, and the checks measured on the capture: corner joins,
  * frame weight vs the "l" stem, the cover's share of Now Playing. Untested profiles are listed.
+ * The images it writes to docs/fidelity/ live on the `qa-assets` branch (same paths), off main so
+ * the skill's shallow clone stays small; the doc links them there. Commit new ones to that branch.
  */
 import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
@@ -12,6 +14,8 @@ import { ROOT } from "./demo-env.ts"
 const SHOTS = join(ROOT, "docs", "screens", "ghostty")
 const OUT = join(ROOT, "docs", "fidelity")
 const ELEMENTS = join(OUT, "elements")
+/** Where the doc's images are served from: the `qa-assets` branch, not main. */
+const ASSETS = "https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/fidelity"
 const REF = join(process.env.HOME ?? "", ".orca", "bots", "jesus", "mockups", "ytm", "ref", "ref-desktop.png")
 mkdirSync(ELEMENTS, { recursive: true })
 
@@ -223,7 +227,7 @@ for (const e of ELEMENT_SPEC) {
     crop(REF, e.ref, refOut, h)
     crop(shot, toPx(m), ytmOut, h)
     execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-i", refOut, "-i", ytmOut, "-filter_complex", "[0]pad=iw+12:ih:0:0:color=0x000000[a];[a][1]hstack", pair])
-    img = `![${e.id} ref | ytm](fidelity/elements/${e.id}.png)`
+    img = `![${e.id} ref | ytm](${ASSETS}/elements/${e.id}.png)`
   } else img = m ? "(no ref crop)" : "(not on this screen)"
   rows.push(`### ${e.id} ${e.name}\n\n${img}\n\n${e.targets.map((t) => `- [ ] ${t}`).join("\n")}\n`)
 }
@@ -241,7 +245,8 @@ The reference sheets are pixel truth (FIDELITY-SPEC.md); this file is generated 
 \`node scripts/fidelity-doc.ts\` from the Ghostty captures (\`npm run shots:ghostty\`, demo mode,
 volume 0, temp XDG dirs). Each element shows the reference crop on the left and ytm's on the
 right (ytm's rect comes from the TUI's own element marks, YTM_MARKS), then its targets. The boxes
-are for the judges; nothing here is self-judged.
+are for the judges; nothing here is self-judged. The images live on the
+[\`qa-assets\`](https://github.com/ohernandezdev/ytmusic-tui/tree/qa-assets/docs/fidelity) branch.
 
 ## Measured on the 160×48 capture
 
@@ -265,7 +270,7 @@ ${cornerRows.join("\n")}
 
 ## Sizes, ES (ref | ytm)
 
-${size2.map(([t, n]) => (existsSync(join(OUT, `${n}.png`)) ? `### ${t}\n\n![${t}](fidelity/${n}.png)\n` : `### ${t}\n\n(capture pending)\n`)).join("\n")}
+${size2.map(([t, n]) => (existsSync(join(OUT, `${n}.png`)) ? `### ${t}\n\n![${t}](${ASSETS}/${n}.png)\n` : `### ${t}\n\n(capture pending)\n`)).join("\n")}
 ## Elements at 160×48
 
 ${rows.join("\n")}

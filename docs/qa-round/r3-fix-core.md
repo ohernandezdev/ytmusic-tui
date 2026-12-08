@@ -53,12 +53,12 @@ config, state, cache and runtime dir and checks that each one exits 70.
 
 ## Captures (real Ghostty, demo)
 
-- `r3-fix-core/r3c-queue-160x48.png`: the queue tab, `▶ 1 Get Lucky`, `2 Awake` (the `queued #2` of `ytm queue add`).
-- `r3-fix-core/r3c-search-q-160x48.png`: search "tycho awake": the queued Awake shows `Q2` in accent.
-- `r3-fix-core/r3c-mini-40x10.png`: Mini's up next starts at `2`.
-- `r3-fix-core/r3c-remove-again-160x48.png`: Del on the playing row: "Pulsa Supr otra vez para quitar la que suena".
-- `r3-fix-core/r3c-settings-dj-160x48.png`: Settings › DJ › "Deshacer el último cambio del agente" off (no agent change).
-- `r3-fix-core/r3c-settings-dj-agent-160x48.png`: the same item on after an agent added Kerala.
+- [`r3-fix-core/r3c-queue-160x48.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-core/r3c-queue-160x48.png): the queue tab, `▶ 1 Get Lucky`, `2 Awake` (the `queued #2` of `ytm queue add`).
+- [`r3-fix-core/r3c-search-q-160x48.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-core/r3c-search-q-160x48.png): search "tycho awake": the queued Awake shows `Q2` in accent.
+- [`r3-fix-core/r3c-mini-40x10.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-core/r3c-mini-40x10.png): Mini's up next starts at `2`.
+- [`r3-fix-core/r3c-remove-again-160x48.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-core/r3c-remove-again-160x48.png): Del on the playing row: "Pulsa Supr otra vez para quitar la que suena".
+- [`r3-fix-core/r3c-settings-dj-160x48.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-core/r3c-settings-dj-160x48.png): Settings › DJ › "Deshacer el último cambio del agente" off (no agent change).
+- [`r3-fix-core/r3c-settings-dj-agent-160x48.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-core/r3c-settings-dj-agent-160x48.png): the same item on after an agent added Kerala.
 
 ## Open
 

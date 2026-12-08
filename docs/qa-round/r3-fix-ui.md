@@ -6,7 +6,7 @@ run without the fix and failed: `test/r3-ui.test.ts` (the TUI against the offlin
 `test/offline.ts`; kitty paths with `TERM=xterm-ghostty`), plus `test/kitty-store.test.ts` and
 `test/memory.test.ts`. No test reads live YouTube content. Visual H2 and M9 belong to the macOS
 glyph worker. Captures: real Ghostty 1.3 (`npm run shots:ghostty -- docs/qa-round/r3-fix-ui r3-…`),
-in `docs/qa-round/r3-fix-ui/`, each one looked at before its commit (group A's three captures
+in [`docs/qa-round/r3-fix-ui/`](https://github.com/ohernandezdev/ytmusic-tui/tree/qa-assets/docs/qa-round/r3-fix-ui) (branch `qa-assets`), each one looked at before its commit (group A's three captures
 came one commit later, with group B).
 
 Tests named below are in `test/r3-ui.test.ts` unless another file is given.
@@ -71,16 +71,16 @@ README, daemon): the other worker's.
 
 ## Captures (Ghostty unless named)
 
-- Settings scrolled to its end, bar, gear: `r3-settings-81x22.png`, `r3-settings-160x48.png`, `r3-settings-en-56x28.png`
-- Mini sharp cover: `r3-mini-40x10.png`; menu selection bar and ⚙ slot: `r3-windows-menu-160x48.png`
-- Overlay crop: `r3-help-160x48.png`; toast over the terrain: `r3-toast-terrain-160x48.png`
-- Tablet 81×22 and 80×20, Ptyxis: `r3-tablet-81x22.png`, `r3-tablet-80x20.png`, `r3-tablet-ptyxis-81x22.png`
-- Mobile under 20 rows: `r3-mobile-56x18.png`, `r3-mobile-56x14.png`
-- Laptop waveform: `r3-laptop-128x40.png`; 250×80: `r3-desktop-250x80.png`
-- New playlist prompt and P picker: `r3-new-playlist-160x48.png`, `r3-playlist-picker-160x48.png`
-- Arcade (HUD on Mobile, sentence case): `r3-arcade-56x28.png`, `r3-arcade-160x48.png`
-- Opened on paused music: `r3-paused-open-160x48.png`
-- Ondas, the ‹ › tabs, terrain and spectrogram after M8: `r3-viz-waves-160x48.png`, `r3-viz-tabs-160x48.png`, `r3-viz-terrain-250x80.png`, `r3-viz-spectrogram-160x48.png`
+- Settings scrolled to its end, bar, gear: [`r3-settings-81x22.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-settings-81x22.png), [`r3-settings-160x48.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-settings-160x48.png), [`r3-settings-en-56x28.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-settings-en-56x28.png)
+- Mini sharp cover: [`r3-mini-40x10.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-mini-40x10.png); menu selection bar and ⚙ slot: [`r3-windows-menu-160x48.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-windows-menu-160x48.png)
+- Overlay crop: [`r3-help-160x48.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-help-160x48.png); toast over the terrain: [`r3-toast-terrain-160x48.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-toast-terrain-160x48.png)
+- Tablet 81×22 and 80×20, Ptyxis: [`r3-tablet-81x22.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-tablet-81x22.png), [`r3-tablet-80x20.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-tablet-80x20.png), [`r3-tablet-ptyxis-81x22.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-tablet-ptyxis-81x22.png)
+- Mobile under 20 rows: [`r3-mobile-56x18.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-mobile-56x18.png), [`r3-mobile-56x14.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-mobile-56x14.png)
+- Laptop waveform: [`r3-laptop-128x40.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-laptop-128x40.png); 250×80: [`r3-desktop-250x80.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-desktop-250x80.png)
+- New playlist prompt and P picker: [`r3-new-playlist-160x48.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-new-playlist-160x48.png), [`r3-playlist-picker-160x48.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-playlist-picker-160x48.png)
+- Arcade (HUD on Mobile, sentence case): [`r3-arcade-56x28.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-arcade-56x28.png), [`r3-arcade-160x48.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-arcade-160x48.png)
+- Opened on paused music: [`r3-paused-open-160x48.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-paused-open-160x48.png)
+- Ondas, the ‹ › tabs, terrain and spectrogram after M8: [`r3-viz-waves-160x48.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-viz-waves-160x48.png), [`r3-viz-tabs-160x48.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-viz-tabs-160x48.png), [`r3-viz-terrain-250x80.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-viz-terrain-250x80.png), [`r3-viz-spectrogram-160x48.png`](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/r3-fix-ui/r3-viz-spectrogram-160x48.png)
 - `npm run check:images` (real Ghostty, resizes, a theme change, a long session): 0 empty images at every step.
 
 ## Coordinator review of the captures (1e4fbd3)

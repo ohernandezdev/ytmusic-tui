@@ -44,21 +44,21 @@ local audio file, so no test anchors on live YouTube content).
 ## Screenshots
 
 Ghostty captures (`npm run shots:ghostty -- docs/qa-round/known-bugs kb-…`, the `kb-*` shots in
-scripts/shots-ghostty.ts), in `docs/qa-round/known-bugs/`:
+scripts/shots-ghostty.ts), in [`docs/qa-round/known-bugs/`](https://github.com/ohernandezdev/ytmusic-tui/tree/qa-assets/docs/qa-round/known-bugs) (branch `qa-assets`):
 
 | Capture | Shows | Bugs |
 |---|---|---|
-| ![](known-bugs/kb-eq-160x48.png) `kb-eq-160x48.png` | The EQ's band labels (Pre 31 … 16k), the active preset (Dance) in view; the toast "Ecualizador visible" on the last row above the hint bar | core M7, core M3 |
-| ![](known-bugs/kb-album-page-160x48.png) `kb-album-page-160x48.png` | `ytm album … --show` opened the page in the player; the frame titled `◉ Random Access Memories` | core M5, M4 |
-| ![](known-bugs/kb-artist-page-160x48.png) `kb-artist-page-160x48.png` | `ytm artist "Daft Punk" --show`; the frame titled `Daft Punk` | core M5, M4 |
-| ![](known-bugs/kb-mobile-queue-56x28.png) `kb-mobile-queue-56x28.png` | Mobile shows the queue (Alt+E / `ytm panel queue on`); the toast on the status bar, the clock kept | core H2, M3 |
-| ![](known-bugs/kb-toast-128x40.png) `kb-toast-128x40.png` | Laptop without a hint bar: the toast left of the rate, clock and `? Ayuda`; the EQ's labels at Laptop size | core M3, NP M5, M7 |
-| ![](known-bugs/kb-toast-96x30.png) `kb-toast-96x30.png` | Tablet: "Barra lateral: no cabe a este tamaño" (never "visible"), left of the clock and `? Ayuda` | core H2, M3, NP M5 |
-| ![](known-bugs/kb-toast-56x28.png) `kb-toast-56x28.png` | Mobile: the toast truncated, the clock whole | core M3, NP M5 |
-| ![](known-bugs/kb-keys-160x48.png) `kb-keys-160x48.png` | The keys overlay: per-group keycap columns, long descriptions on a second row ("Reproducir a / continuación", "Página arriba / abajo", "Escribe para / buscar"), no "…" | core M8 |
-| ![](known-bugs/kb-agent-refused-160x48.png) `kb-agent-refused-160x48.png` | `ytm next --agent`: "◆ El agente quiso cambiar lo que suena · no se lo pediste" above the hint bar | NP M4, M5 |
-| ![](known-bugs/kb-mood-reason-160x48.png) `kb-mood-reason-160x48.png` | An agent's Workout mood: `“a long refacto…”` under the DJ row after the toast; Earth, Wind & Fire whole in the queue | NP M6, H1 |
-| ![](known-bugs/kb-cover-ptyxis-96x30.png) `kb-cover-ptyxis-96x30.png` | Ptyxis (VTE, cell images): the cover's art square inside its outline | NP M9 |
+| ![](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/known-bugs/kb-eq-160x48.png) `kb-eq-160x48.png` | The EQ's band labels (Pre 31 … 16k), the active preset (Dance) in view; the toast "Ecualizador visible" on the last row above the hint bar | core M7, core M3 |
+| ![](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/known-bugs/kb-album-page-160x48.png) `kb-album-page-160x48.png` | `ytm album … --show` opened the page in the player; the frame titled `◉ Random Access Memories` | core M5, M4 |
+| ![](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/known-bugs/kb-artist-page-160x48.png) `kb-artist-page-160x48.png` | `ytm artist "Daft Punk" --show`; the frame titled `Daft Punk` | core M5, M4 |
+| ![](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/known-bugs/kb-mobile-queue-56x28.png) `kb-mobile-queue-56x28.png` | Mobile shows the queue (Alt+E / `ytm panel queue on`); the toast on the status bar, the clock kept | core H2, M3 |
+| ![](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/known-bugs/kb-toast-128x40.png) `kb-toast-128x40.png` | Laptop without a hint bar: the toast left of the rate, clock and `? Ayuda`; the EQ's labels at Laptop size | core M3, NP M5, M7 |
+| ![](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/known-bugs/kb-toast-96x30.png) `kb-toast-96x30.png` | Tablet: "Barra lateral: no cabe a este tamaño" (never "visible"), left of the clock and `? Ayuda` | core H2, M3, NP M5 |
+| ![](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/known-bugs/kb-toast-56x28.png) `kb-toast-56x28.png` | Mobile: the toast truncated, the clock whole | core M3, NP M5 |
+| ![](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/known-bugs/kb-keys-160x48.png) `kb-keys-160x48.png` | The keys overlay: per-group keycap columns, long descriptions on a second row ("Reproducir a / continuación", "Página arriba / abajo", "Escribe para / buscar"), no "…" | core M8 |
+| ![](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/known-bugs/kb-agent-refused-160x48.png) `kb-agent-refused-160x48.png` | `ytm next --agent`: "◆ El agente quiso cambiar lo que suena · no se lo pediste" above the hint bar | NP M4, M5 |
+| ![](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/known-bugs/kb-mood-reason-160x48.png) `kb-mood-reason-160x48.png` | An agent's Workout mood: `“a long refacto…”` under the DJ row after the toast; Earth, Wind & Fire whole in the queue | NP M6, H1 |
+| ![](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/known-bugs/kb-cover-ptyxis-96x30.png) `kb-cover-ptyxis-96x30.png` | Ptyxis (VTE, cell images): the cover's art square inside its outline | NP M9 |
 
 Not captured (no state the CLI can reach, covered by the tests): the EQ's focused hints (tui-offline
 "M7"), the second-artist click (M6), "◆ El agente prepara {mood}…" (NP M10, shown for the mood's
