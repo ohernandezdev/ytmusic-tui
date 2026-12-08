@@ -93,7 +93,7 @@ export function loginView(s: LoginState, now: number): LoginView {
         body: {
           kind: "text",
           lead: { text: t("login.lead", { source }), strong: source },
-          bullets: confirmBullets(true, s.of, s.candidate.browser),
+          bullets: confirmBullets(true, s.of, s.candidate.browser, !!s.candidate.busy),
           os: s.osLine || undefined,
           pills: [t("login.use"), t("login.back")],
           focus: s.focus,

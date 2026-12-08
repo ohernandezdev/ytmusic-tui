@@ -133,8 +133,8 @@ follow, the first one selected.
     cookies.
   • It saves them in ~/.config/ytm/cookies.txt (only you can
     read it) and sends them only to YouTube.
-  • It never opens your saved passwords, history or other
-    sites' cookies. Sign out deletes them.
+  • It never opens your saved passwords or history, and never
+    keeps other sites' cookies. Sign out deletes them.
 
   ! macOS will ask to allow "Chrome Safe Storage": that is this
     step. Choose Allow.
@@ -142,6 +142,10 @@ follow, the first one selected.
   ▐ Use this sign-in ▌   Back
 ```
 
+- When the picked profile is held (tagged "can't check now", §1), a second bullet says what really
+  happens: "Firefox is open, so ytm copies its cookie file for a moment to read it and deletes the
+  copy right after; only youtube.com and google.com cookies are kept." (`login.heldCopy`, TUI and
+  CLI alike). Not shown otherwise.
 - The source (`Chrome · profile "Personal"`) in `accent` bold; the lead in `text`; bullets `text2`
   with a hanging indent of 2; the OS line in `text` with a bold `accent` `!`, only when it applies (§4).
 - Two §6.3 pills: **Use this sign-in** (focused: `accent` fill, `onAccent` bold) and **Back**.
@@ -210,7 +214,7 @@ Which one? [1] 1
 ytm can reuse the YouTube Music sign-in you already have in Chrome · profile "Personal".
 • It reads only the youtube.com and google.com cookies from that browser, using the key the browser keeps for its cookies.
 • It saves them in /home/you/.config/ytm/cookies.txt (only you can read it) and sends them only to YouTube.
-• It never opens your saved passwords, history or other sites' cookies. `ytm logout` deletes them.
+• It never opens your saved passwords or history, and never keeps other sites' cookies. `ytm logout` deletes them.
 
 Use this sign-in? [Y/n] y
 Reading cookies from Chrome · Personal…
@@ -294,6 +298,7 @@ Generated from src/i18n/en.ts and es.ts (the source of truth; this table is thei
 | login.readsKey | It reads only the youtube.com and google.com cookies from that browser, using the key the browser keeps for its cookies. | Solo lee las cookies de youtube.com y google.com de ese navegador, con la clave que el navegador guarda para sus cookies. |
 | login.busy | can't check now | no comprobable ahora |
 | login.busyNote | {browser} is open, so ytm can't check it for a sign-in now; you can still pick it. | {browser} está abierto y ytm no puede comprobar su sesión ahora; puedes elegirlo igualmente. |
+| login.heldCopy | {browser} is open, so ytm copies its cookie file for a moment to read it and deletes the copy right after; only youtube.com and google.com cookies are kept. | {browser} está abierto, así que ytm copia un momento su archivo de cookies para leerlo y borra la copia en seguida; solo guarda las de youtube.com y google.com. |
 | login.empty | No browser here has a YouTube sign-in. | Ningún navegador de este equipo tiene una sesión de YouTube. |
 | login.emptyHelp | Sign in from a new window, or use a cookies.txt file. | Inicia sesión en una ventana nueva o usa un archivo cookies.txt. |
 | login.key.move | Move | Mover |
@@ -305,8 +310,8 @@ Generated from src/i18n/en.ts and es.ts (the source of truth; this table is thei
 | login.lead | ytm can reuse the YouTube Music sign-in you already have in {source}. | ytm puede reutilizar la sesión de YouTube Music que ya tienes en {source}. |
 | login.reads | It reads only the youtube.com and google.com cookies from that browser. | Solo lee las cookies de youtube.com y google.com de ese navegador. |
 | login.saves | It saves them in {path} (only you can read it) and sends them only to YouTube. | Las guarda en {path} (solo tú puedes leerlo) y solo las envía a YouTube. |
-| login.never | It never opens your saved passwords, history or other sites' cookies. `ytm logout` deletes them. | Nunca abre tus contraseñas guardadas, el historial ni las cookies de otros sitios. `ytm logout` las borra. |
-| login.neverTui | It never opens your saved passwords, history or other sites' cookies. Sign out deletes them. | Nunca abre tus contraseñas guardadas, el historial ni las cookies de otros sitios. Cerrar sesión las borra. |
+| login.never | It never opens your saved passwords or history, and never keeps other sites' cookies. `ytm logout` deletes them. | Nunca abre tus contraseñas guardadas ni el historial, y nunca guarda las cookies de otros sitios. `ytm logout` las borra. |
+| login.neverTui | It never opens your saved passwords or history, and never keeps other sites' cookies. Sign out deletes them. | Nunca abre tus contraseñas guardadas ni el historial, y nunca guarda las cookies de otros sitios. Cerrar sesión las borra. |
 | login.ask | Use this sign-in? [Y/n] | ¿Usar esta sesión? [S/n] |
 | login.use | Use this sign-in | Usar esta sesión |
 | login.back | Back | Atrás |

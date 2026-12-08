@@ -116,7 +116,7 @@ describe("login: copy", () => {
       'ytm can reuse the YouTube Music sign-in you already have in Chrome · profile "Personal".',
       "• It reads only the youtube.com and google.com cookies from that browser, using the key the browser keeps for its cookies.",
       `• It saves them in ${path} (only you can read it) and sends them only to YouTube.`,
-      "• It never opens your saved passwords, history or other sites' cookies. `ytm logout` deletes them.",
+      "• It never opens your saved passwords or history, and never keeps other sites' cookies. `ytm logout` deletes them.",
     ])
     assert.equal(t("login.ask"), "Use this sign-in? [Y/n]")
     // Firefox keeps its cookies plain: no key to speak of.
@@ -126,11 +126,34 @@ describe("login: copy", () => {
       'ytm puede reutilizar la sesión de YouTube Music que ya tienes en Chrome · perfil "Personal".',
       "• Solo lee las cookies de youtube.com y google.com de ese navegador, con la clave que el navegador guarda para sus cookies.",
       `• Las guarda en ${path} (solo tú puedes leerlo) y solo las envía a YouTube.`,
-      "• Nunca abre tus contraseñas guardadas, el historial ni las cookies de otros sitios. `ytm logout` las borra.",
+      "• Nunca abre tus contraseñas guardadas ni el historial, y nunca guarda las cookies de otros sitios. `ytm logout` las borra.",
     ])
     assert.match(t("login.ask"), /sesión\? \[S\/n\]$/)
     assert.equal(t("login.lastUsed"), "Más reciente")
     assert.equal(t("login.lastUsedCli"), "más reciente")
+    setLang("en")
+  })
+
+  test("a held profile (Firefox open): one more line says the file is copied a moment, TUI and CLI; never otherwise", () => {
+    setLang("en")
+    const ff = LINUX.find((x) => x.browser === "firefox")!
+    const busy = { ...ff, signedIn: null, busy: true }
+    const held = "Firefox is open, so ytm copies its cookie file for a moment to read it and deletes the copy right after; only youtube.com and google.com cookies are kept."
+    assert.deepEqual(cliConfirm(busy, { color: false, osLine: "" }).slice(1), [
+      "• It reads only the youtube.com and google.com cookies from that browser.",
+      `• ${held}`,
+      `• It saves them in ${displayPath(cookiesPath())} (only you can read it) and sends them only to YouTube.`,
+      "• It never opens your saved passwords or history, and never keeps other sites' cookies. `ytm logout` deletes them.",
+    ])
+    assert.equal(confirmBullets(true, undefined, "firefox", true)[1], held)
+    for (const b of [confirmBullets(true, undefined, "firefox"), confirmBullets(false, undefined, "chrome"), cliConfirm(ff, { color: false, osLine: "" })]) {
+      assert.ok(!b.some((x) => x.includes("copies its cookie file")), b.join("|"))
+    }
+    setLang("es")
+    assert.equal(
+      cliConfirm(busy, { color: false, osLine: "" })[2],
+      "• Firefox está abierto, así que ytm copia un momento su archivo de cookies para leerlo y borra la copia en seguida; solo guarda las de youtube.com y google.com.",
+    )
     setLang("en")
   })
 
@@ -191,6 +214,16 @@ describe("login: the picker as drawn", () => {
         for (let i = inside.length - 1; i >= 0 && !inside[i]; i--) blank++
         assert.ok(blank <= 1, `${name} ${W}×${H}: ${blank} blank rows at the bottom`)
       }
+    }
+  })
+
+  test("the busy Firefox's confirmation draws the copy line, whole, at every size", () => {
+    setLang("en")
+    for (const [W, H] of [[160, 48], [96, 30], [56, 28]] as const) {
+      const { r, rows } = render(devLoginState("confirm-busy")!, W, H)
+      const text = rows.slice(r.y + 1, r.y + r.h - 1).map((x) => x.slice(r.x + 1, r.x + r.w - 1).trim()).join(" ").replace(/\s+/g, " ")
+      assert.match(text, /Firefox is open, so ytm copies its cookie file for a moment to read it and deletes the copy right after; only youtube\.com and google\.com cookies are kept\./, `${W}×${H}`)
+      assert.match(text, /Use this sign-in/, `${W}×${H}: the buttons still fit`)
     }
   })
 

@@ -62,6 +62,9 @@ export function devLoginState(name: string): LoginState | null {
       return { phase: "confirm", candidate: chrome, osLine: osPromptLine(chrome, "linux", true), focus: 0, reading: false, of: ON_LINUX }
     case "confirm-windows":
       return { phase: "confirm", candidate: WINDOWS[0]!, osLine: "", focus: 0, reading: false, of: ON_WINDOWS }
+    case "confirm-busy":
+      // The busy Firefox of list-busy, picked: the confirmation says the file is copied a moment.
+      return { phase: "confirm", candidate: { ...LINUX.find((x) => x.browser === "firefox")!, signedIn: null, busy: true }, osLine: "", focus: 0, reading: false, of: ON_LINUX }
     case "reading":
       return { phase: "confirm", candidate: chrome, osLine: osPromptLine(chrome, "darwin"), focus: 0, reading: true, of: ON_MAC }
     case "window":
@@ -80,7 +83,7 @@ export function devLoginState(name: string): LoginState | null {
   return null
 }
 
-export const DEV_LOGIN_STATES = ["detecting", "list", "list-second", "list-file", "list-many", "list-search", "list-nomatch", "list-windows", "list-busy", "list-empty", "confirm", "confirm-mac", "confirm-keyring", "confirm-windows", "reading", "window", "window-waiting", "not-signed-in", "error", "file", "window-error"]
+export const DEV_LOGIN_STATES = ["detecting", "list", "list-second", "list-file", "list-many", "list-search", "list-nomatch", "list-windows", "list-busy", "list-empty", "confirm", "confirm-mac", "confirm-keyring", "confirm-windows", "confirm-busy", "reading", "window", "window-waiting", "not-signed-in", "error", "file", "window-error"]
 
 /**
  * `ytm dev login-cli <name>`: what `ytm login` prints for a made-up computer, the answers typed
@@ -117,6 +120,14 @@ export function devLoginCli(name: string, color: boolean): string | null {
       pick(WINDOWS, 1, "", ON_WINDOWS)
       done(WINDOWS[0]!)
       break
+    case "busy": {
+      // Firefox open: tagged "can't check now", still pickable; the confirmation says the copy.
+      const cs = LINUX.map((x) => (x.browser === "firefox" ? { ...x, signedIn: null, busy: true } : x))
+      out.push(cmd("ytm login"))
+      const ch = pick(cs, cliList(cs, { color: false, window: true }).choices.findIndex((x) => x.kind === "profile" && x.candidate.browser === "firefox") + 1)
+      if (ch?.kind === "profile") done(ch.candidate)
+      break
+    }
     case "no":
       out.push(cmd("ytm login"))
       pick(LINUX, 2)
@@ -145,4 +156,4 @@ export function devLoginCli(name: string, color: boolean): string | null {
   return out.join("\n") + "\n"
 }
 
-export const DEV_LOGIN_CLI = ["linux", "one", "windows", "no", "none", "pipe", "json"]
+export const DEV_LOGIN_CLI = ["linux", "one", "windows", "busy", "no", "none", "pipe", "json"]

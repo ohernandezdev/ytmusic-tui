@@ -94,8 +94,9 @@ Chrome and Edge on Windows) and tell them, in your words, exactly this: ytm read
 youtube.com and google.com cookies of that browser profile (through yt-dlp; for Chrome, Chromium,
 Brave, Edge, Vivaldi and Opera with the key the browser keeps for its cookies), keeps them in
 `~/.config/ytm/cookies.txt` (Windows: `%APPDATA%\ytm\cookies.txt`; only their user can read it)
-and sends them only to YouTube; it never opens their saved passwords, history or other sites'
-cookies; `ytm logout` deletes them. Safari is the exception: ytm reads Safari's whole cookie file
+and sends them only to YouTube; it never opens their saved passwords or history and never keeps
+other sites' cookies; `ytm logout` deletes them. If Firefox is open while they sign in, ytm copies
+its cookie file for a moment to read it and deletes the copy right after. Safari is the exception: ytm reads Safari's whole cookie file
 and keeps only the youtube.com and google.com cookies. Their system may ask for access: macOS asks
 to allow "Chrome Safe Storage" (Choose Allow), a locked Linux keyring asks for its password,
 Safari needs Full Disk Access for the terminal. Then, after

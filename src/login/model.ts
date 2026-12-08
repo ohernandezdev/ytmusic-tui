@@ -132,13 +132,16 @@ export function cookiesShown(of?: PathOf): string {
  * path is `cookiesPath()`, where the import writes: never a string per system. `of`: another
  * system's (the spec's sheet).
  */
-export function confirmBullets(tui: boolean, of?: PathOf, browser?: BrowserId): string[] {
+export function confirmBullets(tui: boolean, of?: PathOf, browser?: BrowserId, held = false): string[] {
   // Safari's cookie file can't be cut down to two sites before yt-dlp reads it: said so.
   if (browser === "safari") return [t("login.readsSafari"), t("login.saves", { path: cookiesShown(of) }), t(tui ? "login.neverSafariTui" : "login.neverSafari")]
   // Chromium browsers encrypt their cookies: yt-dlp unlocks them with the browser's cookie key (the
   // Keychain's or keyring's "Safe Storage", Local State on Windows), said so. Firefox keeps them plain.
   const reads = browser && CHROMIUM_FAMILY.has(browser) ? t("login.readsKey") : t("login.reads")
-  return [reads, t("login.saves", { path: cookiesShown(of) }), t(tui ? "login.neverTui" : "login.never")]
+  // The browser holds its database (Firefox while it runs): the read copies the whole file for a
+  // moment (detect.ts ytdlpSource raw/), said so before the yes.
+  const copy = held && browser ? [t("login.heldCopy", { browser: BROWSER_LABEL[browser] })] : []
+  return [reads, ...copy, t("login.saves", { path: cookiesShown(of) }), t(tui ? "login.neverTui" : "login.never")]
 }
 
 /** What a number in the plain-terminal list picks. */
@@ -177,7 +180,7 @@ export function cliList(cs: Candidate[], o: { color: boolean; window: boolean })
 export function cliConfirm(c: Candidate, o: { color: boolean; osLine: string; of?: PathOf }): string[] {
   const source = sourceLong(c)
   const lead = t("login.lead", { source: SGR(o.color, "1", source) })
-  const lines = [lead, ...confirmBullets(false, o.of, c.browser).map((b) => `• ${b}`)]
+  const lines = [lead, ...confirmBullets(false, o.of, c.browser, !!c.busy).map((b) => `• ${b}`)]
   if (o.osLine) lines.push("", o.osLine)
   return lines
 }
