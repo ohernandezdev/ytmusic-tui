@@ -3,6 +3,7 @@
  * Columns: `#` 4 right-aligned · thumbnail 4×2 · gap 2 · Title (flex) · Artist (28 %) · heart 2 ·
  * Duration 6 right · indicator 3. 3 rows (2 content + a `rule` row), or 1 without thumbnails.
  */
+import { solidHeartsOnly } from "../glyphs.ts"
 import type { Image } from "tui"
 import type { CellImage } from "../image.ts"
 import { BOLD, box, type Ctx, edges, ellipsize, hit, hline, hov, type IconName, type OnHit, padTo, type State, width } from "./core.ts"
@@ -201,7 +202,8 @@ export function trackRow(ctx: Ctx, x: number, y: number, w: number, p: TrackRowP
     cx += c.artist
   }
   const liked = !!p.liked
-  const heartFg = disabled ? tk.disabled : liked ? tk.accent : tk.accentDim
+  // R3: where ♡ draws as ♥ (Windows' fonts), "not liked" is the gray one.
+  const heartFg = disabled ? tk.disabled : liked ? tk.accent : solidHeartsOnly(ctx.glyphs) && !(p.tall && ctx.pixImage) ? tk.text3 : tk.accentDim
   if (!p.noHeart && p.tall) pixelIcon(ctx, cx + 2, y, { name: liked ? "heartFull" : "heart", size: "sm", fg: heartFg, bg: fill })
   else if (!p.noHeart) cv.put(cx, y, liked ? p.glyphs.heart[1] : p.glyphs.heart[0], heartFg, fill)
   cx += c.heart

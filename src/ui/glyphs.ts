@@ -149,6 +149,16 @@ export function conhostSafe(cp: number): boolean {
   return CONTENT.test(String.fromCodePoint(cp))
 }
 
+/** Whether a glyph set draws ♡ as ♥ (no font of the terminal has ♡): "not liked" then goes gray (R3). */
+export function solidHeartsOnly(set: string | undefined): boolean {
+  return set === "conhost" || set === "wt" || set === "warp"
+}
+
+/** Braille bars, both columns, 0–4 rows of dots from the bottom: the console's waveform (R2). */
+export const BRAILLE_BARS = [0x2800, 0x28c0, 0x28e4, 0x28f6, 0x28ff]
+/** The waveform's quiet baseline in the console: one dot. */
+export const BRAILLE_DOT = 0x2840
+
 /** What the Windows console gets instead of a symbol Consolas lacks (the nearest it has). */
 const CONHOST_SUBS: Record<string, string> = {
   "▶": "►", "◀": "◄", "⏮": "◂", "⏭": "▸", "⏸": "‖", "❚": "▐", "❮": "‹", "❯": "›",
@@ -159,6 +169,21 @@ const CONHOST_SUBS: Record<string, string> = {
   // Eighth blocks: Consolas has the halves and the full block only.
   "▁": "_", "▂": "_", "▃": "▄", "▅": "▄", "▆": "█", "▇": "█", "▉": "█", "▊": "█", "▋": "▌",
   "▍": "▌", "▎": "│", "▏": "│", "▔": "‾", "▕": "│",
+}
+
+/**
+ * Symbols the terminal's own font lacks come from a fallback font: tiny in Windows Terminal (Segoe
+ * UI Symbol) and Warp. These take the nearest glyph the font has (Cascadia Mono 2111, Windows
+ * Terminal's; Hack 3.003, Warp's; odd/tasks/windows.md round 2, R4/R5), drawn at full size.
+ */
+const WT_NATIVE: Record<string, string> = {
+  "⌕": "/", "⋯": "…", "＋": "+", "❚": "▐", "⏸": "▐", "✕": "×", "⚙": "☼", "★": "*", "✦": "◆", "✱": "*",
+  "✎": "¶", "⇪": "▲", "☾": "◐", "♨": "≈", "✈": "»", "↯": "!", "⇅": "↕", "⇄": "↔", "↻": "∞", "⏮": "◂",
+  "⏭": "▸", "♡": "♥",
+}
+const WARP_NATIVE: Record<string, string> = {
+  "⌕": "/", "⌂": "~", "＋": "+", "❚": "▐", "⏸": "‖", "✕": "×", "✓": "√", "⚙": "⊛", "★": "*", "✦": "◆",
+  "✱": "*", "✎": "¶", "⇪": "▲", "☾": "◐", "♨": "≈", "✈": "»", "♫": "♪", "⏮": "◂", "⏭": "▸", "♡": "♥",
 }
 
 /** Windows Terminal's and Warp's substitutes for their emoji-drawn symbols (all measured as text). */
@@ -187,19 +212,19 @@ const memo = (f: (cp: number) => number) => {
 
 /** Windows Terminal before 1.22. */
 export const wtGlyph = memo((cp) => {
-  const sub = WT_EMOJI.has(cp) ? WT_SUBS[String.fromCodePoint(cp)] : undefined
+  const sub = WT_NATIVE[String.fromCodePoint(cp)] ?? (WT_EMOJI.has(cp) ? WT_SUBS[String.fromCodePoint(cp)] : undefined)
   if (sub) return sub.codePointAt(0)!
   return wtSafe(cp, false) ? cp : substituteWith(cp, (c) => wtSafe(c, false))
 })
 /** Windows Terminal 1.22 and later (built-in legacy-computing glyphs). */
 export const wtModernGlyph = memo((cp) => {
-  const sub = WT_EMOJI.has(cp) ? WT_SUBS[String.fromCodePoint(cp)] : undefined
+  const sub = WT_NATIVE[String.fromCodePoint(cp)] ?? (WT_EMOJI.has(cp) ? WT_SUBS[String.fromCodePoint(cp)] : undefined)
   if (sub) return sub.codePointAt(0)!
   return wtSafe(cp, true) ? cp : substituteWith(cp, (c) => wtSafe(c, true))
 })
 /** Warp (on Windows; its macOS and Linux builds share the renderer). */
 export const warpGlyph = memo((cp) => {
-  const sub = WARP_EMOJI.has(cp) ? WT_SUBS[String.fromCodePoint(cp)] : undefined
+  const sub = WARP_NATIVE[String.fromCodePoint(cp)] ?? (WARP_EMOJI.has(cp) ? WT_SUBS[String.fromCodePoint(cp)] : undefined)
   if (sub) return sub.codePointAt(0)!
   return wtSafe(cp, false, WARP_EMOJI) ? cp : substituteWith(cp, (c) => wtSafe(c, false, WARP_EMOJI))
 })

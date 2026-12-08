@@ -3,6 +3,7 @@
  * a click jumps, a drag scrubs with a preview time over the knob. Also the vertical slider for the
  * EQ panel (§8.9) and the §6.8 waveform strip.
  */
+import { BRAILLE_BARS, BRAILLE_DOT } from "../glyphs.ts"
 import type { Image } from "tui"
 import type { Surface } from "../surface.ts"
 import { inkOf, OCTANT_CHARS } from "./viz.ts"
@@ -157,6 +158,19 @@ export function waveform(ctx: Ctx, x: number, y: number, w: number, h: number, p
   const span = Math.max(0.05, peak - lo)
   const level01 = (i: number) => (i >= bars ? 0 : Math.max(0, Math.min(1, (env[i]! - lo) / span)) ** 1.5)
   const quiet = s === "disabled" ? tk.disabled : tk.accentDim
+  if (ctx.glyphs === "conhost") {
+    // The Windows console: Consolas has no eighth blocks but draws braille, 4 dots a row (R2).
+    for (let i = 0; i < w; i++) {
+      const v = level01(i)
+      const level = v < 0.06 ? 0 : Math.max(1, Math.round(v * rows * 4))
+      for (let r = 0; r < rows; r++) {
+        const inRow = Math.max(0, Math.min(4, level - r * 4))
+        const on = inRow > 0 && s !== "disabled"
+        cv.cell(x + i, y + rows - 1 - r, on ? BRAILLE_BARS[inRow]! : r === 0 ? BRAILLE_DOT : 0x20, on ? tk.accent : quiet, tk.panel)
+      }
+    }
+    return
+  }
   if (ctx.sextants === false) {
     // Fonts without sextants (Terminal.app): eighth-block bars on every other cell, `·` when quiet.
     for (let i = 0; i < w; i++) {
@@ -203,6 +217,7 @@ export function waveform(ctx: Ctx, x: number, y: number, w: number, h: number, p
 
 /** One cell of a bar `inRow` steps tall (octants: 4 a row, left half; sextants: 3), or the quiet dot. */
 function barCell(ctx: Ctx, inRow: number, bottom: boolean): number {
+  if (ctx.glyphs === "conhost") return inRow ? BRAILLE_BARS[Math.min(4, Math.round((inRow * 4) / (ctx.octants ? 4 : 3)))]! : bottom ? BRAILLE_DOT : 0x20
   if (!inRow) return bottom ? (ctx.octants ? OCTANT_CHARS[64]! : sextantCell(16)) : 0x20
   if (ctx.octants) {
     let mask = 0

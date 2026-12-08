@@ -2127,9 +2127,15 @@ export function createYtm(options: YtmOptions = {}): Ytm {
           // to one cell, else bold Unicode glyphs.
           { kind: "choice", label: t("settings.iconsAuto"), on: ui.icons === "auto", run: set("icons", "auto") },
           { kind: "choice", label: t("settings.unicode"), on: ui.icons === "unicode", run: set("icons", "unicode") },
-          // Nerd only once the font is there: choosing it installs it first.
-          { kind: "choice", label: t("settings.nerd"), on: ui.icons === "nerd", run: () => (nerdOk || (nerdOk = nerdFontInstalled()) ? set("icons", "nerd")() : installFont()) },
-          { kind: "action", label: installing ? t("settings.installing") : t("settings.installNerd"), disabled: installing, run: installFont },
+          // Nerd only once the font is there: choosing it installs it first. Not on Windows: a
+          // per-user font isn't seen by Windows Terminal 1.18 and the console can't fall back to it
+          // (odd/tasks/windows.md R1); Windows Terminal 1.22+ draws the icons as images instead.
+          ...(process.platform === "win32"
+            ? []
+            : ([
+                { kind: "choice", label: t("settings.nerd"), on: ui.icons === "nerd", run: () => (nerdOk || (nerdOk = nerdFontInstalled()) ? set("icons", "nerd")() : installFont()) },
+                { kind: "action", label: installing ? t("settings.installing") : t("settings.installNerd"), disabled: installing, run: installFont },
+              ] as const)),
         ]
       case 3: {
         const thumb = s.remote.track?.thumb ?? ""

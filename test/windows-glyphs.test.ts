@@ -142,3 +142,19 @@ for (const [id, profile, sixel] of [["conhost", "conhost", false], ["windows-ter
     assert.deepEqual([...wrong].map(([k, v]) => `${k} (${[...v].slice(0, 3).join(", ")})`), [], `characters ${profile} doesn't draw`)
   })
 }
+
+test("round 2: full-size glyphs from each terminal's own font", async () => {
+  const { solidHeartsOnly, BRAILLE_BARS } = await import("../src/ui/glyphs.ts")
+  const { edges } = await import("../src/ui/components/core.ts")
+  const g = (map: (cp: number) => number, s: string) => String.fromCodePoint(map(s.codePointAt(0)!))
+  // R4 (Cascadia Mono) and R5 (Hack): no fallback-font symbol for an icon.
+  for (const [from, to] of [["⌕", "/"], ["⚙", "☼"], ["⇄", "↔"], ["↻", "∞"], ["♡", "♥"], ["✦", "◆"], ["⏸", "▐"]]) assert.equal(g(wtGlyph, from!), to, `wt ${from}`)
+  for (const [from, to] of [["⌕", "/"], ["⌂", "~"], ["⚙", "⊛"], ["✓", "√"], ["♫", "♪"], ["♡", "♥"]]) assert.equal(g(warpGlyph, from!), to, `warp ${from}`)
+  // R6: Warp's dashed verticals are its line height (1.2), not the glyphs: frames stay box drawing.
+  assert.equal(g(warpGlyph, "│"), "│")
+  assert.equal(g(wtModernGlyph, "⌕"), "/")
+  assert.equal(edges({ frames: "light" }).left, 0x2502)
+  // R2, R3.
+  assert.deepEqual(BRAILLE_BARS.map((c) => conhostGlyph(c)), BRAILLE_BARS, "the console's waveform glyphs are drawn as they are")
+  assert.ok(solidHeartsOnly("conhost") && solidHeartsOnly("wt") && solidHeartsOnly("warp") && !solidHeartsOnly("mac") && !solidHeartsOnly("any"))
+})

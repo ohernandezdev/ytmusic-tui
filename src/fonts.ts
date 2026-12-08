@@ -75,6 +75,9 @@ function move(from: string, to: string): void {
 
 /** Downloads, extracts and registers the symbols font; the directory it went to. */
 export async function installNerdSymbols(url = process.env.YTM_NERD_URL || NERD_SYMBOLS_URL, platform: string = process.platform): Promise<string> {
+  // Windows: the console can't fall back to it (GDI, src/ui/glyphs.ts) and Windows Terminal 1.22+
+  // draws the icons as images; ytm doesn't install fonts there.
+  if (platform === "win32") throw new Error("not on Windows: the icons use Unicode symbols there, or images in Windows Terminal 1.22 and later")
   const response = await fetch(url, { signal: AbortSignal.timeout(60_000) })
   if (!response.ok) throw new Error(`download failed: HTTP ${response.status}`)
   const dir = fontsDir(platform)

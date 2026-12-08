@@ -226,6 +226,9 @@ export function checks(): Check[] {
     result.push(process.stdout.isTTY ? check("terminal", true, `${term.name} · ${en[`font.${fontTipOf(term.id)}` as StringId]}`) : check("terminal", true, en["doctor.noTty"]))
     // The Windows console draws Consolas' glyphs and no images (src/ui/glyphs.ts).
     if (process.stdout.isTTY && term.id === "conhost") result.push(check("console", false, "the Windows console shows no images and only Consolas' symbols", "open ytm in Windows Terminal (1.22 or later shows covers and icons)", true))
+    // Warp on Windows (measured): at its default line height (1.2) box-drawing lines stop short of
+    // the row, so every frame's sides are dashed; at 1.0 they join (odd/tasks/windows.md R6).
+    if (process.stdout.isTTY && process.platform === "win32" && term.id === "warp") result.push(check("frames", false, "Warp draws frame sides dashed at its default line height (1.2)", "Warp › Settings › Appearance › Text › Line height 1.0", true))
   }
   return result
 }

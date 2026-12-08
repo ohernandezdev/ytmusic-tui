@@ -1,4 +1,5 @@
 /** §6.1 icon button, primary button; §6.2 bare icon, toggle, heart; §6.3 text button / pill. */
+import { solidHeartsOnly } from "../glyphs.ts"
 import { BOLD, box, type Ctx, ellipsize, hit, hov, type IconName, type OnHit, type State, width } from "./core.ts"
 import { mix } from "../tokens.ts"
 import { pixelIcon } from "./pixel.ts"
@@ -131,7 +132,11 @@ function boxedPixel(ctx: Ctx, x: number, y: number, w: number, h: number, p: But
         } else ctx.cv.put(x + Math.floor((w - 4) / 2), mid + r, r ? "\u{1FB5E}\u{1FB5C}\u{1FB58}" : "\u{1FB4D}\u{1FB51}\u{1FB3D}", s.fg, s.fill)
       }
     } else if (primary) pixelIcon(ctx, x + Math.floor((w - 4) / 2), y + Math.floor((h - 2) / 2), { name: p.big!, size: "lg", fg: s.fg, bg: s.fill })
-    else ctx.cv.put(x + 1 + Math.floor((w - 2 - width(glyph)) / 2), y + Math.floor(h / 2), glyph, s.fg, s.fill, BOLD)
+    else {
+      // R3: where ♡ draws as ♥ (Windows' fonts), the not-liked heart is the gray one.
+      const fg = p.big === "heart" && state === "normal" && solidHeartsOnly(ctx.glyphs) ? ctx.tk.text3 : s.fg
+      ctx.cv.put(x + 1 + Math.floor((w - 2 - width(glyph)) / 2), y + Math.floor(h / 2), glyph, fg, s.fill, BOLD)
+    }
   }
   hit(ctx, { x, y, w, h }, state === "disabled" ? undefined : p.on)
 }
@@ -226,7 +231,8 @@ export function heart(ctx: Ctx, x: number, y: number, p: HeartProps): number {
   const tk = ctx.tk
   const state = p.state ?? "normal"
   const liked = p.liked || state === "active"
-  const fg = state === "disabled" ? tk.disabled : liked || state === "hover" ? tk.accent : tk.accentDim
+  // R3: where ♡ draws as ♥ (Windows' fonts), "not liked" is the gray one.
+  const fg = state === "disabled" ? tk.disabled : liked || state === "hover" ? tk.accent : solidHeartsOnly(ctx.glyphs) && !(p.big && ctx.pixImage) ? tk.text3 : tk.accentDim
   if (p.big) {
     // Hover shows on a tinted tile (E22: clearly not Normal).
     const size = p.size ?? "sm"
