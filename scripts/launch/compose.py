@@ -3,7 +3,7 @@
   python3 scripts/launch/compose.py           # all
   python3 scripts/launch/compose.py cover     # only some (cover, badge, images, terminals, readme)
 
-01-cover.png (3000×1200), 04-account-badge.png, 08-real-images.png and 09-terminals.png (1600×900),
+01-cover.png (3000×1200), 04-account-badge.png (1600×600), 08-real-images.png and 09-terminals.png (1600×900),
 all on ytm's own background, nothing upscaled except where noted. Needs Pillow; the cover needs cover-terrain.ts first.
 docs/media lives on the qa-assets branch (same path; the README links it there): commit them to it.
 """
@@ -70,21 +70,20 @@ def cover() -> None:
 
 
 def badge() -> None:
-    """The sidebar (font 30, 160×48 Desktop) in its 3 account states side by side: a clean region
-    inside the panel (no border, no partial frame), from the moods to "YT Music · Conectado", scaled
-    to fill 1600×900 with even 40 px margins. Signed out, the badge takes the mini waveform's rows
-    (the real app, QA r3 first run M3)."""
-    W, H, M = 1600, 900, 40
+    """The sidebar's account footer (font 30, 160×48 Desktop) in its 3 states side by side, 1600×600
+    (8:3): a clean region inside the panel (no border, no partial frame), from the "Ajustes" row to
+    "YT Music · Conectado", scaled to fill the width with 40 px side margins and gaps, centered
+    vertically. Signed out, the badge takes the mini waveform's rows (the real app, QA r3 M3)."""
+    W, H, M = 1600, 600, 40
     canvas = Image.new("RGB", (W, H), BG)
-    # Inside the sidebar's frame (x 60..636 at 3840×2400), from above Gaming to above its bottom edge.
-    tiles = [raw(f"badge-{n}").crop((72, 1035, 626, 1970)) for n in ("premium", "free", "signedout")]
-    k = (H - 2 * M) / tiles[0].height
+    # Inside the sidebar's frame (x 60..636 at 3840×2400), a row above "Ajustes" to above its bottom edge.
+    tiles = [raw(f"badge-{n}").crop((72, 1590, 626, 1970)) for n in ("premium", "free", "signedout")]
+    k = (W - 2 * M - 2 * M) / sum(t.width for t in tiles)
     tiles = [t.resize((round(t.width * k), round(t.height * k)), Image.LANCZOS) for t in tiles]
-    gap = (W - 2 * M - sum(t.width for t in tiles)) // 2
-    x = M + (W - 2 * M - sum(t.width for t in tiles) - 2 * gap) // 2
+    x = (W - sum(t.width for t in tiles) - 2 * M) // 2
     for t in tiles:
-        canvas.paste(t, (x, M))
-        x += t.width + gap
+        canvas.paste(t, (x, (H - t.height) // 2))
+        x += t.width + M
     canvas.save(OUT / "04-account-badge.png", optimize=True)
 
 
