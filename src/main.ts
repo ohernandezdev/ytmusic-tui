@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Only what every command needs is imported here: the TUI must not load youtubei.js (~10 MB of
 // heap) for nothing, so the account, tier and YouTube client load inside the commands using them.
-import { cookiesPath, hasCookies } from "./config.ts"
+import { cookiesPath, hasCookies, savedLang } from "./config.ts"
+import { pickLang, setLang } from "./i18n/index.ts"
 import type { Tier, TierInfo } from "./tier.ts"
 
 const DEMO = /^(1|true|yes)$/i.test(process.env.YTM_DEMO ?? "")
@@ -309,6 +310,8 @@ const USAGE = `Usage:
 
 async function main(): Promise<number> {
   const [command, ...rest] = process.argv.slice(2)
+  // Every command speaks the language saved in Settings, else YTM_LANG, else the system's (§12).
+  setLang(pickLang(savedLang()))
   // `ytm help <cmd>` and `ytm <cmd> --help`: the command's usage at once, no daemon (an agent
   // waited a minute for `ytm help play`).
   const wantsHelp = (command === "help" && rest.length > 0) || (command !== undefined && command !== "help" && (rest.includes("--help") || rest.includes("-h")))

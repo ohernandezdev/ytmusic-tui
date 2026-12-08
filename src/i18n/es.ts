@@ -1,4 +1,4 @@
-/** Spanish strings (DESIGN.md §12), the default language. Same ids as en.ts. */
+/** Spanish strings (DESIGN.md §12): the language on a Spanish locale. Same ids as en.ts. */
 import type { StringId } from "./en.ts"
 
 export const es: Record<StringId, string> = {

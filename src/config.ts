@@ -37,6 +37,15 @@ export function statePath(): string {
   return process.env.YTM_STATE || join(configDir(), "state.json")
 }
 
+/** The language saved in Settings (state.json's ui.lang), unchecked; undefined without one. */
+export function savedLang(): unknown {
+  try {
+    return (JSON.parse(readFileSync(statePath(), "utf8")) as { ui?: { lang?: unknown } }).ui?.lang
+  } catch {
+    return undefined
+  }
+}
+
 export function ensureConfigDir(): void {
   mkdirSync(configDir(), { recursive: true, mode: 0o700 })
 }

@@ -5,7 +5,7 @@
  */
 import { FRAME_SETTINGS, type FrameSetting } from "./terminal.ts"
 import { readFileSync, writeFileSync } from "node:fs"
-import { isLang, type Lang, setLang } from "../i18n/index.ts"
+import { isLang, type Lang, pickLang, setLang } from "../i18n/index.ts"
 import { ensureConfigDir, statePath } from "../config.ts"
 import type { IconSet } from "./components/core.ts"
 import { ACCENT_PRESETS, BG_PRESETS, DEFAULT_ACCENT, MIDNIGHT, parseHex } from "./tokens.ts"
@@ -29,7 +29,7 @@ export interface UiSettings {
   panels: Record<string, Record<string, boolean>>
 }
 
-export const UI_DEFAULTS: UiSettings = { bg: MIDNIGHT, accent: DEFAULT_ACCENT, lang: "es", icons: "auto", images: "auto", viz: 0, frames: "auto", panels: {} }
+export const UI_DEFAULTS: UiSettings = { bg: MIDNIGHT, accent: DEFAULT_ACCENT, lang: "en", icons: "auto", images: "auto", viz: 0, frames: "auto", panels: {} }
 
 function readUi(): Record<string, unknown> {
   try {
@@ -53,8 +53,8 @@ export function loadUi(): UiSettings {
   const ui = readUi()
   const bg = colorOf(ui.bg, "bg")
   const accent = colorOf(ui.accent, "accent")
-  const envLang = process.env.YTM_LANG
-  const lang = isLang(envLang) ? envLang : isLang(ui.lang) ? ui.lang : UI_DEFAULTS.lang
+  // Saved in Settings, then YTM_LANG, then the system locale, then English (i18n pickLang).
+  const lang = pickLang(ui.lang)
   const s: UiSettings = {
     bg: typeof bg === "number" ? bg : UI_DEFAULTS.bg,
     accent: accent ?? UI_DEFAULTS.accent,

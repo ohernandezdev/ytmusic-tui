@@ -3,12 +3,12 @@ import { createServer, type Socket } from "node:net"
 import { join } from "node:path"
 import { Analyzer, PcmStore, RATE, RING_SECONDS } from "./analysis.ts"
 import { ChartBuilder } from "./arcade/chart.ts"
-import { t } from "./i18n/index.ts"
+import { pickLang, t } from "./i18n/index.ts"
 import { Art } from "./art.ts"
 import { cookieHeader } from "./auth.ts"
 import { DEMO, DemoMusic, OFFLINE, OfflineMusic } from "./demo.ts"
 import { detectTier, type Tier } from "./tier.ts"
-import { clampVolume, configDir, cookiesPath, type EqState, hasCookies, loadState, saveState } from "./config.ts"
+import { clampVolume, configDir, cookiesPath, type EqState, hasCookies, loadState, savedLang, saveState } from "./config.ts"
 import { afOf, MOOD_PRESETS, PRESETS } from "./eq.ts"
 import { daemonAlive } from "./launch.ts"
 import { FeatureStore } from "./features.ts"
@@ -1571,16 +1571,9 @@ type Undo = { by: Source; at?: number } & (
   | { kind: "mood"; tail: Track[]; mood: string | null; reason: string }
 )
 
-/** The UI's language (YTM_LANG or state.json's ui.lang), for YouTube's own texts. */
+/** The UI's language (saved in Settings, YTM_LANG, the system locale), for YouTube's own texts. */
 function uiLang(): string {
-  const env = process.env.YTM_LANG
-  if (env === "es" || env === "en") return env
-  try {
-    const raw = JSON.parse(readFileSync(join(configDir(), "state.json"), "utf8")) as { ui?: { lang?: string } }
-    return raw.ui?.lang === "en" ? "en" : "es"
-  } catch {
-    return "es"
-  }
+  return pickLang(savedLang())
 }
 
 /** A Fisher–Yates shuffled copy. */

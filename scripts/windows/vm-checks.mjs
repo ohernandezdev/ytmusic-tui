@@ -8,7 +8,7 @@
  *   node vm-checks.mjs "<song query>"
  */
 import { spawn, spawnSync } from "node:child_process"
-import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 const song = process.argv[2] || "Alan Walker Fade NCS"
@@ -213,6 +213,52 @@ console.log(JSON.stringify({ fileAcl, dirAcl, quoting, pwned: existsSync(marker)
   const ok = killed === "terminated" && before.includes(`ytm-${pid}.sock`) && afterKill.length === 0 && afterNow.some((p) => p.endsWith(".daemon")) && !r.error
   report("killed daemon: its mpv dies with it, the next command starts a new one", ok, JSON.stringify({ pid, killed, before, afterKill, afterNow }))
   ytm(`play "${song}"`, 120_000)
+}
+
+// 9b. The language (DESIGN.md §12): no LANG on Windows, so Intl's locale picks it; the language
+// saved in Settings wins over it. `dev login-cli none` prints one localized line, no daemon.
+{
+  const env = { ...process.env }
+  for (const k of ["LANG", "LC_ALL", "LC_MESSAGES", "YTM_LANG"]) delete env[k]
+  const line = () => {
+    const r = spawnSync("cmd.exe", ["/d", "/s", "/c", "ytm dev login-cli none"], { encoding: "utf8", timeout: 60_000, windowsHide: true, env })
+    const out = r.stdout ?? ""
+    return out.includes("No browser here has a YouTube sign-in.") ? "en" : out.includes("Ningún navegador de este equipo") ? "es" : `? ${out}${r.stderr ?? ""}`
+  }
+  const locale = Intl.DateTimeFormat().resolvedOptions().locale
+  const want = /^es(?:[-_]|$)/i.test(locale) ? "es" : "en"
+  const auto = line()
+  const statePath = join(process.env.APPDATA, "ytm", "state.json")
+  let before = null
+  try {
+    before = readFileSync(statePath, "utf8")
+  } catch {}
+  const flip = want === "es" ? "en" : "es"
+  let saved = ""
+  try {
+    const raw = before ? JSON.parse(before) : {}
+    raw.ui = { ...(raw.ui ?? {}), lang: flip }
+    mkdirSync(join(process.env.APPDATA, "ytm"), { recursive: true })
+    writeFileSync(statePath, JSON.stringify(raw) + "\n")
+    saved = line()
+  } finally {
+    if (before === null) rmSync(statePath, { force: true })
+    else writeFileSync(statePath, before)
+  }
+  report(`language: Windows' locale (${locale}) picks ${want}, the saved ${flip} wins`, auto === want && saved === flip, JSON.stringify({ locale, auto, saved }))
+  // The user's format set to Spanish (Settings > Time & language; HKCU, no admin): Spanish.
+  const ps = (cmd) => spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", cmd], { encoding: "utf8", timeout: 60_000, windowsHide: true })
+  const was = ps("(Get-Culture).Name").stdout.trim()
+  ps("Set-Culture es-ES")
+  let es = ""
+  let esLocale = ""
+  try {
+    esLocale = spawnSync(process.execPath, ["-p", "Intl.DateTimeFormat().resolvedOptions().locale"], { encoding: "utf8", env }).stdout.trim()
+    es = line()
+  } finally {
+    ps(`Set-Culture ${was || "en-US"}`)
+  }
+  report("language: Windows set to Spanish (Set-Culture es-ES) picks es", es === "es", JSON.stringify({ was, esLocale, es }))
 }
 
 // 10. Stop: the music and the daemon stop, mpv with them.

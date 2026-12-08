@@ -289,9 +289,10 @@ ytm streams only: there is no download or offline feature.
 
 `ytm` opens the player. Its design is [docs/DESIGN.md](docs/DESIGN.md): one accent (amber by default) on a
 near-black background, rounded outlines, covers and visualizers bringing the color. Music plays in
-the daemon, so it keeps playing when the UI closes (`q` twice says so as it leaves). The UI is in
-Spanish by default; `ytm lang en` (or `ytm config set lang en`, or `YTM_LANG=en`) switches to
-English.
+the daemon, so it keeps playing when the UI closes (`q` twice says so as it leaves). The language,
+for the player and every command, is picked in this order: the one you chose in Settings (`,`) or
+with `ytm lang en|es`; else `YTM_LANG=en|es`; else your system's locale (`LC_ALL`, `LC_MESSAGES`,
+`LANG`, or the system setting on Windows): Spanish when it is Spanish, English otherwise.
 
 ### Sizes
 

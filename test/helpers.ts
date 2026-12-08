@@ -41,7 +41,7 @@ export function isolate(name: string): { cleanup: () => Promise<void> } {
   process.env.YTM_NERD_FONT ??= "0"
   process.env.YTM_VOLUME = "0"
   process.env.YTM_TEST_CLOCK = "1"
-  // The tests read the English strings (the UI defaults to Spanish).
+  // The tests read the English strings (the UI follows the locale, Spanish on a Spanish one).
   process.env.YTM_LANG ??= "en"
   // Even when the test process ends without its after() hooks: nothing it started keeps running.
   process.on("exit", () => {

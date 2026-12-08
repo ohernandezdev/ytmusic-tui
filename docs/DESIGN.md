@@ -588,7 +588,7 @@ Rows are clickable. `q` again minimizes (q q), `Q` stops and quits, and `q` then
 
 ## 12. Language
 
-- Every string comes from one table keyed by id. `es` is the default; `en` is complete. `ytm config set lang en|es`, or the Theme/Settings panel.
+- Every string comes from one table keyed by id, `es` and `en` both complete. The language is automatic, for the TUI and every CLI command, in this order: the one saved in Settings (the Theme/Settings panel, `ytm lang en|es`, `ytm config set lang en|es`; state.json `ui.lang`); then `YTM_LANG`; then the system locale (`LC_ALL`, then `LC_MESSAGES`, then `LANG`; Intl's locale when none is set, as on Windows); then English. Spanish only when the locale is Spanish (`es`, `es_ES.UTF-8`, `es-419`); `C`, `POSIX` and every other locale are English.
 - Dates and times use the locale (`Dom, 06 Dic 12:34` / `Sun, Dec 06 12:34`).
 
 | id | es | en |

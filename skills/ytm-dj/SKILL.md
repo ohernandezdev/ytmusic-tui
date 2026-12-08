@@ -153,7 +153,7 @@ One MCP tool per ytm action (the same actions as the TUI's keys and the CLI). Ag
 | `ytm_settings` | `ytm settings` | — | , | userAsked | Open the Settings panel in the TUI (appearance, language, icons, images, visualizer, DJ, account). |
 | `ytm_config_set` | `ytm config set` | key, value | — | userAsked | Change a saved setting; open players apply it at once. |
 | `ytm_theme` | `ytm theme` | bg?, accent? | — | userAsked | Change the background and/or accent (saved; open TUIs crossfade to it). |
-| `ytm_lang` | `ytm lang` | lang | — | userAsked | The interface language (saved). |
+| `ytm_lang` | `ytm lang` | lang | — | userAsked | The interface language (saved; it wins over `YTM_LANG` and the system locale, which pick it otherwise: Spanish locale → Spanish, anything else → English). |
 | `ytm_panel` | `ytm panel` | name, on? | Alt+V Alt+E Alt+B Alt+H Alt+G | userAsked | Show or hide a panel in the open TUI (remembered per size class). |
 | `ytm_windows` | `ytm windows` | — | W | userAsked | Open the Windows menu in the TUI. |
 | `ytm_fullscreen` | `ytm fullscreen` | — | F | userAsked | Make the focused panel fullscreen (again: back). |
