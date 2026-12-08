@@ -1,0 +1,22 @@
+╭━ ⚙ Ajustes ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╮
+┃                    │                                                          ┃
+┃▌ Apariencia        │ Fondo                                                    ┃
+┃  Idioma            │ ● ██ Medianoche                                          ┃
+┃  Iconos            │ ○ ██ Negro puro                                          ┃
+┃  Imágenes          │ ○ ██ Azul profundo                                       ┃
+┃  Visualizador      │ ○ ██ Ciruela                                             ┃
+┃  DJ                │ ○ ██ Grafito                                             ┃
+┃  Cuenta            │ ○ ██ Cálido                                              ┃
+┃  Acerca de         │ › Personalizado… #070B09                                 ┃
+┃                    │ Acento                                                   ┃
+┃                    │ ○ ██ Neón                                                ┃
+┃                    │ ○ ██ Cian                                                ┃
+┃                    │ ○ ██ Magenta                                             ┃
+┃                    │ ● ██ Ámbar                                               ┃
+┃                    │ ○ ██ Rojo                                                ┃
+┃                    │ ○ ██ Álbum                                               ┃
+┃                    │ › Personalizado… #FFB23D                                 ┃
+┃                    │ Bordes                                                   ┃
+┃                    │ ● Auto (lo mejor de este terminal)                       ┃
+┃                    │ ○ Fino                                                   ┃
+╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯
