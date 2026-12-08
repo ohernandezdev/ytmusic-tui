@@ -8,11 +8,13 @@ all on ytm's own background, nothing upscaled except where noted. Needs Pillow; 
 docs/media lives on the qa-assets branch (same path; the README links it there): commit them to it.
 """
 
+import os
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-OUT = Path.home() / "Videos" / "ytm-launch"
+# YTM_LAUNCH_OUT: render into another directory (a refresh diffed against the delivered set).
+OUT = Path(os.environ.get("YTM_LAUNCH_OUT") or Path.home() / "Videos" / "ytm-launch")
 RAW = OUT / "masters" / "stills"
 BG = (7, 11, 9)
 AMBER = (255, 178, 61)
@@ -94,15 +96,24 @@ HEADER = 52
 
 
 def terminals() -> None:
-    """ytm (the demo account, 120×36) in Ghostty, Ptyxis (VTE), xterm and xterm.js, 2×2."""
+    """ytm (the demo account, Sky High) in four terminals it was tested in, 2×2, each labeled with the
+    terminal and the OS: Ghostty and Ptyxis (VTE) on Ubuntu 26.04, Windows Terminal 1.25 and the
+    Windows console (cmd, Consolas 18) on Windows 11 26H2. The Windows tiles are the win11-lab VM's
+    screen (1280×800, QMP screendump) cropped to the terminal's client area: term-wt125.png,
+    term-conhost.png in masters/stills (scripts/launch/README.md)."""
     W, H = 1600, 900
     canvas = Image.new("RGB", (W, H), BG)
     draw = ImageDraw.Draw(canvas)
-    label = ImageFont.truetype(BOLD, 26)
+    label = ImageFont.truetype(BOLD, 24)
     # Ghostty: the full-screen 120×33 capture (cover-np). Ptyxis: without its header bar, whose title
     # is the command's full path (a home directory).
-    cells = [("cover-np", "Ghostty"), ("term-ptyxis", "Ptyxis (VTE)"), ("term-xterm", "xterm"), ("term-xtermjs", "xterm.js")]
-    cw, ch, pad, lab = W // 2, H // 2, 14, 38
+    cells = [
+        ("cover-np", "Ghostty · Ubuntu 26.04"),
+        ("term-ptyxis", "Ptyxis (VTE) · Ubuntu 26.04"),
+        ("term-wt125", "Windows Terminal 1.25 · Windows 11"),
+        ("term-conhost", "Windows console (cmd) · Windows 11"),
+    ]
+    cw, ch, pad, lab = W // 2, H // 2, 14, 36
     for i, (name, title) in enumerate(cells):
         x0, y0 = (i % 2) * cw, (i // 2) * ch
         im = raw(name)
@@ -116,7 +127,7 @@ def terminals() -> None:
     canvas.save(OUT / "09-terminals.png", optimize=True)
 
 
-MEDIA = Path(__file__).resolve().parents[2] / "docs" / "media"
+MEDIA = OUT / "media" if os.environ.get("YTM_LAUNCH_OUT") else Path(__file__).resolve().parents[2] / "docs" / "media"
 
 
 def readme() -> None:

@@ -16,7 +16,7 @@ Everything lands in `~/Videos/ytm-launch/` (deliverables) and `~/Videos/ytm-laun
 | `chat.ts` | Asset 6: "ponme Otra Noche en Miami de Bad Bunny desde el 1:22", then "baja a 35". |
 | `stills.ts` | Raw captures for assets 1, 4, 8 and 9 (badge states, Desktop close-up, Ghostty, Ptyxis, xterm, xterm.js). |
 | `cover-terrain.ts` | The cover's backdrop: ytm's terrain (its mesh, line art and glow) rendered offline at 3000 px wide, line widths and glow scaled from the TUI's 377 px image (which the terminal would upscale ×5). |
-| `compose.py` | Builds `01-cover.png` (3000×1200, no layer scaled: the terrain above, "ytm" set at its size, the Now Playing card at 1:1), `04-account-badge.png`, `08-real-images.png`, `09-terminals.png` from the raw stills. |
+| `compose.py` | Builds `01-cover.png` (3000×1200, no layer scaled: the terrain above, "ytm" set at its size, the Now Playing card at 1:1), `04-account-badge.png`, `08-real-images.png`, `09-terminals.png` from the raw stills. 09 is Ghostty and Ptyxis (Ubuntu) beside Windows Terminal 1.25 and the Windows console (cmd, Consolas 18 at 120×33): those two are the `win11-lab` VM's screen in demo mode (`YTM_DEMO=1`, Sky High from 70 s), cropped to the terminal, as `masters/stills/term-wt125.png` and `term-conhost.png` (the full screens beside them, `-screen.png`). |
 | `edits.py` | Each video's edit: takes aligned to their songs (cross-correlation with the clean source), cuts on downbeats → `masters/<asset>-cut.json` (picture) and `masters/<name>-audio.json` (music). |
 | `audio.py` | Builds the music: segments from the takes' live audio or the clean sources, 400 ms fade-ins/outs and equal-power crossfades ending on the downbeat, each segment at the same loudness, then −14 LUFS / −1 dBTP (two-pass loudnorm, linear) → `~/Videos/ytm-launch/<name>.wav`. |
 | `encode.ts`, `deliver.ts` | Picture from the parts (speed-ups labeled on screen) + that WAV → H.264 High + AAC, yuv420p, faststart. |
@@ -40,6 +40,10 @@ Needs Xvfb, Ghostty, xdotool, xclip, xsetroot, ffmpeg, PipeWire (`pw-cli`), Ptyx
 the grid, Playwright's chrome-headless-shell for xterm.js, Pillow, and a logged-in `claude` CLI.
 
 ## Notes
+
+- **A refresh**: `YTM_LAUNCH_OUT=<dir>` sends every script's output (and `compose.py`'s, `media/` included) to
+  `<dir>` instead of `~/Videos/ytm-launch`, so today's app can be rendered and diffed against the
+  delivered set without touching it (`qa/refresh-2026-12-08/`: copy `masters/songs/` in first for the takes).
 
 - **Music**: three songs the owner chose (`SONGS` in stage.ts): MEUTE - Reset, Bad Bunny - Otra
   Noche en Miami, Justice & Tame Impala - Flower In A Hurricane; excerpts of ≤ ~15 s per song per

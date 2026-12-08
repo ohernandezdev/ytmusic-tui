@@ -5,8 +5,8 @@
  * - images: Desktop at 160×48 with the terrain visualizer (covers, thumbnails, icons: kitty images);
  * - cover-np, cover-viz: Now Playing and the visualizer at 120×33 (the 1500×600 cover's frames);
  * - cover-card: Now Playing at 120×33 with MEUTE - Reset (the 3000×1200 cover's card, at 1:1);
- * - term-{ghostty,ptyxis,xterm}: ytm at 120×36 in each terminal (the 2×2 grid; xterm.js is
- *   captured by xtermjs-shot.ts).
+ * - term-{ghostty,ptyxis,xterm,xtermjs}: ytm at 120×36 in each terminal (the grid uses cover-np
+ *   and term-ptyxis; its Windows tiles come from the win11-lab VM, scripts/launch/README.md).
  * Every capture plays an NCS release (cover-card: Reset) at volume 0 (no audio here). compose.py makes the PNGs.
  */
 import { mkdirSync } from "node:fs"

@@ -14,7 +14,8 @@ import { delimiter, join, resolve } from "node:path"
 
 export const ROOT = resolve(import.meta.dirname, "..", "..")
 export const MAIN = join(ROOT, "dist", "main.js")
-export const OUT = join(homedir(), "Videos", "ytm-launch")
+/** `YTM_LAUNCH_OUT` renders into another directory (a refresh diffed against the delivered set). */
+export const OUT = process.env.YTM_LAUNCH_OUT || join(homedir(), "Videos", "ytm-launch")
 /** Lossless takes (kept: the deliverables are encoded from them). */
 export const MASTERS = join(OUT, "masters")
 export const WIDTH = 1920
