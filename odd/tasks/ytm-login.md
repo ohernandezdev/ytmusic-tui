@@ -70,7 +70,25 @@ badge, Settings › Account with the source, Re-import, Sign out), `ytm login` (
 too), the skill and install.md (two steps for agents), README, PLATFORMS.md. Evidence:
 docs/qa-round/login-picker.md §7 (Linux real flow, Windows VM, tests, what the real tests found).
 
+### Done (2026-12-08): on main, ff-only
+
+- Changed crops after the approval (qa-assets, docs/qa-round/login-picker/): tui-list-{en,es},
+  tui-list-windows-{en,es}, tui-confirm-mac-{en,es}, tui-confirm-windows-en (the real path from
+  config.ts), tui-confirm-keyring-en, tui-list-mobile-en and tui-confirm-mobile-es (sized to
+  content, R kept), tui-list-tablet-en, tui-list-many-{en,es}, tui-not-signed-in-en; new:
+  tui-file-en, tui-window-error-en; every `-4x.png` beside them; sheet-tui.png, sheet-cli.png.
+- Real runs: flow-* (Linux, Ghostty, EN/ES), windows-* (Windows 11 VM, Windows Terminal).
+- Fixed on the way, from the real runs and review: yt-dlp read every cookie (now a copy cut to
+  youtube.com/google.com), Firefox's WAL and millisecond expiries, the window's profile removal
+  crashing the player on Windows (EPERM), any picker failure now a "Sign-in failed" state.
+- Extra (coordinator handoff): the first `ytm doctor`'s EPERM on Windows: renameRobust (retry,
+  then copy). Not reproduced naturally in 7 fresh restores; provoked (a held file): renameSync
+  EPERM at once, renameRobust renames after 3.1 s; first doctor 6/6 with the fix.
+- npm test 579/579, audit:public 0, `npm run dogfood -- --local --scenario a` PASS (no credential
+  access, browser profiles untouched). Not run: a red-team subagent (worker rules: no subagents).
+
 ## Next step
 
-Omar: the real sign-in with his Google account (Linux: `ytm login`; macOS: also
-`ytm login --window`, untested on a Mac: the mock Keychain's password).
+Omar: the real sign-in with his Google account: `ytm login` (pick the profile, `y`), then
+`ytm doctor` shows `cookies … (from Chrome · <profile>)`; in the player Ctrl+L. macOS also
+`ytm login --window` (untested on a Mac: the mock Keychain's password, "mock_password").
