@@ -20,6 +20,13 @@ A **candidate** is one browser profile on this computer:
 | last used | the newest of Chromium's `info_cache[dir].active_time` and the cookie DB's mtime; the one newest candidate overall gets the "Last used" tag |
 | readable | false for Chrome and Edge on Windows (app-bound encryption, yt-dlp#10927); true elsewhere |
 
+**The read** (after the yes): yt-dlp reads and decrypts every cookie of the profile it's given,
+so ytm gives it a private copy of the profile's cookie database holding only the youtube.com and
+google.com rows (the others deleted unread, then VACUUM), with Chromium's `Local State` beside it
+(the Windows key) and the -wal folded in. Those are the only cookies yt-dlp reads and decrypts:
+the copy's "It reads only the youtube.com and google.com cookies" is literal. Safari's file can't
+be cut down: its confirmation says "It reads Safari's cookie file … and keeps only …".
+
 Order: signed-in and readable first, the last-used one on top, then by browser (the order above),
 then profile name. Then signed-out rows, then unreadable rows. Only signed-in, readable rows (and
 Safari) can be picked; the rest show why, so nobody wonders where their profile went.
@@ -264,6 +271,10 @@ Generated from src/i18n/en.ts and es.ts (the source of truth; this table is thei
 | login.fileError | Couldn't read that file | No se pudo leer ese archivo |
 | login.windowFailed | No sign-in from the {browser} window | Sin sesión desde la ventana de {browser} |
 | login.doneToast | ✓ Signed in as {name} ({tier}) · from {source} | ✓ Sesión iniciada como {name} ({tier}) · desde {source} |
+| login.failed | Sign-in failed | No se pudo iniciar sesión |
+| login.readsSafari | It reads Safari's cookie file (Safari can't hand over only some) and keeps only the youtube.com and google.com cookies. | Lee el archivo de cookies de Safari (Safari no deja leer solo una parte) y se queda solo con las de youtube.com y google.com. |
+| login.neverSafari | It never reads passwords or history. `ytm logout` deletes them. | Nunca lee contraseñas ni historial. `ytm logout` las borra. |
+| login.neverSafariTui | It never reads passwords or history. Sign out deletes them. | Nunca lee contraseñas ni historial. Cerrar sesión las borra. |
 | login.empty | No browser here has a YouTube sign-in. | Ningún navegador de este equipo tiene una sesión de YouTube. |
 | login.emptyHelp | Sign in from a new window, or use a cookies.txt file. | Inicia sesión en una ventana nueva o usa un archivo cookies.txt. |
 | login.key.move | Move | Mover |
@@ -353,6 +364,9 @@ Images: this folder on the qa-assets branch (`<state>.png` at 1×, `<state>-4x.p
   test/login.test.ts (copy EN/ES word for word, the path named = the file written, order, search,
   warnings, the OS line per system, the picker's sizes at 6 screen sizes, colors, keys, Firefox
   detection with seconds and millisecond expiries, the CLI's no/--json/no-terminal paths).
+- **Found in review and fixed**: "It reads only the youtube.com and google.com cookies" wasn't
+  literal: yt-dlp read and decrypted every cookie of the profile (and wrote them to a temp
+  cookies.txt) before ytm kept two sites. yt-dlp now gets a copy cut down to those two sites (§1).
 - **Found by the real tests and fixed**: yt-dlp copies Firefox's cookies.sqlite without its WAL, so
   a sign-in Firefox hasn't checkpointed (Firefox open, a crash) never reached it: ytm hands yt-dlp a
   private copy with the WAL folded in (A/B: yt-dlp alone says "no such table: moz_cookies" on such

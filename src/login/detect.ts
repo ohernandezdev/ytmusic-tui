@@ -5,7 +5,7 @@
  * to a temp dir first (the browser may hold a lock on it) and the copy opened read-only. Nothing
  * here reads a cookie's value, a password or a key.
  */
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join, posix, win32 } from "node:path"
 import type { BrowserId, Candidate } from "./model.ts"
@@ -267,28 +267,58 @@ export async function keyringLocked(): Promise<boolean> {
   })
 }
 
+/** The rows yt-dlp may see: youtube.com and google.com, and their subdomains (never "notyoutube.com"). */
+const KEEP_SQL = (col: string) => `(${col} IN ('youtube.com', '.youtube.com', 'google.com', '.google.com') OR ${col} LIKE '%.youtube.com' OR ${col} LIKE '%.google.com')`
+
 /**
- * What yt-dlp reads for a candidate. yt-dlp copies Firefox's cookies.sqlite without its -wal file,
- * so a sign-in Firefox hasn't checkpointed yet (a recent one, Firefox still open, or a crash) would
- * be missed (measured on Windows 11 with Firefox 146): ytm hands it a private copy with the WAL
- * folded in instead. Chromium's files go as they are (its key lives with the browser). `done()`
+ * What yt-dlp reads for a candidate (docs/qa-round/login-picker.md: "It reads only the youtube.com
+ * and google.com cookies"). yt-dlp reads and decrypts every cookie of a profile; ytm hands it a
+ * private copy of the profile's cookie database holding only the youtube.com and google.com rows
+ * (the rest deleted unread, then VACUUM so nothing of them stays in the file), so those are the
+ * only cookies it reads and decrypts. Chromium's `Local State` goes with it (yt-dlp takes the
+ * Windows key from it). The copy also folds in the -wal file, which yt-dlp's own copy misses: a
+ * sign-in Firefox hasn't checkpointed (Firefox open, a crash) reaches it (measured on Windows 11,
+ * Firefox 146). Safari's file can't be filtered: it goes as it is (its copy says so). `done()`
  * removes the copy.
  */
-export async function ytdlpSource(c: Candidate): Promise<{ arg: string; done: () => void }> {
+export async function ytdlpSource(c: Candidate, platform: string = process.platform): Promise<{ arg: string; done: () => void }> {
   const { ytdlpArg } = await import("./model.ts")
-  if (c.browser !== "firefox" || !c.dir) return { arg: ytdlpArg(c), done: () => undefined }
-  const db = join(c.dir, "cookies.sqlite")
+  if (!c.dir) return { arg: ytdlpArg(c), done: () => undefined }
+  const path = platform === "win32" ? win32 : posix
+  const firefox = c.browser === "firefox"
+  const db = firefox ? path.join(c.dir, "cookies.sqlite") : chromiumCookieDb(c.dir, path)
   const mod = await sqlite()
-  if (!mod || !existsSync(db)) return { arg: ytdlpArg(c), done: () => undefined }
-  const dir = mkdtempSync(join(tmpdir(), "ytm-firefox-"))
-  const copy = join(dir, "cookies.sqlite")
-  copyFileSync(db, copy)
-  for (const ext of ["-wal", "-journal"]) if (existsSync(db + ext)) copyFileSync(db + ext, copy + ext)
-  const conn = new mod.DatabaseSync(copy)
+  if (!mod || !db || !existsSync(db)) throw new Error(`no cookie database in ${c.dir}`)
+  const root = mkdtempSync(join(tmpdir(), "ytm-read-"))
+  const done = () => rmSync(root, { recursive: true, force: true })
   try {
-    conn.exec("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;")
-  } finally {
-    conn.close()
+    // Chromium: <root>/Local State and <root>/<profile>/Network/Cookies (yt-dlp: browser_dir = the
+    // profile's parent; Opera keeps one profile in its root, so Local State goes beside it too).
+    const profile = path.join(root, firefox ? "profile" : path.basename(c.dir))
+    const copy = firefox ? path.join(profile, "cookies.sqlite") : path.join(profile, "Network", "Cookies")
+    mkdirSync(path.dirname(copy), { recursive: true })
+    copyFileSync(db, copy)
+    for (const ext of ["-wal", "-journal"]) if (existsSync(db + ext)) copyFileSync(db + ext, copy + ext)
+    if (!firefox) {
+      for (const state of [path.join(path.dirname(c.dir), "Local State"), path.join(c.dir, "Local State")]) {
+        if (existsSync(state)) {
+          copyFileSync(state, path.join(root, "Local State"))
+          copyFileSync(state, path.join(profile, "Local State"))
+          break
+        }
+      }
+    }
+    const conn = new mod.DatabaseSync(copy)
+    try {
+      conn.exec("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;")
+      conn.exec(firefox ? `DELETE FROM moz_cookies WHERE NOT ${KEEP_SQL("host")}` : `DELETE FROM cookies WHERE NOT ${KEEP_SQL("host_key")}`)
+      conn.exec("VACUUM")
+    } finally {
+      conn.close()
+    }
+    return { arg: `${c.browser}:${profile}`, done }
+  } catch (error) {
+    done()
+    throw error
   }
-  return { arg: `firefox:${dir}`, done: () => rmSync(dir, { recursive: true, force: true }) }
 }

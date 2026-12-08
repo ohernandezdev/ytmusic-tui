@@ -93,12 +93,27 @@ test("login: detection finds a real Chromium profile's YouTube sign-in, yt-dlp r
     assert.deepEqual({ ...found[0], lastUsed: 0 }, { browser: "chrome", profile: "Default", name: found[0]!.name, dir: join(root, "Default"), signedIn: true, readable: true, lastUsed: 0 })
 
     // Signed out (the cookie gone): not signed in, and not pickable.
-    const { pickable, ytdlpArg } = await import("../src/login/model.ts")
+    const { pickable } = await import("../src/login/model.ts")
     assert.equal(pickable(found[0]!), true)
 
-    // The read: yt-dlp, the profile's directory.
+    // The read: yt-dlp gets a copy of the profile holding only the youtube.com and google.com rows
+    // (the copy says "It reads only the youtube.com and google.com cookies": it's the only ones it sees).
+    const { ytdlpSource } = await import("../src/login/detect.ts")
+    const src = await ytdlpSource(found[0]!)
+    const copyDir = src.arg.slice("chrome:".length)
+    const { DatabaseSync } = await import("node:sqlite")
+    const copy = new DatabaseSync(join(copyDir, "Network", "Cookies"))
+    const hosts = (copy.prepare("SELECT DISTINCT host_key FROM cookies").all() as { host_key: string }[]).map((r) => r.host_key).sort()
+    copy.close()
+    assert.deepEqual(hosts, [".google.com", ".youtube.com"])
+    assert.ok(!readFileSync(join(copyDir, "Network", "Cookies")).includes("example.com"), "nothing of the other sites left in the file")
     const auth = await import("../src/auth.ts")
-    await auth.exportCookies(ytdlpArg(found[0]!))
+    try {
+      await auth.exportCookies(src.arg)
+    } finally {
+      src.done()
+    }
+    assert.equal(existsSync(copyDir), false)
     const { cookiesPath } = await import("../src/config.ts")
     const saved = readFileSync(cookiesPath(), "utf8")
     assert.match(saved, new RegExp(`\\.youtube\\.com\\t.*\\tSAPISID\\t${FAKE}`))

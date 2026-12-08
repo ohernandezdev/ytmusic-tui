@@ -341,3 +341,44 @@ describe("login: the picker's keys", () => {
     p.dispose()
   })
 })
+
+describe("login: what yt-dlp gets", () => {
+  test("a copy with only youtube.com and google.com rows (never a look-alike), Local State beside it", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ytm-src-"))
+    try {
+      const dir = join(root, "Default")
+      mkdirSync(join(dir, "Network"), { recursive: true })
+      writeFileSync(join(root, "Local State"), '{"os_crypt":{}}')
+      const { DatabaseSync } = await import("node:sqlite")
+      const db = new DatabaseSync(join(dir, "Network", "Cookies"))
+      db.exec("CREATE TABLE meta (key TEXT, value TEXT); INSERT INTO meta VALUES ('version', '24'); CREATE TABLE cookies (host_key TEXT, name TEXT, encrypted_value BLOB)")
+      for (const h of [".youtube.com", "music.youtube.com", "youtube.com", ".google.com", "accounts.google.com", ".notyoutube.com", "youtube.com.evil.net", ".example.com", "google.co.uk"]) db.prepare("INSERT INTO cookies VALUES (?, 'n', x'00')").run(h)
+      db.close()
+      const { ytdlpSource } = await import("../src/login/detect.ts")
+      const src = await ytdlpSource({ browser: "chrome", profile: "Default", name: "P", dir, signedIn: true, readable: true, lastUsed: 0 })
+      const copyDir = src.arg.slice("chrome:".length)
+      const copy = new DatabaseSync(join(copyDir, "Network", "Cookies"))
+      const hosts = (copy.prepare("SELECT host_key FROM cookies").all() as { host_key: string }[]).map((r) => r.host_key).sort()
+      copy.close()
+      assert.deepEqual(hosts, [".google.com", ".youtube.com", "accounts.google.com", "music.youtube.com", "youtube.com"])
+      assert.equal(readFileSync(join(copyDir, "..", "Local State"), "utf8"), '{"os_crypt":{}}')
+      src.done()
+      // The source isn't touched.
+      const orig = new DatabaseSync(join(dir, "Network", "Cookies"))
+      assert.equal((orig.prepare("SELECT COUNT(*) AS n FROM cookies").get() as { n: number }).n, 9)
+      orig.close()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("Safari can't be cut down: its confirmation says it reads the file and keeps only the two sites", () => {
+    setLang("en")
+    const safari = c("safari", "", "", null)
+    safari.dir = ""
+    const b = confirmBullets(false, undefined, "safari")
+    assert.match(b[0]!, /^It reads Safari's cookie file .* keeps only the youtube\.com and google\.com cookies\.$/)
+    assert.doesNotMatch(b.join(" "), /other sites/)
+    assert.match(cliConfirm(safari, { color: false, osLine: "" }).join("\n"), /Safari's cookie file/)
+  })
+})

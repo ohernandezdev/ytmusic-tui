@@ -128,7 +128,9 @@ export function cookiesShown(of?: PathOf): string {
  * path is `cookiesPath()`, where the import writes: never a string per system. `of`: another
  * system's (the spec's sheet).
  */
-export function confirmBullets(tui: boolean, of?: PathOf): string[] {
+export function confirmBullets(tui: boolean, of?: PathOf, browser?: BrowserId): string[] {
+  // Safari's cookie file can't be cut down to two sites before yt-dlp reads it: said so.
+  if (browser === "safari") return [t("login.readsSafari"), t("login.saves", { path: cookiesShown(of) }), t(tui ? "login.neverSafariTui" : "login.neverSafari")]
   return [t("login.reads"), t("login.saves", { path: cookiesShown(of) }), t(tui ? "login.neverTui" : "login.never")]
 }
 
@@ -168,7 +170,7 @@ export function cliList(cs: Candidate[], o: { color: boolean; window: boolean })
 export function cliConfirm(c: Candidate, o: { color: boolean; osLine: string; of?: PathOf }): string[] {
   const source = sourceLong(c)
   const lead = t("login.lead", { source: SGR(o.color, "1", source) })
-  const lines = [lead, ...confirmBullets(false, o.of).map((b) => `• ${b}`)]
+  const lines = [lead, ...confirmBullets(false, o.of, c.browser).map((b) => `• ${b}`)]
   if (o.osLine) lines.push("", o.osLine)
   return lines
 }

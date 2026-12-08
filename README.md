@@ -249,8 +249,8 @@ Signed in as Your Name (Premium) · from Chrome · Personal.
 `ytm login` reuses the YouTube Music sign-in you already have in a browser: no Google Cloud, no
 app to register. It lists the browser profiles that hold a YouTube sign-in (it checks cookie names
 only, nothing decrypted), says what it will read, and reads only after you say yes: that profile's
-`youtube.com` and `google.com` cookies, through yt-dlp, kept in `~/.config/ytm/cookies.txt` (mode
-0600). They're sent only to YouTube, to act as your signed-in browser would. Your taste profile,
+`youtube.com` and `google.com` cookies, through yt-dlp (it gets a copy of the profile's cookie
+database holding only those), kept in `~/.config/ytm/cookies.txt` (mode 0600). They're sent only to YouTube, to act as your signed-in browser would. Your taste profile,
 history and the DJ's measurements stay on your machine (`~/.local/state/ytm/`); ytm has no server
 and sends nothing anywhere else. `ytm logout` deletes the cookies. In the player: Ctrl+L, or
 Settings › Account.
