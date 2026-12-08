@@ -6,7 +6,7 @@ import { wrap } from "tui"
 import { capOf, joinCaps, keyOf } from "../../actions/keys.ts"
 import { clock, hasString, type StringId, t } from "../../i18n/index.ts"
 import { translateReason } from "../../i18n/reasons.ts"
-import { installHint } from "../../doctor.ts"
+import { fixCommand } from "../../doctor.ts"
 import {
   glyphTransport,
   agentTag,
@@ -345,8 +345,8 @@ function emptyBlock(v: VM, x: number, y: number, w: number): void {
 export function faultHelp(v: VM): string {
   const f = v.fault!
   if (f.id === "blocked") return t(v.s.remote.demo ? "fault.blocked.helpDemo" : v.s.signedIn ? "fault.blocked.helpSigned" : "fault.blocked.help")
-  // The install command for this system (apt, dnf, pacman, brew), not one distribution's.
-  return t(`fault.${f.id}.help` as StringId, f.id === "mpv" ? { cmd: installHint("mpv") } : undefined)
+  // ytm's own copy when it has a build for this system (no root); else the system's package.
+  return t(`fault.${f.id}.help` as StringId, f.id === "mpv" ? { cmd: fixCommand("mpv") } : undefined)
 }
 
 /**

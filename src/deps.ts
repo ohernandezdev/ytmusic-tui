@@ -853,7 +853,8 @@ export async function ensureTools(tools: Tool[] = TOOLS, options: EnsureOptions 
               result.installed.push(tool)
             } catch (error) {
               const e = error instanceof DepsError ? error : new DepsError(`ytm: couldn't install ${tool}: ${(error as Error).message}`, tool, "broken")
-              const message = e.kind === "offline" ? `${e.message} Connect and run ytm again, or install your system's copy: ${systemHint(tool)}` : e.message
+              // The default path never suggests root: ytm's own copy comes once the network is back.
+              const message = e.kind === "offline" ? `${e.message} Connect and run ytm again.` : e.message
               result.missing.push({ tool, kind: e.kind, message })
             }
           }),

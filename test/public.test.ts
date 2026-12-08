@@ -48,7 +48,7 @@ after(async () => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
 })
 
-test("doctor signed out: exits 0, says to sign in, tier signed-out", () => {
+test("doctor signed out: exits 0, sign-in is optional, tier signed-out", () => {
   const env = envFor("doctor-out", {}, true)
   const r = run(["doctor"], env)
   process.stdout.write(r.stdout)
@@ -56,7 +56,9 @@ test("doctor signed out: exits 0, says to sign in, tier signed-out", () => {
   assert.match(r.stdout, /^ok {2}node /m)
   assert.match(r.stdout, /^ok {2}ffmpeg /m)
   assert.match(r.stdout, /^ok {2}yt-dlp-ejs /m)
-  assert.match(r.stdout, /^-- {2}account signed out — sign in: ytm login/m)
+  // Signed out plays music; signing in is opt-in (dogfood: no credential access by default).
+  assert.match(r.stdout, /^-- {2}account signed out — music plays signed out; ytm login adds your library \(optional\)$/m)
+  assert.doesNotMatch(r.stdout, /sudo/)
   assert.match(r.stdout, /^ok {2}tier signed out$/m)
   const d = json(["doctor"], env)
   assert.equal(d.ok, true)
@@ -149,4 +151,19 @@ test("no download or offline feature is offered anywhere", () => {
       assert.match(line, /no download|doesn't download|does not download|never download|--skip-download|downloaded once|no offline|downloading (mpv|yt-dlp|ffmpeg) \d|YTM_NO_DOWNLOAD/i, `${file}: ${line}`)
     }
   }
+})
+
+test("the skill's frontmatter is valid YAML for `npx skills add`: plain scalars, no ': ' inside a value", () => {
+  // QA dogfood: "below: no root" in the description made the skills CLI find no skill at all.
+  const skill = readFileSync(join(ROOT, "skills", "ytm-dj", "SKILL.md"), "utf8")
+  const front = skill.match(/^---\n([\s\S]*?)\n---\n/)?.[1]
+  assert.ok(front, "frontmatter")
+  const keys: string[] = []
+  for (const line of front.split("\n")) {
+    const m = line.match(/^([a-z-]+): (.+)$/)
+    assert.ok(m, `not key: value: ${line}`)
+    keys.push(m[1]!)
+    assert.doesNotMatch(m[2]!, /: |^[\[{>|*&!%@`'"]| #/, `${m[1]} needs quoting in YAML`)
+  }
+  assert.deepEqual(keys, ["name", "description", "allowed-tools"])
 })

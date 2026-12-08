@@ -4,7 +4,7 @@ import { accessSync, constants, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { delimiter, dirname, join } from "node:path"
 import { cookiesPath, hasCookies } from "./config.ts"
-import { resolveTool, type Tool, TOOLS } from "./deps.ts"
+import { assetFor, fetchOff, resolveTool, type Tool, TOOLS } from "./deps.ts"
 
 /**
  * Where tools live besides PATH: `uv tool` and `pipx` put yt-dlp in ~/.local/bin, and on macOS
@@ -83,9 +83,31 @@ const SYSTEM: Record<Exclude<PackageManager, null>, (pkgs: string) => string> = 
   brew: (pkgs) => `brew install ${pkgs}`,
 }
 
-/** The install command for mpv/ffmpeg on this system. */
+/** The install command for mpv/ffmpeg on this system's package manager (root on Linux: opt-in only). */
 export function installHint(pkgs: string, pm = packageManager()): string {
   return pm ? SYSTEM[pm](pkgs) : `install ${pkgs} with your package manager`
+}
+
+/**
+ * How to get a missing mpv, yt-dlp or ffmpeg. The default path never needs root: ytm fetches its
+ * own copy into the user's home whenever it has a build for this system, so the fix is to run
+ * `ytm doctor` again (online). Only a system ytm has no build for, or YTM_NO_DOWNLOAD=1, gets the
+ * system's package (dogfood: docs/qa-round/dogfood-install.md).
+ */
+export function toolHint(tool: Tool, ownCopy = hasOwnCopy(tool)): string {
+  if (ownCopy) return "run ytm doctor again when online: it fetches ytm's own copy (no root)"
+  return fixCommand(tool, false)
+}
+
+/** ytm can fetch its own copy of the tool here (a build for this system, downloads on). */
+export function hasOwnCopy(tool: Tool): boolean {
+  return assetFor(tool) !== null && !fetchOff()
+}
+
+/** The one command that gets a missing tool: `ytm doctor`, or the system's package without a build. */
+export function fixCommand(tool: Tool, ownCopy = hasOwnCopy(tool)): string {
+  if (ownCopy) return "ytm doctor"
+  return tool === "yt-dlp" ? ytdlpHint() : installHint(tool)
 }
 
 /**
@@ -142,12 +164,11 @@ export function checks(): Check[] {
   const major = Number(process.versions.node.split(".")[0])
   result.push(check("node", major >= 24, process.versions.node, major >= 24 ? undefined : nodeHint()))
   // mpv, ffmpeg and yt-dlp: the system's copy when it's recent enough, else ytm's own (src/deps.ts).
-  const hints: Record<Tool, string> = { mpv: installHint("mpv"), ffmpeg: installHint("ffmpeg"), "yt-dlp": ytdlpHint() }
   for (const tool of TOOLS) {
     const r = resolveTool(tool)
     const skipped = r.skipped ? `; not ${r.skipped}` : ""
     if (!r.path) {
-      result.push(check(tool, false, r.skipped ? `(${r.skipped})` : r.managedProblem ? `(ytm's copy: ${r.managedProblem})` : "", hints[tool]))
+      result.push(check(tool, false, r.skipped ? `(${r.skipped})` : r.managedProblem ? `(ytm's copy: ${r.managedProblem})` : "", toolHint(tool)))
       continue
     }
     result.push(check(tool, true, `${r.version ?? "?"}${r.source === "ytm" ? ` (ytm's copy${skipped})` : ""}`))
@@ -157,14 +178,15 @@ export function checks(): Check[] {
     result.push(check("yt-dlp-ejs", true, libraries.match(/yt_dlp_ejs-(\S+?)(,|$)/)?.[1] ?? (r.source === "ytm" ? "(bundled)" : "")))
     if (process.platform === "linux") {
       const keyring = /secretstorage/.test(libraries)
-      result.push(keyring ? check("secretstorage", true, "(reads Chrome's cookies)") : check("secretstorage", false, "(yt-dlp can't decrypt Chrome's cookies without it)", ytdlpHint()))
+      // Only `ytm login --browser chrome` needs it (signing in is opt-in): a note, never a failure.
+      result.push(keyring ? check("secretstorage", true, "(only for ytm login with Chrome)") : check("secretstorage", false, "(only for ytm login with Chrome)", ytdlpHint(), true))
     }
   }
   if (process.platform === "darwin") {
     const keys = optionAsAltHint()
     if (keys) result.push(check("keys", false, "panels: Ctrl+W then V/E/B/H/G (Alt+V… needs Option to act as Alt)", keys, true))
   }
-  result.push(hasCookies() ? check("cookies", true, cookiesPath()) : check("account", false, "signed out", "sign in: ytm login (or try YTM_DEMO=1 ytm)", true))
+  result.push(hasCookies() ? check("cookies", true, cookiesPath()) : check("account", false, "signed out", "music plays signed out; ytm login adds your library (optional)", true))
   // The text size is the terminal's (ytm can't change it): how to make it bigger in this one.
   {
     // An agent runs ytm without a terminal: say so instead of "unknown terminal".

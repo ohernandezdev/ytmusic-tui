@@ -9,7 +9,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { checkPlatform, scanSource } from "../scripts/check-platform.ts"
 import { explainLoginError, loginNotice, notSignedInHelp } from "../src/auth.ts"
-import { childPath, extraBinDirs, installHint, optionAsAltHint, ytdlpHint } from "../src/doctor.ts"
+import { childPath, extraBinDirs, fixCommand, installHint, optionAsAltHint, toolHint, ytdlpHint } from "../src/doctor.ts"
 import { isNode } from "../src/launch.ts"
 import { pickRuntimeDir, runtimeCandidates, socketFits } from "../src/paths.ts"
 import { processTable, ptyCommand, ROOT, rssMb } from "./helpers.ts"
@@ -123,4 +123,15 @@ test("test helpers: script's syntax per platform, and the process table without 
   const a = rssMb(process.pid, "linux")
   const b = rssMb(process.pid, "darwin")
   assert.ok(a > 10 && Math.abs(a - b) / a < 0.5, `${a} vs ${b}`)
+})
+
+test("a missing tool's fix needs no root when ytm has its own copy; the system package only without one", () => {
+  for (const tool of ["mpv", "ffmpeg", "yt-dlp"] as const) {
+    assert.equal(fixCommand(tool, true), "ytm doctor")
+    assert.match(toolHint(tool, true), /^run ytm doctor again when online/)
+    assert.doesNotMatch(toolHint(tool, true), /sudo|apt|dnf|pacman/)
+  }
+  // No ytm build here (ffmpeg on Alpine, mpv on an old macOS): the system's package, opt-in.
+  assert.equal(fixCommand("ffmpeg", false), installHint("ffmpeg"))
+  assert.equal(toolHint("yt-dlp", false), ytdlpHint())
 })

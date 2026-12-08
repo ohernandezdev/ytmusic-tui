@@ -145,15 +145,16 @@ its entries exist so the port has them.
 ## 6. When it can't
 
 - **Offline or blocked:** one line per tool, never a stack trace:
-  `ytm: can't download mpv 0.42.0 (getaddrinfo ENOTFOUND github.com). Connect and run ytm again, or install your system's copy: sudo apt install mpv`.
-  The player still opens; the `mpv` fault says the same.
+  `ytm: can't download mpv 0.42.0 (getaddrinfo ENOTFOUND github.com). Connect and run ytm again.`
+  The player still opens; the `mpv` fault says to run `ytm doctor`. No root on this path: ytm's own
+  copy comes once the network is back (the dogfood, docs/qa-round/dogfood-install.md).
 - **Refused (checksum):**
   `ytm: refused the mpv 0.42.0 download: its SHA-256 is <got>, the expected one is <want>. Nothing was installed. Run ytm deps update to try again; if it happens again, something between you and github.com is changing the file.`
 - **No build for this system** (e.g. ffmpeg on Alpine, macOS < 15 for mpv, or a managed copy whose
   probe fails: glibc too old): `ytm doctor` says `missing  ffmpeg — no ytm copy for this system:
   install: sudo apt install ffmpeg`. With `--fix` in a terminal it asks once
   (`Install ffmpeg with "sudo apt install ffmpeg"? [y/N]`) and runs that command (sudo asks for the
-  password itself). That is the only case where a system package is needed.
+  password itself). That is the only case where a system package is offered, always opt-in.
 - `YTM_NO_DOWNLOAD=1`: ytm never downloads (tests, `release:check`, distribution packages). Missing
   tools are reported as before, with the system's install command.
 
@@ -182,7 +183,7 @@ All runs install the packed tarball (`npm pack` of this branch) with `npm i -g`;
 | `docker run ubuntu:24.04`, Node 24.23.0 only | no mpv, ffmpeg, yt-dlp, python3, curl; no `/dev/fuse`; no CA store | `downloading mpv 0.42.0, yt-dlp 2026.12.06, ffmpeg 9.1 (106.6 MB)` → ready in 4.3–6.4 s; every line `ok … (ytm's copy)`, exit 0 | `ytm mood focus --agent --reason test` → 8 tracks, exit 0; `YTM_DEMO=1 ytm play "daft punk get lucky"` → position 2.6 → 11.8 s, `seek 60` → 63.3 s, `vol 40`, `eq "Full Bass"`, cover art decoded (64×64 RGBA); second `ytm doctor` 1 s, nothing downloaded |
 | `docker run debian:12`, Node 24 only | same | ready in 4.2 s, exit 0 | mood exit 0; play 2.2 → 11.3 s, seek → 63.1 s, cover art |
 | `docker run fedora:41`, Node 24 only | same (curl present) | ready in 6.3 s, exit 0 | mood exit 0; play 2.4 → 11.5 s, seek → 63.2 s, cover art |
-| Docker ubuntu:24.04, installed, then network disconnected | — | `ytm: can't download mpv 0.42.0 (EAI_AGAIN from github.com). Connect and run ytm again, or install your system's copy: sudo apt install mpv` (one line per tool), `missing` lines with the install command, exit 1, no stack trace | `<bin>/<tool>/` empty: no temp dir, no lock, nothing half-installed |
+| Docker ubuntu:24.04, installed, then network disconnected | — | `ytm: can't download mpv 0.42.0 (EAI_AGAIN from github.com). Connect and run ytm again, or install your system's copy: sudo apt install mpv` (one line per tool; since the dogfood, `Connect and run ytm again.` and the `missing` line says `run ytm doctor again when online`), exit 1, no stack trace | `<bin>/<tool>/` empty: no temp dir, no lock, nothing half-installed |
 | This machine: fresh HOME, PATH = prefix/bin:/usr/bin:/bin + node | /usr/bin has mpv 0.41.0, ffmpeg 8.0.1 and an apt yt-dlp 2026.03.17 without yt-dlp-ejs | `downloading yt-dlp 2026.12.06 (41.1 MB)` only; `ok yt-dlp 2026.12.06 (ytm's copy; not /usr/bin/yt-dlp: 2026.03.17 has no yt-dlp-ejs …)`; mpv and ffmpeg are the system's | mood exit 0; demo play 2.3 → 5.3 s |
 | This machine: fresh HOME, PATH = node only | nothing | all three, 106.6 MB in 7.0 s | play, seek, volume, EQ through the AppImage's mpv with sound off |
 | Tampered download (test/deps.test.ts, real HTTPS) | — | a manifest entry with a wrong SHA-256 → `ytm: refused the yt-dlp 2026.12.06 download: its SHA-256 is … the expected one is 000… Nothing was installed. …`; too many bytes → refused while streaming; `http://` → refused before any request | `<bin>/yt-dlp/` empty, no `.tmp-*`, no lock |

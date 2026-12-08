@@ -3,7 +3,7 @@ import { existsSync, rmSync } from "node:fs"
 import { connect, type Socket } from "node:net"
 import { join } from "node:path"
 import { caFile, jsRuntimes, toolPath } from "./deps.ts"
-import { findExecutable, installHint } from "./doctor.ts"
+import { findExecutable, toolHint } from "./doctor.ts"
 import { toolCookies } from "./config.ts"
 import { ipcDir, runtimeDir } from "./paths.ts"
 import { HLS_FORMAT } from "./stream.ts"
@@ -76,7 +76,7 @@ export class Player {
     if (this.ready) return this.ready
     this.ready = new Promise<void>((resolve, reject) => {
       const mpv = toolPath("mpv")
-      if (!mpv) return reject(new Error(`mpv not found: ${installHint("mpv")}`))
+      if (!mpv) return reject(new Error(`mpv not found: ${toolHint("mpv")}`))
       rmSync(this.socketPath, { force: true })
       const ytdlp = toolPath("yt-dlp")
       const raw = [`js-runtimes=${jsRuntimes()}`]

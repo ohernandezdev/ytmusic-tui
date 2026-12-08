@@ -56,9 +56,11 @@ test("A4 + C1: mpv missing is a fault in the status, the Now Playing frame and t
   // A daemon of its own whose PATH has no mpv.
   const runtime = mkdtempSync(join(tmpdir(), "ytm-nompv-"))
   const bin = mkdtempSync(join(tmpdir(), "ytm-bin-"))
-  const { findExecutable, installHint } = await import("../src/doctor.ts")
+  const { findExecutable, fixCommand } = await import("../src/doctor.ts")
   // The package manager is looked up once per process, with the user's PATH (before it's emptied).
-  const hint = installHint("mpv")
+  // `ytm doctor` when ytm can fetch its own mpv (no root); tests run with YTM_NO_DOWNLOAD=1, so here
+  // it's the system's package (test/platform.test.ts covers both).
+  const hint = fixCommand("mpv")
   const ffmpeg = findExecutable("ffmpeg")
   assert.ok(ffmpeg, "ffmpeg is installed")
   for (const tool of ["ffmpeg", "node"]) symlinkSync(tool === "node" ? process.execPath : ffmpeg, join(bin, tool))
