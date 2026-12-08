@@ -61,10 +61,15 @@ $ ytm                # plays signed out
 $ ytm login          # optional: your library, likes and taste
 ```
 
-It runs on Linux (x64 and arm64) and macOS (15 or later for ytm's own mpv); on Windows it runs
-inside WSL: in PowerShell, `wsl --install -d Ubuntu`, restart, open Ubuntu, install Node.js 24 in
-it ([nodejs.org](https://nodejs.org) or `fnm install 24`) and the line above. The player runs in
-Windows Terminal; sound goes through WSLg.
+It runs on Linux (x64 and arm64), macOS (15 or later for ytm's own mpv) and Windows 10/11 x64,
+natively: in cmd, PowerShell, Windows Terminal and Warp, with Node.js 24 from
+[nodejs.org](https://nodejs.org) and the line above, no admin rights. ytm brings mpv, yt-dlp and
+ffmpeg itself there too (into `%LOCALAPPDATA%\ytm\bin`). Windows PowerShell blocks npm's `ytm.ps1`
+(and `npm.ps1`) until scripts are allowed for your account, once, without admin:
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` (or type `ytm.cmd`). Windows Terminal 1.22
+or later shows covers and icons as images; the classic console (cmd or PowerShell outside Windows
+Terminal) draws with Consolas' symbols. Details and what isn't supported:
+[docs/PLATFORMS.md](docs/PLATFORMS.md#4-windows).
 
 `npm i -g` failing with `EACCES` means npm's global prefix needs root: don't use `sudo npm`, run
 `npm config set prefix ~/.local` (with `~/.local/bin` on your PATH) and install again.
@@ -94,11 +99,11 @@ packages of yt-dlp are often too old or lack `yt-dlp-ejs`: ytm then keeps using 
 **Licenses of mpv, yt-dlp and ffmpeg.** ytm fetches these programs from their publishers onto
 your machine; it doesn't redistribute them, and each keeps its own license: mpv (GPL-2.0-or-later; on
 Linux the [pkgforge-dev/mpv-AppImage](https://github.com/pkgforge-dev/mpv-AppImage) build, on
-macOS and Windows [mpv.io](https://mpv.io)'s official builds), yt-dlp (Unlicense; the official
+macOS and Windows [mpv.io](https://mpv.io)'s official builds, the MinGW one on Windows), yt-dlp (Unlicense; the official
 [standalone builds](https://github.com/yt-dlp/yt-dlp/releases), which bundle Python and their
 dependencies under their own licenses) and ffmpeg (these builds are GPL-3.0-or-later;
 [ffmpeg.martin-riedl.de](https://ffmpeg.martin-riedl.de) on Linux and macOS,
-[eugeneware/ffmpeg-static](https://github.com/eugeneware/ffmpeg-static) on Windows).
+[eugeneware/ffmpeg-static](https://github.com/eugeneware/ffmpeg-static)'s 6.1.1 on Windows).
 
 ### Repairs
 
@@ -251,8 +256,8 @@ One table drives the keys, the hint bar, the `?` overlay and the context menus
 
 The keyboard's play/pause, stop, next and previous keys control ytm, with the player open or
 closed: on Linux the daemon is an MPRIS player (GNOME and KDE also show it in their media
-controls); on macOS and Windows mpv takes the keys. `ytm mediakeys off` (or Settings › DJ) turns
-it off. Details: [docs/PLATFORMS.md](docs/PLATFORMS.md#6-media-keys).
+controls); on macOS mpv takes the keys; on Windows mpv's media session (the volume flyout's
+controls) does. `ytm mediakeys off` (or Settings › DJ) turns it off. Details: [docs/PLATFORMS.md](docs/PLATFORMS.md#6-media-keys).
 
 ### Mouse
 
@@ -320,9 +325,9 @@ quantized to 256 or 16 colors when that's all the terminal shows (roles and cont
 | Alacritty | thin | none | truecolor | no |
 | tmux, screen | thin | none | from TERM | no |
 | macOS Terminal.app | thin | none | 256 | emulated only (no Mac yet) |
-| Warp | thin | none | truecolor | no |
-| Windows Terminal | thin | sixel if offered (1.22+) | truecolor | no (native Windows isn't supported yet) |
-| Windows console (cmd, PowerShell) | thin | none | truecolor | no |
+| Warp | thin | none | truecolor | yes on Windows (v0.2026.12.02); no legacy-computing glyphs there; line height 1.0 for unbroken frames |
+| Windows Terminal | thin | sixel from 1.22 (DA1); sextants from 1.22 | truecolor | yes (1.18 inbox, 1.25) |
+| Windows console (cmd, PowerShell) | thin | none; Consolas' symbols only | truecolor | yes (Windows 11 26H2) |
 | anything else | thin | sixel if offered | 256 unless COLORTERM | — |
 
 The equalizer (`Alt+G`) is mpv's: a preamp and 10 bands (`lavfi=[volume, superequalizer]`), with

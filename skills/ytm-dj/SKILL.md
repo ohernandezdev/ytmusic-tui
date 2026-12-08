@@ -24,6 +24,9 @@ are pre-approved by this skill, so the user approves only the install.
 3. `ytm agent install`: the MCP server, for the next sessions.
 4. `ytm play "<what the user asked for>"`.
 
+On Windows the same steps run natively (no WSL, no admin); in PowerShell, call `ytm.cmd` if
+`ytm` says running scripts is disabled.
+
 Never `sudo` (nor `apt`, `dnf`, `pacman`), and never `ytm login` unless the user asked to sign in:
 signed out plays music, and signing in reads their browser's cookies. Anything else (no Node 24, a
 `missing` line, `No sound`, signing in): [references/install.md](references/install.md). Without

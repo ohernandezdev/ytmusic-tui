@@ -1,8 +1,8 @@
 # Platforms: Linux, macOS, Windows
 
-Status, 2026-12-06: Linux is tested. macOS is audited and fixed from Linux, and waits for the
-owner's test on a real Mac (§5). Windows isn't supported yet (WSL works): §4 lists what a native
-port needs, and nothing added here makes it harder.
+Status, 2026-12-08: Linux is tested. macOS is tested by the owner on a real Mac. Windows 10/11 x64 is
+native and tested on a Windows 11 VM in cmd, PowerShell, Windows Terminal and Warp
+(`npm run test:windows`; §4).
 
 `npm run check:macos` (scripts/check-platform.ts, run by `npm test` in test/platform.test.ts)
 fails when runtime code (src/, bin/ytm) adds a Linux-only call without a platform branch: /proc
@@ -152,20 +152,54 @@ What macOS needs, for the branch that owns src/fonts.ts and terminal detection:
 3. **Keys (X7).** The Alt panel toggles don't arrive on macOS by default; doctor now prints the
    per-terminal setting (D5). The real fix is in the key layer: see X7.
 
-## 4. Windows (not now; nothing here blocks it)
+## 4. Windows
 
-| # | What | Native Windows needs |
-|---|---|---|
-| W1 | Daemon socket (src/paths.ts) | A named pipe, `\\.\pipe\ytm-<user>` (net.Server listens on it the same way); no chmod; no pidfile cleanup by path. |
-| W2 | mpv IPC (src/player.ts) | mpv's `--input-ipc-server` takes a pipe name on Windows (`\\.\pipe\ytm-mpv-<pid>`). |
-| W3 | Shutdown (src/daemon.ts:47) | SIGTERM can't be delivered: stop through the `quit` RPC; SIGINT/SIGBREAK for the console. |
-| W4 | Cookies | yt-dlp reads Chrome's key through DPAPI; Chrome ≥ 127's app-bound encryption blocks it: Firefox or a cookies.txt. |
-| W5 | Tools | `winget install mpv ffmpeg` (or scoop), `uv tool install yt-dlp --with yt-dlp-ejs`; findExecutable already tries PATHEXT. |
-| W6 | Terminal | Windows Terminal: truecolor, sixel since 1.22; `TERM` is unset (detect WT_SESSION). |
-| W7 | Media keys | SMTC through mpv's own `--media-controls` and the same key bindings (§6). |
+Native on Windows 10/11 x64 since 2026-12-08, tested on a Windows 11 Enterprise 26H2 VM
+(`win11-lab`, build 26300.9457) as a standard user: `npm run test:windows` restores a clean
+snapshot (Windows, OpenSSH, Node 24 from nodejs.org's MSI), installs `npm pack`'s tarball and checks
+doctor, play, now, pipes, MCP, PowerShell and stop (13/13). Screenshots and the glyph census:
+[docs/qa-round/windows.md](qa-round/windows.md). Nothing on the default path asks for admin or UAC.
 
-Already Windows-neutral: `getuid?.()`, PATHEXT lookup, `isNode`, `windowsHide`, junction symlink,
-`os.tmpdir()`, `path.join` everywhere, and check:macos rejects new Unix-only calls.
+| Terminal | Works | Images | Glyphs | Notes |
+|---|---|---|---|---|
+| cmd in the console (conhost) | yes | none (half blocks) | Consolas only (+ braille) | keys, mouse, search, play, pause all checked |
+| PowerShell in the console | yes | none | Consolas only | needs scripts allowed (W9) or `ytm.cmd` |
+| Windows Terminal 1.18 (Windows 11's inbox) | yes | none (half blocks) | no octants, no legacy computing | cmd and PowerShell profiles |
+| Windows Terminal 1.22+ (1.25 tested) | yes | sixel (covers, icons, thumbnails) | sextants, wedges; no octants | told apart from 1.18 by DA1 (sixel) |
+| Warp (v0.2026.12.02, per user, no admin) | yes | none | no legacy computing; ♫ ⚙ ✓ ✕ substituted | needs Skip at its sign-in screen; opens PowerShell (W9) |
+
+| # | Area | What Windows does | What ytm does |
+|---|---|---|---|
+| W1 | Daemon socket (src/paths.ts) | No Unix sockets in the file system. | A named pipe per runtime dir: `\\.\pipe\ytm-<sha256(dir)>.daemon` (a test's own YTM_RUNTIME_DIR gets its own). Nothing to stat, chmod or remove (`isPipe`, `removeSocket`). The pipe's default DACL lets only this user (and SYSTEM, admins) write. |
+| W2 | mpv IPC (src/player.ts) | `--input-ipc-server` takes a pipe name. | `\\.\pipe\ytm-<daemon pid>.sock`; connecting is the existence test (retried 5 s). |
+| W3 | Shutdown and strays (src/daemon.ts, src/repair.ts) | No SIGTERM; `kill` terminates. WMI, tasklist and taskkill are "Access denied" to a standard user over ssh. | Stop is the `stop`/`quit` RPC; SIGINT, SIGHUP and SIGBREAK shut down. A killed daemon takes its mpv with it: libuv puts a child that isn't detached in a job object that kills it when the parent goes (Windows' pdeathsig; tested with the daemon terminated: no mpv pipe left, the next command starts a new daemon). Should an mpv pipe outlive its daemon anyway, the next daemon sends it `quit` over the pipe (no pid lookup). |
+| W4 | Dirs (src/paths.ts, src/config.ts) | No XDG. | Settings and cookies `%APPDATA%\ytm`; state `%LOCALAPPDATA%\ytm\state`; cache `%LOCALAPPDATA%\ytm\cache`; runtime (pidfile, cookie copy) `%LOCALAPPDATA%\ytm\run`; tools `%LOCALAPPDATA%\ytm\bin`. An `XDG_*` variable still wins (Git Bash, the tests). |
+| W5 | Tools (src/deps-manifest.ts) | A clean Windows 11 has no Visual C++ runtime: mpv.io's MSVC build exits 0xC0000135 (DLL not found). | mpv 0.42.0 MinGW `full` build (65.7 MB, static); yt-dlp.exe 2026.12.06 (bundles yt-dlp-ejs); ffmpeg-static's 6.1.1 (`Asset.version`: the only pinned 9.x Windows builds are gyan.dev's 119 MB zips). All pinned by size and SHA-256. First doctor: 118.9 MB in about 5 s. |
+| W6 | Child consoles | The daemon runs detached with no console: every console program it starts would open a window. | `windowsHide` on every spawn (ffmpeg, yt-dlp, mpv, the art and icon rasterizers). |
+| W7 | Media keys | mpv's SMTC session (osdep/win32/smtc.cpp) plays and pauses mpv itself, and maps next and previous to mpv's own playlist (greyed out for one file). | Play/pause: ytm follows mpv's pause. Next/previous: a 50 ms silent entry on each side of the song; mpv moving onto one is the key (the daemon's media key message). Turning media keys off also sets `media-controls=no`. Tested through the SMTC session manager (TryTogglePlayPause, TrySkipNext, TrySkipPrevious); a natural end of song moves on once. |
+| W8 | Cookies (src/auth.ts) | Chrome 127+ and Edge (measured: Edge 158) encrypt cookies with app-bound encryption; yt-dlp says "Failed to decrypt with DPAPI" (yt-dlp#10927, open). Chromium browsers also lock the cookie file while running. | `ytm login` defaults to Firefox on Windows, explains the app-bound limit and the lock, and `ytm login --cookies <cookies.txt>` imports an exported file. Chrome and Edge sign-in through yt-dlp isn't possible; that's the browsers' design, not something ytm can work around without the browser's own key service. |
+| W9 | PowerShell | Windows client's default execution policy (Restricted) blocks npm's `ytm.ps1` and `npm.ps1`. Windows Terminal's default profile and Warp both open PowerShell. | `ytm doctor` says so with the fix: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` (no admin); `ytm.cmd` works either way. |
+| W10 | PATH lookup (src/doctor.ts) | npm puts a shell script `ytm` beside `ytm.cmd`. | `findExecutable` tries PATHEXT's extensions only (never the bare script). |
+| W11 | Agents (src/agent.ts) | Agents spawn MCP servers without a shell; Node won't run a `.cmd` without one. | `ytm agent install` registers `node.exe <package>\bin\ytm mcp`, runs `claude.cmd` through cmd.exe with quoted arguments, links the skill as a junction (no admin) and removes it with rmdir. |
+| W12 | Terminals (src/ui/terminal.ts, src/ui/glyphs.ts) | No TERM; WT sets WT_SESSION; Warp sets TERM_PROGRAM=WarpTerminal and answers XTVERSION; none of the three tell their glyph coverage. | Profiles `windows-terminal` (upgraded by DA1 sixel), `conhost` and Warp-on-Windows, each with the glyph set the census measured (below). |
+| W13 | Fonts | A per-user Nerd Font isn't seen by Windows Terminal 1.18 (measured: boxes) and conhost can't fall back to it. | `ytm fonts install` and Settings › Icons › Nerd aren't offered on Windows; icons are Unicode (from each terminal's own font, W15) or images (WT 1.22+). |
+| W15 | Glyph sizes | A symbol the terminal's font lacks comes from a fallback font: tiny in Windows Terminal (Segoe UI Symbol) and Warp, a "?" box in conhost. ♡ is in none of Consolas, Cascadia Mono or Hack. | Icons map to the nearest glyph each terminal's own font has (Consolas, Cascadia Mono 2111, Hack 3.003): `⌕→/`, `⚙→☼` (Warp `⊛`), `⇄→↔`, `↻→∞` (WT, conhost)…; not-liked hearts are a gray ♥. conhost's waveform is braille (`⣀ ⣤ ⣶ ⣿`): Consolas has no eighth blocks. odd/tasks/windows.md round 2 lists every glyph. |
+| W16 | Warp's frames | At its default line height (1.2) box-drawing lines stop short of the row: frame sides are dashed. At 1.0 they join (measured). Block-element frames read worse (tried). | `ytm doctor` in Warp says to set Settings › Appearance › Text › Line height 1.0. |
+| W14 | ssh sessions | OpenSSH for Windows ends every process of a session when it closes, a detached daemon too. | Nothing to do in ytm (a terminal window's daemon survives closing it: tested); scripts that drive ytm over ssh keep one session (scripts/windows/vm-checks.mjs). |
+
+**The glyph census** (test/fixtures/windows-census.json): every code point ytm can draw, written at
+known cells, screenshotted from the VM's display and compared with the terminal's own missing-glyph
+box. conhost draws through GDI in Consolas and falls back to other fonts only on rows holding a
+"complex" character (outside the BMP, braille): ⌕ ♡ drew on one row and were boxes on the next
+([A/B](https://raw.githubusercontent.com/ohernandezdev/ytmusic-tui/qa-assets/docs/qa-round/windows/conhost-fallback-ab.png)), so its set is Consolas' cmap plus braille. Windows
+Terminal 1.18 and 1.25 draw all of the BMP ytm uses but the octants (and 1.18 the legacy-computing
+block); ⏮ ⏭ ⏸ ♨ ✈ come out as color emoji. Warp draws a missing glyph as nothing.
+test/windows-glyphs.test.ts renders every layout, view, visualizer and overlay under each profile
+and fails on a character the census didn't see drawn.
+
+Not supported on Windows: Chrome/Edge sign-in through yt-dlp (W8; Firefox or cookies.txt); ARM64
+Windows (no manifest builds: ytm uses tools on PATH); images in conhost, Windows Terminal before
+1.22 and Warp (half blocks instead); the Nerd symbols font install.
 
 ## 5. macOS test plan (owner, on the Mac)
 

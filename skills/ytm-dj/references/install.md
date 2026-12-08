@@ -1,6 +1,7 @@
 # Installing ytm
 
-ytm runs on Linux (tested) and macOS (untested). Windows isn't supported: suggest WSL.
+ytm runs on Linux, macOS and Windows 10/11 x64 (natively, no WSL; tested in cmd, PowerShell,
+Windows Terminal and Warp).
 
 The install needs no root and no credentials. Three rules:
 
@@ -32,7 +33,10 @@ Ubuntu and Fedora).
 
 `npm` missing, or `node -v` older than 24: Node.js 24 must be there first, installed per user (no
 root): [fnm](https://github.com/Schniz/fnm) (`fnm install 24`) or the nodejs.org tarball unpacked
-into `~/.local`. Tell the user; don't install Node with the system's package manager.
+into `~/.local`. Tell the user; don't install Node with the system's package manager. On Windows,
+Node.js 24 comes from nodejs.org's installer (the user runs it). In PowerShell, npm's `ytm.ps1`
+doesn't run until scripts are allowed: call `ytm.cmd` instead, and tell the user that
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` (theirs to run, no admin) allows it.
 
 ## 2. Check (ytm fetches its player)
 
@@ -41,7 +45,7 @@ ytm doctor
 ```
 
 The first run fetches what ytm plays with (mpv, yt-dlp, ffmpeg: about 107 MB, once, into
-`~/.local/share/ytm/bin`, each pinned by SHA-256), unless the system already has recent copies.
+`~/.local/share/ytm/bin`, on Windows `%LOCALAPPDATA%\ytm\bin`, each pinned by SHA-256), unless the system already has recent copies.
 Every line should say `ok`; `account signed out` is fine (it isn't a failure).
 
 When a line still says `missing`:
@@ -85,7 +89,10 @@ reads their YouTube cookies from that browser's profile (through yt-dlp), keeps 
 youtube.com and google.com ones in `~/.config/ytm/cookies.txt` (mode 0600) and sends them only to
 YouTube; `ytm logout` deletes the file. Their system may ask for access: on Linux the keyring may
 ask to unlock, on macOS Chrome-family browsers show a Keychain prompt ("Chrome Safe Storage") and
-Safari needs Full Disk Access for the terminal. It prints `Signed in as <name> (Premium|Free).`
+Safari needs Full Disk Access for the terminal. On Windows, Chrome and Edge encrypt their cookies so
+that yt-dlp can't read them (app-bound encryption): Firefox is the default there, and
+`ytm login --cookies <cookies.txt>` takes a file the user exported. It prints
+`Signed in as <name> (Premium|Free).`
 
 ## More
 
