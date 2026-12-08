@@ -107,8 +107,8 @@ dependencies under their own licenses) and ffmpeg (these builds are GPL-3.0-or-l
 
 ### Repairs
 
-`ytm doctor` repairs what it can: cookies that stopped working (it signs in again with the browser
-you used last), sockets and pidfiles left by a daemon that's gone, a second daemon on the same
+`ytm doctor` repairs what it can: cookies that stopped working (it offers to sign in again from the
+browser profile you used last, always asking first: that reads its cookies), sockets and pidfiles left by a daemon that's gone, a second daemon on the same
 runtime dir, and a copy of mpv, yt-dlp or ffmpeg whose files changed. A terminal asks first;
 `ytm doctor --fix` repairs without asking (installing a system package always asks). `ytm help
 <command>` lists a command's flags; `ytm --version` prints the version. Linux and Windows 11 are
@@ -174,10 +174,10 @@ evidence: [docs/qa-round/windows.md](docs/qa-round/windows.md),
 
 ## FAQ and known issues
 
-**`ytm login` fails with Chrome or Edge on Windows.** Their app-bound cookie encryption can't be
-read by yt-dlp ([yt-dlp#10927](https://github.com/yt-dlp/yt-dlp/issues/10927)). Sign in to
-music.youtube.com in Firefox and run `ytm login --browser firefox` (the default on Windows), or
-export a cookies.txt and run `ytm login --cookies <file>`.
+**Chrome and Edge show as "locked" in `ytm login` on Windows.** Their app-bound cookie encryption
+can't be read by yt-dlp ([yt-dlp#10927](https://github.com/yt-dlp/yt-dlp/issues/10927)). Sign in
+to music.youtube.com in Firefox and pick it, choose "New sign-in window" (`ytm login --window`, a
+Firefox window just for ytm), or export a cookies.txt and choose "From file" (`ytm login --cookies <file>`).
 
 **Covers are blocks, not images.** Images need kitty graphics, sixel or iTerm2's protocol. The
 Windows console, Windows Terminal before 1.22 (Windows 11's inbox 1.18), Warp and VTE terminals
@@ -217,7 +217,8 @@ row ([Sizes](#sizes)); panels toggle with `Alt+V` `Alt+E` `Alt+B` `Alt+H` `Alt+G
 Desktop layout needs 150×40.
 
 **macOS asks for a password on `ytm login`.** yt-dlp reads Chrome's (Brave's, Edge's) cookie key
-from the Keychain ("Chrome Safe Storage"): choose Always Allow; Deny means it can't sign in. Safari
+from the Keychain ("Chrome Safe Storage"); `ytm login` says so just before: choose Allow (Always
+Allow); Deny means it can't sign in. `ytm login --window` signs in without that prompt. Safari
 needs Full Disk Access for the terminal. Not yet tested on a Mac.
 
 **`Alt` shortcuts do nothing on macOS.** Option types characters there by default. `Ctrl+W` then
