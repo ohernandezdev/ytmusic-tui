@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs"
 import { createInterface } from "node:readline/promises"
 import { t } from "../i18n/index.ts"
-import { BROWSER_LABEL, browserSpec, type Candidate, cliConfirm, cliList, findCandidate, lastUsedOf, pickable, sortCandidates, sourceLabel, shellQuote, yesNo, type BrowserId, BROWSER_ORDER, osPromptLine, CHROMIUM_FAMILY } from "./model.ts"
+import { BROWSER_LABEL, type Candidate, cliConfirm, cliList, findCandidate, lastUsedOf, pickable, sortCandidates, sourceLabel, safeSpec, yesNo, type BrowserId, BROWSER_ORDER, osPromptLine, CHROMIUM_FAMILY } from "./model.ts"
 
 export interface Io {
   out: NodeJS.WritableStream
@@ -117,7 +117,7 @@ export async function runLogin(args: string[], io: Io = terminalIo()): Promise<n
     say(t("login.waiting"))
     const { closeBrowser, dropWindowProfile, newWindowProfile, openWindow, readWindowCookies } = await import("./window.ts")
     const { onShutdown } = await import("./temp.ts")
-    const profile = newWindowProfile(w)
+    const profile = await newWindowProfile(w)
     let child: import("node:child_process").ChildProcess | null = null
     // Ctrl-C: the browser closes first (it may still write the profile), then the profile goes (H5).
     const off = onShutdown(async () => {
@@ -141,6 +141,10 @@ export async function runLogin(args: string[], io: Io = terminalIo()): Promise<n
 
   /** The confirm step, then the read through yt-dlp. */
   const readFrom = async (c: Candidate): Promise<number> => {
+    // Windows: the cookies must be the user's alone, or no read at all (N4).
+    const { aclProblem } = await import("../config.ts")
+    const acl = aclProblem()
+    if (acl) return fail(`signing in is off: ${acl}`)
     if (!c.readable) return fail(t("login.notReadable", { source: sourceLabel(c), why: t("login.lockedOneCli", { browser: BROWSER_LABEL[c.browser] }) }))
     const osLine = osPromptLine(c, process.platform, process.platform === "linux" && CHROMIUM_FAMILY.has(c.browser) ? await keyringLocked() : false)
     if (!json) for (const l of cliConfirm(c, { color: io.color, osLine })) say(l)
@@ -191,8 +195,8 @@ export async function runLogin(args: string[], io: Io = terminalIo()): Promise<n
     const last = lastUsedOf(all)
     io.out.write(
       JSON.stringify({
-        candidates: sorted.map((c) => ({ browser: c.browser, profile: c.profile, name: c.name, label: sourceLabel(c), signedIn: c.signedIn, readable: c.readable, lastUsed: c === last })),
-        next: usable[0] ? `ytm login --json --browser ${shellQuote(browserSpec(usable[0]))} --yes` : "ytm login --window",
+        candidates: sorted.map((c) => ({ browser: c.browser, profile: c.profile, id: safeSpec(c), name: c.name, label: sourceLabel(c), signedIn: c.signedIn, readable: c.readable, lastUsed: c === last })),
+        next: usable[0] ? `ytm login --json --browser ${safeSpec(usable[0])} --yes` : "ytm login --window",
       }) + "\n",
     )
     return 2

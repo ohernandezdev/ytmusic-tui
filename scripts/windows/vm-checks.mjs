@@ -57,6 +57,57 @@ const json = (args) => {
   report("tools under %LOCALAPPDATA%\\ytm\\bin", ["mpv", "yt-dlp", "ffmpeg"].every((t) => existsSync(join(bin, t))), bin)
 }
 
+// 3b. Sign-in files are the user's alone (icacls; red-team N4), and what ytm prints quotes safely (N3).
+// In a child process: the owner pipe ytm's temp dirs open (login/owner.ts) goes with it.
+{
+  const dist = join(process.env.APPDATA, "npm", "node_modules", "@ohernandezdev", "ytm", "dist")
+  const probe = `
+const { spawnSync } = await import("node:child_process")
+const { existsSync } = await import("node:fs")
+const { join } = await import("node:path")
+const url = (f) => "file:///" + join(${JSON.stringify(dist)}, f).replace(/\\\\/g, "/")
+const config = await import(url("config.js"))
+const temp = await import(url("login/temp.js"))
+const model = await import(url("login/model.js"))
+const file = join(config.configDir(), "acl-check.txt")
+config.writePrivate(file, "secret")
+const fileAcl = spawnSync("icacls", [file], { encoding: "utf8" }).stdout ?? ""
+const dir = temp.privateTemp("ytm-read-")
+const dirAcl = spawnSync("icacls", [dir], { encoding: "utf8" }).stdout ?? ""
+temp.dropTemp(dir)
+spawnSync("cmd.exe", ["/d", "/c", "del", file])
+const marker = join(process.env.TEMP, "ytm-pwned")
+const quoting = []
+for (const v of [\`C:\\\\it's \u2018x\u2019 $(New-Item \${marker})\`, "a & echo pwned | b"]) {
+  const ps = model.shellQuote(v, "powershell")
+  const script = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Write-Output " + ps
+  const enc = Buffer.from(script, "utf16le").toString("base64")
+  const psOut = (spawnSync("powershell", ["-NoProfile", "-EncodedCommand", enc], { encoding: "utf8" }).stdout ?? "").trim()
+  const cq = model.shellQuote(v, "cmd")
+  const cmdOut = cq === null ? null : (spawnSync("cmd.exe", ["/d", "/c", "echo " + cq], { encoding: "utf8", windowsVerbatimArguments: true }).stdout ?? "").trim()
+  quoting.push({ v, ps, psOut, cq, cmdOut })
+}
+console.log(JSON.stringify({ fileAcl, dirAcl, quoting, pwned: existsSync(marker) }))`
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", probe], { encoding: "utf8" })
+  let got = null
+  try {
+    got = JSON.parse(r.stdout.trim().split(/\r?\n/).pop())
+  } catch {
+    report("cookie file and private temp dir: only the user (icacls)", false, `${r.stdout}${r.stderr}`)
+  }
+  if (got) {
+    const me = (spawnSync("whoami", { encoding: "utf8" }).stdout ?? "").trim().toLowerCase()
+    // Every principal icacls lists ("DOMAIN\\name:(F)", "name:(OI)(CI)(F)") is this user.
+    const only = (acl) => {
+      const who = [...acl.matchAll(/(\S+):\((?:OI|CI|IO|NP|I|F|M|RX|R|W|D)\)/g)].map((m) => m[1].toLowerCase())
+      return who.length > 0 && who.every((p) => p === me || p.endsWith(`\\${me.split("\\").pop()}`))
+    }
+    report("cookie file and private temp dir: only the user (icacls)", only(got.fileAcl) && only(got.dirAcl), `${got.fileAcl}\n${got.dirAcl}`)
+    const ok = !got.pwned && got.quoting.every((q) => q.psOut === q.v && (q.cmdOut === null || (q.cmdOut === q.cq && !/^pwned$/m.test(q.cmdOut))))
+    report("quoted paths stay text in PowerShell and cmd (typographic quotes, & and |)", ok, JSON.stringify(got.quoting))
+  }
+}
+
 // 4. Play, and the position advances (mpv decodes; the VM's audio device is a null HDA codec).
 {
   const r = ytm(`play "${song}"`, 120_000)

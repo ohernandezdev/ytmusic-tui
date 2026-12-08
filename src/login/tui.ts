@@ -235,6 +235,13 @@ export class LoginPicker {
     s.reading = true
     this.deps.redraw()
     const auth = await import("../auth.ts")
+    // Windows: the cookies must be the user's alone, or no read at all (N4).
+    const acl = (await import("../config.ts")).aclProblem()
+    if (acl) {
+      this.state = { phase: "failed", message: acl }
+      this.deps.redraw()
+      return
+    }
     try {
       const { ytdlpSource } = await import("./detect.ts")
       const src = await ytdlpSource(c)
@@ -295,7 +302,7 @@ export class LoginPicker {
     const w = this.windowExe
     const { newWindowProfile, openWindow, readWindowCookies } = await import("./window.ts")
     const auth = await import("../auth.ts")
-    this.profileDir = newWindowProfile(w)
+    this.profileDir = await newWindowProfile(w)
     try {
       await openWindow(w, this.profileDir, { onSpawn: (c) => (this.child = c) })
       this.child = null

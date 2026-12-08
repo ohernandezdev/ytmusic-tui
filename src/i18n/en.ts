@@ -554,6 +554,8 @@ export const en = {
   "login.neverSafariTui": "It never opens your saved passwords or history. Sign out deletes them.",
   "login.notFound": "No {spec} profile found here: run ytm login (or ytm login --json) to see the profiles ytm can read.",
   "login.readsKey": "It reads only the youtube.com and google.com cookies from that browser, using the key the browser keeps for its cookies.",
+  "login.busy": "can't check now",
+  "login.busyNote": "{browser} is open, so ytm can't check it for a sign-in now; you can still pick it.",
   "login.empty": "No browser here has a YouTube sign-in.",
   "login.emptyHelp": "Sign in from a new window, or use a cookies.txt file.",
   "login.key.move": "Move",

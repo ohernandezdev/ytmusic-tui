@@ -1,5 +1,5 @@
-import { execFile } from "node:child_process"
-import { toolCookies } from "./config.ts"
+import { type ChildProcess, execFile } from "node:child_process"
+import { runCookies, spawnPrivate } from "./config.ts"
 import { jsRuntimes, toolPath, YTDLP_ISOLATION, ytdlpCwd } from "./deps.ts"
 import { runtimeDir } from "./paths.ts"
 
@@ -26,6 +26,8 @@ export class Streams {
   private waiting: string[] = []
   private running = 0
   private ytdlp = toolPath("yt-dlp")
+  /** yt-dlp runs in flight (stopped on a sign-out). */
+  private children = new Set<ChildProcess>()
   private cookies: string | null
   private fast: ((id: string) => Promise<string>) | null
 
@@ -113,17 +115,50 @@ export class Streams {
     const ytdlp = this.ytdlp
     if (!ytdlp) return Promise.reject(new Error("yt-dlp not found"))
     const args = [...YTDLP_ISOLATION, "-f", this.format(), "-g", "--js-runtimes", jsRuntimes(), "--no-warnings", "--no-playlist", ...extra]
-    // A copy: yt-dlp rewrites the file it's given (config.ts toolCookies).
-    if (this.cookies) args.push("--cookies", toolCookies(this.cookies, runtimeDir()))
+    // This run's own copy: yt-dlp writes its jar back into it on exit, and it goes then (N2).
+    let copy: ReturnType<typeof runCookies> | null = null
+    try {
+      if (this.cookies) copy = runCookies(this.cookies, runtimeDir())
+    } catch {
+      // Signed out meanwhile (the file is gone): signed out it is.
+    }
+    if (copy) args.push("--cookies", copy.path)
     args.push(`https://music.youtube.com/watch?v=${id}`)
     return new Promise((resolve, reject) => {
-      execFile(ytdlp, args, { timeout: 30_000, maxBuffer: 1024 * 1024, windowsHide: true, cwd: ytdlpCwd() }, (error, stdout, stderr) => {
+      const child = spawnPrivate(() =>
+        execFile(ytdlp, args, { timeout: 30_000, maxBuffer: 1024 * 1024, windowsHide: true, cwd: ytdlpCwd() }, (error, stdout, stderr) => {
+        this.children.delete(child)
+        copy?.done()
         const url = String(stdout).split("\n").find((line) => line.startsWith("http"))
         if (url) return resolve(url.trim())
         const reason = String(stderr).split("\n").find((line) => line.startsWith("ERROR:"))
         reject(new Error(reason ? reason.replace(/^ERROR:\s*(\[[^\]]*\]\s*)?(\S+:\s*)?/, "") : (error?.message ?? "no audio")))
-      })
+        }),
+      )
+      this.children.add(child)
     })
+  }
+
+  /**
+   * Signed in or out (auth.reload): the cookies the next runs get. The runs in flight hold the old
+   * session: they're stopped, and this resolves once they've exited (their copies gone with them).
+   */
+  async setCookies(cookies: string | null): Promise<void> {
+    this.cookies = cookies
+    this.known.clear()
+    const running = [...this.children]
+    await Promise.all(
+      running.map(
+        (c) =>
+          new Promise<void>((done) => {
+            if (c.exitCode !== null || c.signalCode !== null) return done()
+            c.once("exit", () => done())
+            c.kill()
+          }),
+      ),
+    )
+    // Their callbacks ran: the copies went with them.
+    await new Promise((r) => setImmediate(r))
   }
 }
 

@@ -41,13 +41,13 @@ export function shownCandidates(s: Extract<LoginState, { phase: "list" }>): Cand
 }
 
 function row(c: Candidate, last: Candidate | undefined): LoginRow {
-  const tag = c === last ? t("login.lastUsed") : !c.readable ? t("login.locked") : c.signedIn === false ? t("login.notSignedIn") : undefined
+  const tag = c.busy ? t("login.busy") : c === last ? t("login.lastUsed") : !c.readable ? t("login.locked") : c.signedIn === false ? t("login.notSignedIn") : undefined
   return {
     dot: BROWSER_COLOR[c.browser],
     browser: BROWSER_LABEL[c.browser],
     profile: c.name || c.profile,
     tag,
-    tagTone: c === last ? "accent" : !c.readable ? "warn" : "muted",
+    tagTone: c.busy ? "muted" : c === last ? "accent" : !c.readable ? "warn" : "muted",
     disabled: !pickable(c),
   }
 }

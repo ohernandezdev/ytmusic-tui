@@ -5,11 +5,10 @@
  * Each finding carries its fix; `ytm doctor --fix` applies them, a terminal asks first.
  */
 import { execFile, spawnSync } from "node:child_process"
-import { shellQuote } from "./login/model.ts"
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { connect } from "node:net"
 import { join, resolve } from "node:path"
-import { hasCookies, toolCookies } from "./config.ts"
+import { hasCookies, runCookies, spawnPrivate } from "./config.ts"
 import { binDir, DepsError, systemHint, type Tool, ensureTools, forgetResolved, installDir, removeInstall, jsRuntimes, progressPrinter, resolveTool, TOOLS, toolPath, verifyManaged, YTDLP_ISOLATION, ytdlpCwd } from "./deps.ts"
 import { findExecutable, packageManager } from "./doctor.ts"
 import { ipcDir, isPipe, PIPE_DIR, pickRuntimeDir, removeSocket, runtimeCandidates, runtimeDir } from "./paths.ts"
@@ -248,7 +247,7 @@ export async function cookieFinding(probe: () => Promise<string>, stream: () => 
   }
   if (!problem) return null
   // Always asked (--fix too): signing in again reads the browser's cookies, which needs the user's yes.
-  return { id: "cookies", text: `your saved cookies don't work: ${problem}`, fix: `sign in again: ytm login --browser ${shellQuote(browser)}`, apply: relogin, confirm: true }
+  return { id: "cookies", text: `your saved cookies don't work: ${problem}`, fix: /^[A-Za-z0-9._:-]+$/.test(browser) ? `sign in again: ytm login --browser ${browser}` : "sign in again: ytm login", apply: relogin, confirm: true }
 }
 
 /** A short stream request with the saved cookies (a private copy): the HLS manifest's HTTP status. */
@@ -256,7 +255,10 @@ export function streamStatus(cookies: string, id = "4D7u5KF7SP8"): Promise<numbe
   const ytdlp = toolPath("yt-dlp")
   if (!ytdlp) return Promise.resolve(0)
   return new Promise((done) => {
-    execFile(ytdlp, [...YTDLP_ISOLATION, "-f", "234/bestaudio[protocol^=m3u8]/bestaudio", "-g", "--js-runtimes", jsRuntimes(), "--no-warnings", "--cookies", toolCookies(cookies, runtimeDir()), `https://music.youtube.com/watch?v=${id}`], { timeout: 45_000, windowsHide: true, cwd: ytdlpCwd() }, (error, stdout, stderr) => {
+    // This run's own copy of the cookies, gone when it exits (N2).
+    const copy = runCookies(cookies, runtimeDir())
+    spawnPrivate(() => execFile(ytdlp, [...YTDLP_ISOLATION, "-f", "234/bestaudio[protocol^=m3u8]/bestaudio", "-g", "--js-runtimes", jsRuntimes(), "--no-warnings", "--cookies", copy.path, `https://music.youtube.com/watch?v=${id}`], { timeout: 45_000, windowsHide: true, cwd: ytdlpCwd() }, (error, stdout, stderr) => {
+      copy.done()
       const url = String(stdout).split("\n").find((l) => l.startsWith("http"))
       if (!url) return done(/403|forbidden/i.test(String(stderr)) ? 403 : /401|sign in/i.test(String(stderr)) ? 401 : 0)
       fetch(url, { headers: { Range: "bytes=0-1023" } })
@@ -266,7 +268,7 @@ export function streamStatus(cookies: string, id = "4D7u5KF7SP8"): Promise<numbe
         })
         .catch(() => done(0))
       void error
-    })
+    }))
   })
 }
 

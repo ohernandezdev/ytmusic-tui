@@ -21,7 +21,11 @@ A **candidate** is one browser profile on this computer:
 | readable | false for Chrome and Edge on Windows (app-bound encryption, yt-dlp#10927); true elsewhere |
 
 **Detection** opens each cookie database read-only where it is (`mode=ro`, `immutable=1` when
-locked): no copy, and only host, name and expiry are queried (a COUNT), never a value.
+locked): no copy, and only host, name and expiry are queried (a COUNT), never a value. A database
+the browser holds (Firefox while it runs, an exclusive lock) is read without its -wal: no sign-in
+found there means "can't tell", so the profile stays pickable, tagged "can't check now", with a
+note; the read after the yes copies the database with its -wal and -shm into the private dir and
+decides from that.
 
 **The read** (after the yes): yt-dlp reads and decrypts every cookie of the profile it's given,
 so it never gets a real profile: ytm builds a new database in a private temp dir (0700, the file
@@ -285,6 +289,8 @@ Generated from src/i18n/en.ts and es.ts (the source of truth; this table is thei
 | login.neverSafariTui | It never opens your saved passwords or history. Sign out deletes them. | Nunca abre tus contraseñas guardadas ni el historial. Cerrar sesión las borra. |
 | login.notFound | No {spec} profile found here: run ytm login (or ytm login --json) to see the profiles ytm can read. | No se encontró el perfil {spec}: ejecuta ytm login (o ytm login --json) para ver los perfiles que ytm puede leer. |
 | login.readsKey | It reads only the youtube.com and google.com cookies from that browser, using the key the browser keeps for its cookies. | Solo lee las cookies de youtube.com y google.com de ese navegador, con la clave que el navegador guarda para sus cookies. |
+| login.busy | can't check now | no comprobable ahora |
+| login.busyNote | {browser} is open, so ytm can't check it for a sign-in now; you can still pick it. | {browser} está abierto y ytm no puede comprobar su sesión ahora; puedes elegirlo igualmente. |
 | login.empty | No browser here has a YouTube sign-in. | Ningún navegador de este equipo tiene una sesión de YouTube. |
 | login.emptyHelp | Sign in from a new window, or use a cookies.txt file. | Inicia sesión en una ventana nueva o usa un archivo cookies.txt. |
 | login.key.move | Move | Mover |
@@ -389,6 +395,17 @@ Images: this folder on the qa-assets branch (`<state>.png` at 1×, `<state>-4x.p
   cookie key named (EN/ES), the cookie file's ACL on Windows keeps only the user (icacls), what
   ytm tells the user to paste is shell-quoted, an agent may open the picker but nothing more,
   partitioned cookies left out.
+- **Red-team, second pass, fixed** (test/login-redteam2.test.ts, test/login-agent.test.ts; every
+  new test fails on the code before): N1 Firefox open hid a recent sign-in (exclusive lock:
+  "can't check now", the read copies -wal/-shm after the yes); N2 a yt-dlp running at sign-out
+  wrote the session back (each run gets its own private copy, gone with it; mpv's switched live;
+  in-flight runs stopped; children under umask 077); H2's residue and N5 (leftovers carry an
+  owner token the OS releases on death, swept at the next start, another ytm's live window left
+  alone); N3 printed commands name a profile by a safe id, paths quoted per shell (PowerShell's
+  typographic quotes, cmd); N4 the ACL on temp and run dirs too, doctor and login say when it
+  can't be set, `npm run test:windows` checks it for real (16/16); N6 Firefox rows with any
+  origin attribute and hosts with control characters left out; errors name the profile, not its
+  path; an agent's ui.do login opens the list, nothing more.
 - **Found by the real tests and fixed**: yt-dlp copies Firefox's cookies.sqlite without its WAL, so
   a sign-in Firefox hasn't checkpointed (Firefox open, a crash) never reached it: ytm hands yt-dlp a
   private copy with the WAL folded in (A/B: yt-dlp alone says "no such table: moz_cookies" on such

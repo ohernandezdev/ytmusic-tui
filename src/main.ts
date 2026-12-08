@@ -328,10 +328,12 @@ async function main(): Promise<number> {
   const path = childPath()
   if (path !== undefined) process.env.PATH = path
   // A sign-in window's profile a crash or Windows left behind holds a Google session: gone at the
-  // next start of the player, login or doctor (red-team H4; one in use stays).
+  // next start of the player, login or doctor (red-team H4, N5: one another ytm uses stays).
   if (command === undefined || command === "login" || command === "doctor") {
     try {
-      ;(await import("./login/window.ts")).sweepWindowProfiles()
+      await (await import("./login/window.ts")).sweepWindowProfiles()
+      // …and the private temp dirs a killed sign-in left (a SIGKILL skips every exit hook).
+      await (await import("./login/temp.ts")).sweepPrivateTemps()
     } catch {
       // Best effort.
     }

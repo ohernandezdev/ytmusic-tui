@@ -14,7 +14,8 @@ export const sourceFile = () => join(configDir(), "login-source.json")
 export function saveSource(source: LoginSource): void {
   writePrivate(sourceFile(), JSON.stringify(source) + "\n")
   // `ytm doctor` offers to sign in again from this profile (as `--browser` takes it, never a path).
-  if (source.kind === "browser") writePrivate(join(configDir(), "login-browser"), source.profile ? `${source.browser}:${source.profile}` : source.browser)
+  // As --browser takes it, safe in any shell (model.ts profileId; red-team N3).
+  if (source.kind === "browser") writePrivate(join(configDir(), "login-browser"), source.profile ? `${source.browser}:${source.profile.replace(/[^A-Za-z0-9._-]/g, "_")}` : source.browser)
 }
 
 /** The saved sign-in's source, or null (none, or signed in before ytm kept it). */

@@ -53,6 +53,13 @@ PS '$d = (Get-ChildItem "$env:APPDATA\Mozilla\Firefox\Profiles\*.default-release
 S "ytm login --json --browser firefox:default-release --yes" | tee "$out/login-yes.txt" || true
 S "if exist %APPDATA%\\ytm\\cookies.txt (echo cookies kept) else (echo nothing kept)" | tee -a "$out/login-yes.txt"
 
+echo "== Firefox running (its exclusive lock): detection can't tell, the read after the yes gets the sign-in (N1)"
+PS '$ff = "C:\Program Files\Mozilla Firefox\firefox.exe"
+$p = Start-Process $ff -ArgumentList "-headless","-P","default-release","about:blank" -PassThru; Start-Sleep 15
+ytm.cmd login --json
+$d = (Get-ChildItem "$env:APPDATA\Mozilla\Firefox\Profiles\*.default-release").FullName; node $env:USERPROFILE\login-read.mjs $d
+Get-Process firefox -ErrorAction SilentlyContinue | Stop-Process -Force' | tee "$out/firefox-open.txt" || true
+
 echo "== the picker in the player (Windows Terminal, the VM's screen)"
 $Q keys spc; sleep 3; $Q click 100 742; sleep 2; $Q click 620 460
 tr -d '\n' < "$HOME/VMs/win11-ytm.pass" | $Q type -

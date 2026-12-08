@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process"
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join, posix, win32 } from "node:path"
 import { appData, guardRoot } from "./paths.ts"
@@ -135,6 +135,36 @@ export function currentSid(run: (cmd: string, args: string[]) => string = (c, a)
   return (userSid = sid)
 }
 
+/** The same for a directory: what's created in it inherits only the user (Windows; N4). */
+export function restrictDirToUser(dir: string, platform = process.platform): void {
+  if (platform !== "win32") return
+  execFileSync("icacls", [dir, "/inheritance:r", "/grant:r", `*${currentSid()}:(OI)(CI)F`], { stdio: "ignore", windowsHide: true })
+}
+
+let aclChecked: string | null | undefined
+/**
+ * Why files can't be made the user's alone here (Windows: icacls or whoami failing), or null. Signing
+ * in is off then (the cookies would be readable by others): `ytm doctor` and `ytm login` say why.
+ */
+export function aclProblem(platform = process.platform): string | null {
+  if (platform !== "win32") return null
+  if (aclChecked !== undefined) return aclChecked
+  try {
+    ensureConfigDir()
+    const probe = join(configDir(), ".acl-probe")
+    writeFileSync(probe, "")
+    try {
+      execFileSync("icacls", userOnlyAcl(probe, currentSid()), { stdio: "ignore", windowsHide: true })
+    } finally {
+      rmSync(probe, { force: true })
+    }
+    aclChecked = null
+  } catch (error) {
+    aclChecked = `can't make files readable by you alone (icacls: ${(error as Error).message.split("\n")[0]})`
+  }
+  return aclChecked
+}
+
 /**
  * "Only you can read it", on Windows too (red-team): chmod is a no-op there, so the file's ACL
  * drops what it inherits (SYSTEM, Administrators, anything on the folder) and grants the user
@@ -154,21 +184,43 @@ export function hasCookies(): boolean {
   return existsSync(cookiesPath())
 }
 
-let toolCopyOf = ""
 /**
- * The cookies for yt-dlp (and mpv's ytdl hook): a private copy in `dir` (the runtime dir), made
- * again whenever `src` changes. yt-dlp writes its cookie jar back into the file it's given, and
- * YouTube's answers can expire the session cookies in it (SID, SAPISID, __Secure-1PSID…): given
- * the real file, every stream lookup could sign the account out of ytm. The copy is theirs to rewrite.
+ * A private copy of the cookies for one yt-dlp run (red-team N2): yt-dlp writes its cookie jar
+ * back into the file it's given when it exits, so a shared copy came back with the session after
+ * a sign-out. Each run gets its own 0700 dir in the runtime dir with a 0600 copy (only the user on
+ * Windows), deleted by `done()` when that process has exited; a write-back lands there and goes.
  */
-export function toolCookies(src: string, dir: string): string {
-  const dest = join(dir, "cookies.tools.txt")
-  const stamp = `${src}|${statSync(src).mtimeMs}`
-  if (stamp !== toolCopyOf || !existsSync(dest)) {
-    copyFileSync(src, dest)
-    chmodSync(dest, 0o600)
-    restrictToUser(dest)
-    toolCopyOf = stamp
+export function runCookies(src: string, root: string): { path: string; dir: string; done: () => void } {
+  mkdirSync(root, { recursive: true, mode: 0o700 })
+  const dir = mkdtempSync(join(root, "ytdlp-"))
+  chmodSync(dir, 0o700)
+  restrictDirToUser(dir)
+  const dest = join(dir, "cookies.txt")
+  copyFileSync(src, dest)
+  chmodSync(dest, 0o600)
+  restrictToUser(dest)
+  return { path: dest, dir, done: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
+}
+
+/** The per-run copies a crash left in the runtime dir (the daemon's start): their processes are gone. */
+export function sweepRunCookies(root: string): void {
+  try {
+    for (const e of readdirSync(root)) if (e.startsWith("ytdlp-") || e === "cookies.tools.txt") rmSync(join(root, e), { recursive: true, force: true })
+  } catch {
+    // No runtime dir yet.
   }
-  return dest
+}
+
+/**
+ * Runs `spawn` with umask 077: every file the child creates (yt-dlp's cookie jar, if the file
+ * it was given is gone) is 0600. A spawn takes the umask at that moment; it's put back at once.
+ */
+export function spawnPrivate<T>(spawn: () => T): T {
+  if (process.platform === "win32") return spawn()
+  const old = process.umask(0o077)
+  try {
+    return spawn()
+  } finally {
+    process.umask(old)
+  }
 }

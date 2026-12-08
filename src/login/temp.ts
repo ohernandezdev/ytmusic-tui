@@ -4,7 +4,9 @@
  * when the process exits, and on Ctrl-C, SIGTERM or SIGHUP: after the shutdown steps registered
  * with `onShutdown` (a sign-in window's browser closing first) have run.
  */
-import { chmodSync, mkdtempSync, rmSync } from "node:fs"
+import { chmodSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs"
+import { restrictDirToUser } from "../config.ts"
+import { claim, ownerOf } from "./owner.ts"
 import { tmpdir } from "node:os"
 import { join, resolve, sep } from "node:path"
 
@@ -50,8 +52,46 @@ export function privateTemp(prefix: string): string {
   hook()
   const dir = mkdtempSync(join(tmpdir(), prefix))
   chmodSync(dir, 0o700)
+  // Windows' %TEMP% lets SYSTEM and Administrators in: what goes in here is the user's alone (N4).
+  restrictDirToUser(dir)
+  // Whose it is: a SIGKILL skips every exit hook, so the next ytm sweeps it once its owner is gone.
+  claim(dir)
   live.add(dir)
   return dir
+}
+
+/**
+ * The private temp dirs a killed ytm left (SIGKILL: no exit hook ran), with what they held (a
+ * filtered cookie database, yt-dlp's jar): removed when their owner is gone (owner.ts). One with
+ * no owner file is from before owners: removed once a minute old.
+ */
+export async function sweepPrivateTemps(): Promise<number> {
+  let n = 0
+  let entries: string[] = []
+  try {
+    entries = readdirSync(tmpdir()).filter((e) => e.startsWith("ytm-read-") || e.startsWith("ytm-login-"))
+  } catch {
+    return 0
+  }
+  for (const e of entries) {
+    const dir = join(tmpdir(), e)
+    const owner = await ownerOf(dir)
+    let old = false
+    try {
+      old = Date.now() - statSync(dir).mtimeMs > 60_000
+    } catch {
+      continue
+    }
+    if (owner === "gone" || (owner === "none" && old)) {
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+        n++
+      } catch {
+        // Held: the next sweep.
+      }
+    }
+  }
+  return n
 }
 
 export function dropTemp(dir: string): void {

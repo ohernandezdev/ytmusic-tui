@@ -131,6 +131,8 @@ export interface YtmOptions {
   devDigits?: boolean
   /** `YTM_DEV_LOGIN=<state>`: the sign-in picker in that state over the player (the spec's sheet). */
   devLogin?: LoginState | null
+  /** Tests: the picker's profiles (made-up ones: never the real profiles from a test). */
+  loginDetect?: () => Promise<import("../login/model.ts").Candidate[]>
 }
 
 export function createYtm(options: YtmOptions = {}): Ytm {
@@ -1062,6 +1064,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
     picker?.dispose()
     loginReturn = s.overlay?.kind === "settings" ? s.overlay : null
     const p = new LoginPicker({
+      detect: options.loginDetect,
       redraw,
       close: closeLogin,
       done: (r) => {

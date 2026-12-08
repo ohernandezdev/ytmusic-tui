@@ -51,6 +51,8 @@ export async function runDaemon(): Promise<number> {
   // (R in the player, `ytm stop`, any command that starts the daemon).
   const { stopStrayMpv } = await import("./repair.ts")
   for (const socket of await stopStrayMpv().catch(() => [] as string[])) log(`stopped the mpv a gone daemon left playing: ${socket}`)
+  // The per-run cookie copies a killed daemon left (its yt-dlp and mpv are gone with it).
+  ;(await import("./config.ts")).sweepRunCookies((await import("./paths.ts")).runtimeDir())
   const daemon = new Daemon()
   await daemon.listen(path)
   writeFileSync(pidPath(), `${process.pid}\n`, { mode: 0o600 })
@@ -624,6 +626,10 @@ class Daemon {
         if (source === "agent") throw new RpcError(-32010, "only the user signs in", { error: "user-only" })
         if (!DEMO) {
           this.cookies = hasCookies() ? cookiesPath() : null
+          // yt-dlp and mpv take the new session (or none); runs holding the old one are stopped
+          // first, and their copies go with them (red-team N2: a write-back revived a sign-out).
+          await this.streams.setCookies(this.cookies)
+          await this.player.setCookies(this.cookies)
           this.music = new YTMusic(cookieHeader(), undefined, uiLang())
           this.music.warmPlayer().catch(() => undefined)
           this.likedLoaded = false

@@ -132,7 +132,7 @@ test("login: detection finds a real Chromium profile's YouTube sign-in, yt-dlp r
 test("login --window: a new profile, the cookies read after the window closes, the profile deleted", { skip: !CHROME ? "no chrome-headless-shell (YTM_TEST_CHROME)" : false, timeout: 120_000 }, async () => {
   const { newWindowProfile, openWindow, readWindowCookies } = await import("../src/login/window.ts")
   const w = { browser: "chromium" as const, exe: CHROME! }
-  const profile = newWindowProfile(w)
+  const profile = await newWindowProfile(w)
   let child: ChildProcess | null = null
   try {
     // The window's own flags (a new profile, the basic password store), plus the DevTools port to seed it.

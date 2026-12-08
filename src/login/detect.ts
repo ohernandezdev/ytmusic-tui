@@ -5,7 +5,7 @@
  * to a temp dir first (the browser may hold a lock on it) and the copy opened read-only. Nothing
  * here reads a cookie's value, a password or a key.
  */
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join, posix, win32 } from "node:path"
 import type { BrowserId, Candidate } from "./model.ts"
@@ -103,7 +103,7 @@ export async function sqlite(): Promise<typeof import("node:sqlite") | null> {
  * the -wal (a running browser's last writes); when the file is locked (Windows), `immutable=1`
  * reads the main file alone. Null when neither opens.
  */
-export async function openReadOnly(db: string): Promise<import("node:sqlite").DatabaseSync | null> {
+export async function openReadOnly(db: string): Promise<{ conn: import("node:sqlite").DatabaseSync; partial: boolean } | null> {
   const mod = await sqlite()
   if (!mod) return null
   const { pathToFileURL } = await import("node:url")
@@ -114,7 +114,9 @@ export async function openReadOnly(db: string): Promise<import("node:sqlite").Da
       const conn = new mod.DatabaseSync(url, { readOnly: true })
       // Opening is lazy: a first read says whether it works.
       conn.prepare("SELECT 1 FROM sqlite_master LIMIT 1").get()
-      return conn
+      // immutable: the main file alone, without the -wal a browser holding the database (Firefox
+      // locks it exclusively while it runs) keeps its latest writes in (red-team N1).
+      return { conn, partial: "immutable" in q }
     } catch {
       // Locked, or no -shm to share: the next way.
     }
@@ -122,18 +124,31 @@ export async function openReadOnly(db: string): Promise<import("node:sqlite").Da
   return null
 }
 
-/** Runs a COUNT(*) query on a cookie database read-only (names and hosts only: no value column), or null. */
-async function countIn(db: string, query: string, params: (string | number)[]): Promise<number | null> {
-  const conn = await openReadOnly(db)
-  if (!conn) return null
+/**
+ * A COUNT(*) on a cookie database read-only (names and hosts only: no value column), or null.
+ * `partial`: read without the -wal (the browser holds the file): a zero then means "can't tell".
+ */
+async function countIn(db: string, query: string, params: (string | number)[]): Promise<{ count: number; partial: boolean } | null> {
+  const open = await openReadOnly(db)
+  if (!open) return null
   try {
-    const row = conn.prepare(query).get(...params) as { n?: number } | undefined
-    return Number(row?.n ?? 0)
+    const row = open.conn.prepare(query).get(...params) as { n?: number } | undefined
+    return { count: Number(row?.n ?? 0), partial: open.partial }
   } catch {
     return null
   } finally {
-    conn.close()
+    open.conn.close()
   }
+}
+
+/**
+ * What a count says about a sign-in: found, none, or unknown (null). A zero read without the -wal
+ * is unknown, not "not signed in": the browser is open and may hold a recent sign-in there (N1).
+ */
+function signedInFrom(r: { count: number; partial: boolean } | null): { signedIn: boolean | null; busy?: true } {
+  if (!r) return { signedIn: null }
+  if (r.count > 0) return { signedIn: true }
+  return r.partial ? { signedIn: null, busy: true } : { signedIn: false }
 }
 
 const mtime = (p: string) => {
@@ -151,7 +166,7 @@ export function chromiumCookieDb(dir: string, path = posix): string | null {
 }
 
 /** Whether a Chromium cookie DB holds a live YouTube sign-in (expires_utc: µs since 1601). */
-export function chromiumSignedIn(db: string, now: number): Promise<number | null> {
+export function chromiumSignedIn(db: string, now: number): Promise<{ count: number; partial: boolean } | null> {
   return countIn(db, `SELECT COUNT(*) AS n FROM cookies WHERE host_key = '.youtube.com' AND name IN (?, ?) AND (expires_utc = 0 OR expires_utc / 1000000 - 11644473600 > ?)`, [...SIGN_IN, Math.floor(now)])
 }
 
@@ -160,7 +175,7 @@ export function chromiumSignedIn(db: string, now: number): Promise<number | null
  * milliseconds from Firefox 142 (schema 16): a value past 10^11 is milliseconds (seconds reach
  * that in the year 5138).
  */
-export function firefoxSignedIn(db: string, now: number): Promise<number | null> {
+export function firefoxSignedIn(db: string, now: number): Promise<{ count: number; partial: boolean } | null> {
   return countIn(db, `SELECT COUNT(*) AS n FROM moz_cookies WHERE host = '.youtube.com' AND name IN (?, ?) AND (expiry = 0 OR (CASE WHEN expiry > 100000000000 THEN expiry / 1000 ELSE expiry END) > ?)`, [...SIGN_IN, Math.floor(now)])
 }
 
@@ -203,7 +218,7 @@ async function chromiumProfiles(browser: BrowserId, root: string, d: DetectEnv):
     const locked = unreadable(browser, d.platform)
     // Windows keeps Chrome's database locked while it runs, and its key is unreadable anyway: not opened.
     const n = locked ? null : await chromiumSignedIn(db, d.now)
-    out.push({ browser, profile: path.basename(p.dir), name: p.name, dir: p.dir, signedIn: n === null ? null : n > 0, readable: !locked, lastUsed: Math.max(p.active, mtime(db)) })
+    out.push({ browser, profile: path.basename(p.dir), name: p.name, dir: p.dir, ...signedInFrom(n), readable: !locked, lastUsed: Math.max(p.active, mtime(db)) })
   }
   return out
 }
@@ -236,7 +251,7 @@ async function firefoxProfiles(root: string, d: DetectEnv, seen: Set<string>): P
     if (seen.has(db) || !existsSync(db)) continue
     seen.add(db)
     const n = await firefoxSignedIn(db, d.now)
-    out.push({ browser: "firefox", profile: path.basename(p.dir), name: p.name, dir: p.dir, signedIn: n === null ? null : n > 0, readable: true, lastUsed: mtime(db) })
+    out.push({ browser: "firefox", profile: path.basename(p.dir), name: p.name, dir: p.dir, ...signedInFrom(n), readable: true, lastUsed: mtime(db) })
   }
   return out
 }
@@ -278,6 +293,13 @@ export async function keyringLocked(): Promise<boolean> {
   })
 }
 
+/** A cookie host yt-dlp may see: youtube.com or google.com, or a subdomain, in plain host characters only. */
+export function keepHost(host: string): boolean {
+  if (!/^\.?[a-z0-9.-]+$/.test(host)) return false
+  const h = host.replace(/^\./, "")
+  return ["youtube.com", "google.com"].some((d) => h === d || h.endsWith(`.${d}`))
+}
+
 /** The rows yt-dlp may see: youtube.com and google.com, and their subdomains (never "notyoutube.com"). */
 const KEEP_SQL = (col: string) => `(${col} IN ('youtube.com', '.youtube.com', 'google.com', '.google.com') OR ${col} LIKE '%.youtube.com' OR ${col} LIKE '%.google.com')`
 
@@ -295,18 +317,36 @@ const KEEP_SQL = (col: string) => `(${col} IN ('youtube.com', '.youtube.com', 'g
  */
 export async function ytdlpSource(c: Candidate): Promise<{ arg: string; done: () => void }> {
   const { dropTemp, privateTemp } = await import("./temp.ts")
+  // Errors name the profile as the user knows it, never its path (the user name in it, also in --json).
+  const { sourceLabel: label } = await import("./model.ts")
   if (c.browser === "safari") return { arg: "safari", done: () => undefined }
   if (!c.dir) throw new Error(`no profile directory for ${c.browser}: ytm reads only a profile it found (ytm login lists them)`)
   const firefox = c.browser === "firefox"
   const path = process.platform === "win32" ? win32 : posix
   const db = firefox ? path.join(c.dir, "cookies.sqlite") : chromiumCookieDb(c.dir, path)
   const mod = await sqlite()
-  if (!mod || !db || !existsSync(db)) throw new Error(`no cookie database in ${c.dir}`)
-  const src = await openReadOnly(db)
-  if (!src) throw new Error(`can't open the cookie database in ${c.dir}`)
+  if (!mod || !db || !existsSync(db)) throw new Error(`no cookie database in ${label(c)}`)
+  const opened = await openReadOnly(db)
+  if (!opened) throw new Error(`can't open the cookie database of ${label(c)}`)
   const root = privateTemp("ytm-read-")
   const done = () => dropTemp(root)
+  let src = opened.conn
   try {
+    if (opened.partial) {
+      // The browser holds the file (Firefox while it runs): the user said yes, so a private copy
+      // of the database with its -wal and -shm (0600, in this 0700 dir, gone with it) gives the
+      // latest rows, which the main file alone may not have (red-team N1).
+      opened.conn.close()
+      const raw = join(root, "raw")
+      mkdirSync(raw, { mode: 0o700 })
+      const copy = join(raw, "cookies.sqlite")
+      for (const ext of ["", "-wal", "-shm"]) {
+        if (!existsSync(db + ext)) continue
+        copyFileSync(db + ext, copy + ext)
+        chmodSync(copy + ext, 0o600)
+      }
+      src = new mod.DatabaseSync(copy)
+    }
     // Chromium: <root>/Local State and <root>/<profile>/Network/Cookies (yt-dlp: browser_dir = the
     // profile's parent; Opera keeps one profile in its root, so Local State goes beside it too).
     const profile = join(root, firefox ? "profile" : path.basename(c.dir))
@@ -328,11 +368,18 @@ export async function ytdlpSource(c: Candidate): Promise<{ arg: string; done: ()
       if (schema.some((t) => t.name === "meta")) for (const r of all("SELECT * FROM meta")) insert(out, "meta", r)
       const cols = (src.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((r) => r.name)
       // CHIPS: a partitioned cookie's key is the site it was set under.
-      const unpartitioned = firefox ? (cols.includes("originAttributes") ? ` AND originAttributes NOT LIKE '%partitionKey=%'` : "") : cols.includes("top_frame_site_key") ? ` AND (top_frame_site_key IS NULL OR top_frame_site_key = '')` : ""
-      for (const r of all(`SELECT * FROM ${table} WHERE ${KEEP_SQL(host)}${unpartitioned}`)) insert(out, table, r)
+      // Rows that name no other site: Chromium's unpartitioned ones (CHIPS), Firefox's with no
+      // origin attributes at all (a partition key, a first-party domain or a container all say
+      // where the cookie was set: red-team N6).
+      const plain = firefox ? (cols.includes("originAttributes") ? ` AND originAttributes = ''` : "") : cols.includes("top_frame_site_key") ? ` AND (top_frame_site_key IS NULL OR top_frame_site_key = '')` : ""
+      for (const r of all(`SELECT * FROM ${table} WHERE ${KEEP_SQL(host)}${plain}`)) {
+        // The host checked exactly too (the LIKE lets ".youtube.com\0.evil.com" through).
+        if (keepHost(String(r[host as never] ?? ""))) insert(out, table, r)
+      }
     } finally {
       out.close()
       src.close()
+      rmSync(join(root, "raw"), { recursive: true, force: true })
     }
     chmodSync(copy, 0o600)
     if (!firefox) {

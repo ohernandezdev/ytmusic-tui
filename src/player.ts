@@ -4,7 +4,7 @@ import { connect, type Socket } from "node:net"
 import { join } from "node:path"
 import { caFile, jsRuntimes, toolPath, ytdlpCwd } from "./deps.ts"
 import { findExecutable, toolHint } from "./doctor.ts"
-import { toolCookies } from "./config.ts"
+import { runCookies, spawnPrivate } from "./config.ts"
 import { ipcDir, isPipe, removeSocket, runtimeDir } from "./paths.ts"
 import { KEY_MESSAGE } from "./mediakeys.ts"
 import { HLS_FORMAT } from "./stream.ts"
@@ -71,7 +71,31 @@ export class Player {
   private closed = false
 
   private cookies: string | null
+  private mpvCookies: ReturnType<typeof runCookies> | null = null
   private events: PlayerEvents
+
+  /** yt-dlp's options for mpv's ytdl hook: no config files of others (H1), this mpv's cookie copy. */
+  private rawOptions(): string[] {
+    return [...(this.mpvCookies ? [`cookies=${this.mpvCookies.path}`] : []), "ignore-config=", `js-runtimes=${jsRuntimes()}`]
+  }
+
+  /**
+   * Signed in or out (auth.reload): mpv's ytdl hook reads its options at each load, so the next one
+   * gets the new session (or none); the old copy goes now. A yt-dlp of mpv's still running can't
+   * write it back: its directory is gone (red-team N2).
+   */
+  async setCookies(cookies: string | null): Promise<void> {
+    this.cookies = cookies
+    const old = this.mpvCookies
+    this.mpvCookies = null
+    try {
+      if (cookies && this.process) this.mpvCookies = runCookies(cookies, runtimeDir())
+    } catch {
+      // The file is gone: no cookies.
+    }
+    if (this.process) await this.send(["set_property", "ytdl-raw-options", this.rawOptions().join(",")]).catch(() => undefined)
+    old?.done()
+  }
 
   constructor(volume: number, cookies: string | null, events: PlayerEvents) {
     this.cookies = cookies
@@ -92,9 +116,16 @@ export class Player {
       removeSocket(this.socketPath)
       const ytdlp = toolPath("yt-dlp")
       // ignore-config: the yt-dlp mpv runs reads no yt-dlp.conf either (red-team H1, deps.ts).
-      const raw = ["ignore-config=", `js-runtimes=${jsRuntimes()}`]
-      // A copy: yt-dlp rewrites the file it's given (config.ts toolCookies).
-      if (this.cookies) raw.unshift(`cookies=${toolCookies(this.cookies, runtimeDir())}`)
+      // mpv's own copy of the cookies (config.ts runCookies): the yt-dlp it runs writes its jar
+      // back there; it goes when mpv exits or the session changes (setCookies).
+      this.mpvCookies?.done()
+      this.mpvCookies = null
+      try {
+        if (this.cookies) this.mpvCookies = runCookies(this.cookies, runtimeDir())
+      } catch {
+        // Signed out meanwhile.
+      }
+      const raw = this.rawOptions()
       const args = [
         "--idle=yes",
         "--no-video",
@@ -127,13 +158,16 @@ export class Player {
       // crash): util-linux's setpriv sets its parent-death signal, then runs mpv itself (same pid).
       const setpriv = process.platform === "linux" ? (findExecutable("setpriv") ?? ["/usr/bin/setpriv", "/bin/setpriv"].find((f) => existsSync(f)) ?? null) : null
       // From a private dir: the yt-dlp mpv runs starts in it (no yt-dlp.conf of a project's).
-      const child = setpriv ? spawn(setpriv, ["--pdeathsig", "TERM", "--", mpv, ...args], { stdio: "ignore", cwd: ytdlpCwd() }) : spawn(mpv, args, { stdio: "ignore", windowsHide: true, cwd: ytdlpCwd() })
+      // umask 077: anything mpv or its yt-dlp creates is the user's alone (N2).
+      const child = spawnPrivate(() => (setpriv ? spawn(setpriv, ["--pdeathsig", "TERM", "--", mpv, ...args], { stdio: "ignore", cwd: ytdlpCwd() }) : spawn(mpv, args, { stdio: "ignore", windowsHide: true, cwd: ytdlpCwd() })))
       this.process = child
       // mpv never outlives this process, even when it crashes.
       const reap = () => child.kill("SIGKILL")
       process.once("exit", reap)
       child.once("exit", () => process.off("exit", reap))
       child.on("exit", () => {
+        this.mpvCookies?.done()
+        this.mpvCookies = null
         this.process = null
         this.socket = null
         this.ready = null

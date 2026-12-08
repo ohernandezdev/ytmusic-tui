@@ -556,6 +556,8 @@ export const es: Record<StringId, string> = {
   "login.neverSafariTui": "Nunca abre tus contraseñas guardadas ni el historial. Cerrar sesión las borra.",
   "login.notFound": "No se encontró el perfil {spec}: ejecuta ytm login (o ytm login --json) para ver los perfiles que ytm puede leer.",
   "login.readsKey": "Solo lee las cookies de youtube.com y google.com de ese navegador, con la clave que el navegador guarda para sus cookies.",
+  "login.busy": "no comprobable ahora",
+  "login.busyNote": "{browser} está abierto y ytm no puede comprobar su sesión ahora; puedes elegirlo igualmente.",
   "login.empty": "Ningún navegador de este equipo tiene una sesión de YouTube.",
   "login.emptyHelp": "Inicia sesión en una ventana nueva o usa un archivo cookies.txt.",
   "login.key.move": "Mover",

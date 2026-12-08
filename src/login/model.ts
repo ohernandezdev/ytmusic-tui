@@ -19,6 +19,8 @@ export interface Candidate {
   dir: string
   /** A YouTube sign-in in its cookies (SAPISID on .youtube.com); null when it can't be checked (Safari). */
   signedIn: boolean | null
+  /** The browser holds its cookie database (Firefox while it runs): whether it's signed in can't be told before a read. */
+  busy?: boolean
   /** yt-dlp can read its cookies here (not Chrome or Edge on Windows: app-bound encryption, yt-dlp#10927). */
   readable: boolean
   /** When it was last used (ms since the epoch; 0 unknown). */
@@ -38,8 +40,6 @@ export const pickable = (c: Candidate) => c.readable && c.signedIn !== false
 export const sourceLabel = (c: Candidate) => (c.name || c.profile ? `${BROWSER_LABEL[c.browser]} · ${c.name || c.profile}` : BROWSER_LABEL[c.browser])
 /** `Chrome · profile "Personal"`, the confirm step's source. */
 export const sourceLong = (c: Candidate) => (c.name || c.profile ? t("login.source", { browser: BROWSER_LABEL[c.browser], profile: c.name || c.profile }) : BROWSER_LABEL[c.browser])
-/** `chrome:Default`, what `--browser` takes (and `ytm login --json` prints). */
-export const browserSpec = (c: Candidate) => (c.profile ? `${c.browser}:${c.profile}` : c.browser)
 /** What yt-dlp's `--cookies-from-browser` gets: the browser and the profile's directory. */
 export const ytdlpArg = (c: Candidate) => (c.dir ? `${c.browser}:${c.dir}` : c.profile ? `${c.browser}:${c.profile}` : c.browser)
 
@@ -54,7 +54,8 @@ export function findCandidate(cs: Candidate[], spec: string): Candidate | undefi
   const mine = sortCandidates(cs.filter((c) => c.browser === browser))
   if (!profile) return mine.find(pickable) ?? mine[0]
   const p = profile.toLowerCase()
-  return mine.find((c) => c.profile.toLowerCase() === p || c.dir === profile) ?? mine.find((c) => c.name.toLowerCase() === p)
+  const byId = mine.filter((c) => profileId(c).toLowerCase() === p)
+  return mine.find((c) => c.profile.toLowerCase() === p || c.dir === profile) ?? (byId.length === 1 ? byId[0] : undefined) ?? mine.find((c) => c.name.toLowerCase() === p)
 }
 
 const rank = (c: Candidate) => (pickable(c) ? 0 : c.readable ? 1 : 2)
@@ -97,6 +98,9 @@ export function listWarnings(cs: Candidate[], tui = true): string[] {
   const out1 = cs.filter((c) => c.readable && c.signedIn === false)
   if (out1.length === 1) out.push(t(tui ? "login.signedOutOne" : "login.signedOutOneCli", { source: sourceLabel(out1[0]!) }))
   else if (out1.length > 1) out.push(t(tui ? "login.signedOutHelp" : "login.signedOutHelpCli"))
+  // A browser holding its database (Firefox while it runs): pickable, the read tells (N1).
+  const busy = [...new Set(cs.filter((c) => c.busy).map((c) => BROWSER_LABEL[c.browser]))]
+  if (busy.length) out.push(t("login.busyNote", { browser: busy.join(", ") }))
   return out
 }
 
@@ -157,7 +161,7 @@ export function cliList(cs: Candidate[], o: { color: boolean; window: boolean })
   const numW = String(sorted.filter(pickable).length + 2).length
   for (const c of sorted) {
     const ok = pickable(c)
-    const tag = c === last ? t("login.lastUsedCli") : !c.readable ? t("login.locked") : c.signedIn === false ? t("login.notSignedIn") : ""
+    const tag = c.busy ? t("login.busy") : c === last ? t("login.lastUsedCli") : !c.readable ? t("login.locked") : c.signedIn === false ? t("login.notSignedIn") : ""
     const num = ok ? String(choices.push({ kind: "profile", candidate: c })) : ""
     const row = `  ${num.padStart(numW)}  ${pad(BROWSER_LABEL[c.browser], bw)}  ${tag ? pad(c.name || c.profile, pw) + "  " + tag : c.name || c.profile}`.trimEnd()
     lines.push(ok ? row : SGR(o.color, "2", row))
@@ -185,12 +189,27 @@ export function yesNo(answer: string, byDefault: boolean): boolean {
   return ["y", "yes", "s", "si"].includes(a)
 }
 
+export type Shell = "posix" | "powershell" | "cmd"
+
 /**
- * A value as a shell takes it whole, never run (red-team: a profile named `$(…)` or `;…`):
- * as is when it's plain, else POSIX single quotes, or PowerShell's on Windows (`''` for a quote).
+ * A path as a shell takes it whole, never run (red-team: `$(…)`, `;`, backticks). POSIX: single
+ * quotes. PowerShell: single quotes, every quote doubled, the typographic ones (‘ ’ ‚ ‛) too, which
+ * PowerShell also takes as quotes (N3). cmd.exe: double quotes, where & | < > ^ are plain; null
+ * for what cmd can't hold quoted (" % !): such a value isn't printed as a command at all.
  */
-export function shellQuote(s: string, platform: string = process.platform): string {
+export function shellQuote(s: string, shell: Shell = process.platform === "win32" ? "powershell" : "posix"): string | null {
   if (/^[\w.:/@+,=-]+$/.test(s)) return s
-  if (platform === "win32") return `'${s.replace(/'/g, "''")}'`
-  return `'${s.replace(/'/g, `'\\''`)}'`
+  if (/[\0\r\n]/.test(s)) return null
+  if (shell === "posix") return `'${s.replace(/'/g, `'\\''`)}'`
+  if (shell === "powershell") return `'${s.replace(/['\u2018\u2019\u201a\u201b]/g, (q) => q + q)}'`
+  return /["%!]/.test(s) ? null : `"${s}"`
 }
+
+/**
+ * A profile's id for `--browser`, safe in any shell as is (N3: no free-form profile name in a
+ * printed command): its directory when that's [A-Za-z0-9._-] only, else the directory with every
+ * other character as `_`. findCandidate takes it back.
+ */
+export const profileId = (c: Candidate) => c.profile.replace(/[^A-Za-z0-9._-]/g, "_")
+/** `chrome:Default`, `chrome:Profile_2`: what `--browser` takes, safe unquoted. */
+export const safeSpec = (c: Candidate) => (c.profile ? `${c.browser}:${profileId(c)}` : c.browser)

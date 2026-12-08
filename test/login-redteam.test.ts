@@ -213,12 +213,13 @@ describe("H4: signing out leaves nothing of the session", () => {
     writeFileSync(join(runtimeDir(), "cookies.tools.txt"), "copy")
     const dead = join(cacheDir(), "login-window-dead")
     const mine = join(cacheDir(), "login-window-mine")
-    for (const [d, pid] of [[dead, 999_999_999], [mine, process.pid]] as const) {
-      mkdirSync(join(d, "Default"), { recursive: true })
-      writeFileSync(join(d, ".ytm-owner"), String(pid))
-    }
+    const { claim } = await import("../src/login/owner.ts")
+    for (const d of [dead, mine]) mkdirSync(join(d, "Default"), { recursive: true })
+    // An owner long gone (its socket never answers), and this process.
+    writeFileSync(join(dead, ".ytm-owner"), join(tmpdir(), "ytm-own-gone.sock"))
+    claim(mine)
     const { sweepWindowProfiles } = await import("../src/login/window.ts")
-    sweepWindowProfiles()
+    await sweepWindowProfiles()
     assert.equal(existsSync(dead), false, "a leftover window profile stayed")
     assert.equal(existsSync(mine), true, "a window in use was deleted")
     await auth.signOut()
@@ -250,19 +251,31 @@ describe("H5: a window's browser exits before its profile goes", () => {
 })
 
 describe("what ytm tells the user to paste, and the Windows file permissions", () => {
-  test("a profile name never runs in a shell (POSIX single quotes; PowerShell's on Windows)", async () => {
-    const { shellQuote } = await import("../src/login/model.ts")
+  test("a path never runs in a shell; a printed command names a profile by a safe id only (N3)", async () => {
+    const { shellQuote, safeSpec, findCandidate } = await import("../src/login/model.ts")
     const marker = join(tmpdir(), `ytm-pwned-${process.pid}`)
-    for (const v of ["chrome:Default", "chrome:Profile 2", `firefox:x.$(touch ${marker})`, "a'b; touch " + marker, "`touch " + marker + "`"]) {
-      assert.equal(execFileSync("sh", ["-c", `printf %s ${shellQuote(v, "linux")}`]).toString(), v)
+    for (const v of ["/home/you/cookies.txt", "/home/you/My Files/c.txt", `x.$(touch ${marker})`, "a'b; touch " + marker, "`touch " + marker + "`"]) {
+      assert.equal(execFileSync("sh", ["-c", `printf %s ${shellQuote(v, "posix")}`]).toString(), v)
     }
     assert.equal(existsSync(marker), false)
-    assert.equal(shellQuote("chrome:it's $(x)", "win32"), "'chrome:it''s $(x)'")
+    // PowerShell ends a string on a typographic quote too; cmd.exe can't quote " % !.
+    assert.equal(shellQuote("C:\\it's ‘x’ $(y)", "powershell"), "'C:\\it''s ‘‘x’’ $(y)'")
+    assert.equal(shellQuote("C:\\a & b | c", "cmd"), '"C:\\a & b | c"')
+    assert.equal(shellQuote("C:\\100%", "cmd"), null)
+    assert.equal(shellQuote('C:\\a"b', "cmd"), null)
+    // The profile's id: safe unquoted in any shell, and --browser takes it back.
+    const c = (profile: string) => ({ browser: "firefox" as const, profile, name: "n", dir: `/p/${profile}`, signedIn: true, readable: true, lastUsed: 0 })
+    const evil = c("x.$(rm -rf ~); ‘a’")
+    assert.match(safeSpec(evil), /^firefox:[A-Za-z0-9._-]+$/)
+    assert.equal(findCandidate([evil, c("Default")], safeSpec(evil)), evil)
+    assert.equal(safeSpec(c("Profile 2")), "firefox:Profile_2")
     const { cookieFinding } = await import("../src/repair.ts")
     const { saveCookieText, deleteCookies } = await import("../src/auth.ts")
     saveCookieText(".youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\tx\n", { kind: "file" })
     const f = await cookieFinding(() => Promise.reject(new Error("401")), () => Promise.resolve(200), "firefox:x.$(rm -rf ~)", async () => undefined)
-    assert.match(f!.fix, /--browser 'firefox:x\.\$\(rm -rf ~\)'$/)
+    assert.equal(f!.fix, "sign in again: ytm login")
+    const g = await cookieFinding(() => Promise.reject(new Error("401")), () => Promise.resolve(200), "chrome:Profile_2", async () => undefined)
+    assert.equal(g!.fix, "sign in again: ytm login --browser chrome:Profile_2")
     deleteCookies()
   })
 

@@ -214,8 +214,11 @@ export function deleteCookies(): void {
   gone(join(runtimeDir(), "cookies.tools.txt"))
 }
 
-/** Sign out, all of it: deleteCookies and every sign-in window profile left (none is in use then). */
+/**
+ * Sign out, all of it: deleteCookies, this process's sign-in window profiles and any a gone ytm
+ * left. A window another running ytm owns is its own (N5): that ytm deletes it when it closes.
+ */
 export async function signOut(): Promise<void> {
   deleteCookies()
-  ;(await import("./login/window.ts")).sweepWindowProfiles(true)
+  ;await (await import("./login/window.ts")).sweepWindowProfiles(true)
 }

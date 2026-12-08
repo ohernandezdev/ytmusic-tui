@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process"
 import { accessSync, constants, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { delimiter, dirname, join } from "node:path"
-import { cookiesPath, hasCookies } from "./config.ts"
+import { aclProblem, cookiesPath, hasCookies } from "./config.ts"
 import { assetFor, fetchOff, resolveTool, type Tool, TOOLS } from "./deps.ts"
 
 /**
@@ -219,6 +219,9 @@ export function checks(): Check[] {
     if (keys) result.push(check("keys", false, "panels: Ctrl+W then V/E/B/H/G (Alt+V… needs Option to act as Alt)", keys, true))
   }
   // Where the sign-in came from (ytm login): the browser and profile, ytm's window, or a file.
+  // Windows: signing in needs the cookie file to be the user's alone (icacls; red-team N4).
+  const acl = aclProblem()
+  if (acl) result.push(check("sign-in", false, `disabled: ${acl}`, "music plays signed out; ytm login needs icacls and whoami working", true))
   const from = sourceText(loginSource())
   result.push(hasCookies() ? check("cookies", true, `${cookiesPath()}${from ? ` (from ${from})` : ""}`) : check("account", false, "signed out", "music plays signed out; ytm login adds your library (optional)", true))
   // The text size is the terminal's (ytm can't change it): how to make it bigger in this one.

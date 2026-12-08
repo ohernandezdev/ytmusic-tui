@@ -15,6 +15,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { homedir } from "node:os"
 import { basename, join } from "node:path"
 import { findExecutable } from "../doctor.ts"
+import { claim, ownerOf } from "./owner.ts"
+import { restrictDirToUser } from "../config.ts"
 import { cacheDir } from "../paths.ts"
 import { openReadOnly } from "./detect.ts"
 import { BROWSER_LABEL, type BrowserId } from "./model.ts"
@@ -95,17 +97,16 @@ export function windowArgs(w: WindowBrowser, profile: string, platform = process
 }
 
 /** The window's profile dir: made empty and private (0700). Leftovers of earlier windows go first. */
-export function newWindowProfile(w: WindowBrowser): string {
+export async function newWindowProfile(w: WindowBrowser): Promise<string> {
   const parent = profileParent(w.exe)
   mkdirSync(parent, { recursive: true, mode: 0o700 })
-  sweepWindowProfiles()
+  await sweepWindowProfiles()
   const dir = mkdtempSync(join(parent, "login-window-"))
-  // Whose it is: a sweep from another ytm leaves it alone while this process lives.
-  writeFileSync(join(dir, OWNER), String(process.pid), { mode: 0o600 })
+  restrictDirToUser(dir)
+  // Whose it is (owner.ts): a sweep from another ytm leaves it alone while this process lives.
+  claim(dir)
   return dir
 }
-
-const OWNER = ".ytm-owner"
 
 /** Where window profiles may be: ytm's cache dir, and each snap's own dir. */
 function windowParents(): string[] {
@@ -119,22 +120,13 @@ function windowParents(): string[] {
   return out
 }
 
-const alive = (pid: number) => {
-  if (!pid || pid === process.pid) return pid === process.pid
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
-
 /**
  * Deletes the window profiles left behind (a crash, Windows holding the files): each holds a full
- * Google session under a key ytm chose (red-team H4). One a living ytm still uses stays, unless
- * `all` (sign out). Returns how many are left.
+ * Google session under a key ytm chose (red-team H4). A window another running ytm owns stays
+ * (N5: its owner is checked through owner.ts, not a pid that could be reused); this process's own
+ * go too when `mine` (sign out). Returns how many are left.
  */
-export function sweepWindowProfiles(all = false): number {
+export async function sweepWindowProfiles(mine = false): Promise<number> {
   let left = 0
   for (const parent of windowParents()) {
     let entries: string[] = []
@@ -145,13 +137,8 @@ export function sweepWindowProfiles(all = false): number {
     }
     for (const e of entries) {
       const dir = join(parent, e)
-      let owner = 0
-      try {
-        owner = Number(readFileSync(join(dir, OWNER), "utf8"))
-      } catch {
-        // No owner: a leftover.
-      }
-      if (!all && alive(owner)) continue
+      const owner = await ownerOf(dir)
+      if (owner === "alive" || (owner === "mine" && !mine)) continue
       dropWindowProfile(dir)
       if (existsSync(dir)) left++
     }
@@ -225,12 +212,12 @@ const line = (host: string, path: string, secure: boolean, httpOnly: boolean, ex
 
 /** Runs `read` on a cookie database opened read-only where it is (detect.ts: no copy). */
 async function openCopy<T>(db: string, read: (conn: import("node:sqlite").DatabaseSync) => T): Promise<T> {
-  const conn = await openReadOnly(db)
-  if (!conn) throw new Error("can't open the window's cookie database")
+  const open = await openReadOnly(db)
+  if (!open) throw new Error("can't open the window's cookie database")
   try {
-    return read(conn)
+    return read(open.conn)
   } finally {
-    conn.close()
+    open.conn.close()
   }
 }
 
