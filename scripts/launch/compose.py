@@ -70,16 +70,20 @@ def cover() -> None:
 
 
 def badge() -> None:
-    """The sidebar footer (font 30, 160×48 Desktop) in its 3 states, side by side, 1:1 px scale 0.85."""
-    W, H = 1600, 900
+    """The sidebar (font 30, 160×48 Desktop) in its 3 account states side by side: a clean region
+    inside the panel (no border, no partial frame), from the moods to "YT Music · Conectado", scaled
+    to fill 1600×900 with even 40 px margins. Signed out, the badge takes the mini waveform's rows
+    (the real app, QA r3 first run M3)."""
+    W, H, M = 1600, 900, 40
     canvas = Image.new("RGB", (W, H), BG)
-    tiles = [raw(f"badge-{n}").crop((40, 1580, 660, 2010)) for n in ("premium", "free", "signedout")]
-    gap = 40
-    k = (W - 2 * 50 - 2 * gap) / sum(t.width for t in tiles)
+    # Inside the sidebar's frame (x 60..636 at 3840×2400), from above Gaming to above its bottom edge.
+    tiles = [raw(f"badge-{n}").crop((72, 1035, 626, 1970)) for n in ("premium", "free", "signedout")]
+    k = (H - 2 * M) / tiles[0].height
     tiles = [t.resize((round(t.width * k), round(t.height * k)), Image.LANCZOS) for t in tiles]
-    x = (W - sum(t.width for t in tiles) - 2 * gap) // 2
+    gap = (W - 2 * M - sum(t.width for t in tiles)) // 2
+    x = M + (W - 2 * M - sum(t.width for t in tiles) - 2 * gap) // 2
     for t in tiles:
-        canvas.paste(t, (x, (H - t.height) // 2))
+        canvas.paste(t, (x, M))
         x += t.width + gap
     canvas.save(OUT / "04-account-badge.png", optimize=True)
 
