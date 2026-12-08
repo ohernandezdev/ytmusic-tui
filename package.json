@@ -41,7 +41,8 @@
   },
   "os": [
     "linux",
-    "darwin"
+    "darwin",
+    "win32"
   ],
   "publishConfig": {
     "access": "public"
@@ -66,7 +67,8 @@
     "check:images": "node scripts/resize-ghostty.ts",
     "release:check": "node scripts/release-check.ts",
     "deps:check": "node --test test/deps-manifest.test.ts",
-    "dogfood": "node scripts/dogfood/run.ts"
+    "dogfood": "node scripts/dogfood/run.ts",
+    "test:windows": "node scripts/test-windows.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

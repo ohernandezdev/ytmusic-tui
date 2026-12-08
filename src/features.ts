@@ -100,6 +100,7 @@ export class FeatureStore {
       const child = spawn(this.ffmpeg!, ["-loglevel", "error", "-t", String(SECONDS), "-i", url, "-ac", "1", "-ar", String(RATE), "-f", "s16le", "-"], {
         stdio: ["ignore", "pipe", "ignore"],
         env: toolEnv("ffmpeg", this.ffmpeg),
+        windowsHide: true,
       })
       // One buffer of the clip's size, filled in place (the daemon's memory budget: six decodes'
       // chunks plus their concatenated copies made a ~35 MB spike during a DJ mood).

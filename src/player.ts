@@ -1,11 +1,12 @@
 import { type ChildProcess, spawn } from "node:child_process"
-import { existsSync, rmSync } from "node:fs"
+import { existsSync } from "node:fs"
 import { connect, type Socket } from "node:net"
 import { join } from "node:path"
 import { caFile, jsRuntimes, toolPath } from "./deps.ts"
 import { findExecutable, toolHint } from "./doctor.ts"
 import { toolCookies } from "./config.ts"
-import { ipcDir, runtimeDir } from "./paths.ts"
+import { ipcDir, isPipe, removeSocket, runtimeDir } from "./paths.ts"
+import { KEY_MESSAGE } from "./mediakeys.ts"
 import { HLS_FORMAT } from "./stream.ts"
 
 export interface PlayerEvents {
@@ -18,6 +19,14 @@ export interface PlayerEvents {
 }
 
 let instances = 0
+
+/**
+ * Windows: mpv's SMTC session (the media keys, the flyout) maps next and previous to mpv's own
+ * playlist (osdep/win32/smtc.cpp: playlist-next / playlist-prev), and greys them out for a playlist
+ * of one. ytm keeps a short silent entry on each side of the song: mpv moving onto one is the key,
+ * sent to the daemon as the media key message (src/mediakeys.ts).
+ */
+const SENTINEL = "av://lavfi:anullsrc=d=0.05"
 
 /** mpv, spawned once and driven over its JSON IPC socket. */
 export class Player {
@@ -56,6 +65,9 @@ export class Player {
   private waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>()
   // end-file for a file we replaced says `stop`; only the loaded file's own end counts.
   private loadSerial = 0
+  /** Windows: the sentinel entries' playlist ids, and when the song last ended on its own. */
+  private sentinels = new Map<number, "prev" | "next">()
+  private eofAt = 0
   private closed = false
 
   private cookies: string | null
@@ -77,7 +89,7 @@ export class Player {
     this.ready = new Promise<void>((resolve, reject) => {
       const mpv = toolPath("mpv")
       if (!mpv) return reject(new Error(`mpv not found: ${toolHint("mpv")}`))
-      rmSync(this.socketPath, { force: true })
+      removeSocket(this.socketPath)
       const ytdlp = toolPath("yt-dlp")
       const raw = [`js-runtimes=${jsRuntimes()}`]
       // A copy: yt-dlp rewrites the file it's given (config.ts toolCookies).
@@ -106,10 +118,14 @@ export class Player {
       if (this.af) args.push(`--af=${this.af}`)
       // macOS and Windows: mpv takes the media keys unless told not to (Linux: the session bus does).
       if (!this.mediaKeys && process.platform !== "linux") args.push("--input-media-keys=no")
+      // Windows: the keys reach a windowless mpv through its SMTC session (osdep/win32/smtc.cpp),
+      // which plays and pauses mpv itself (ytm follows mpv's pause); its next/previous move mpv's
+      // own playlist, which ytm doesn't use (docs/PLATFORMS.md W7).
+      if (!this.mediaKeys && process.platform === "win32") args.push("--media-controls=no")
       // QA r3 first run H1: on Linux mpv dies with the daemon even when it's killed (SIGKILL, a
       // crash): util-linux's setpriv sets its parent-death signal, then runs mpv itself (same pid).
       const setpriv = process.platform === "linux" ? (findExecutable("setpriv") ?? ["/usr/bin/setpriv", "/bin/setpriv"].find((f) => existsSync(f)) ?? null) : null
-      const child = setpriv ? spawn(setpriv, ["--pdeathsig", "TERM", "--", mpv, ...args], { stdio: "ignore" }) : spawn(mpv, args, { stdio: "ignore" })
+      const child = setpriv ? spawn(setpriv, ["--pdeathsig", "TERM", "--", mpv, ...args], { stdio: "ignore" }) : spawn(mpv, args, { stdio: "ignore", windowsHide: true })
       this.process = child
       // mpv never outlives this process, even when it crashes.
       const reap = () => child.kill("SIGKILL")
@@ -128,7 +144,8 @@ export class Player {
       const started = Date.now()
       const attempt = () => {
         if (this.closed) return reject(new Error("closed"))
-        if (!existsSync(this.socketPath)) {
+        // A named pipe (Windows) can't be stat'ed: connecting is the test, retried below.
+        if (!isPipe(this.socketPath) && !existsSync(this.socketPath)) {
           if (Date.now() - started > 5000) return reject(new Error("mpv did not start"))
           setTimeout(attempt, 20)
           return
@@ -145,7 +162,9 @@ export class Player {
         })
         socket.on("data", (chunk: string) => this.read(chunk))
         socket.on("error", () => {
-          if (!this.socket) setTimeout(attempt, 20)
+          if (this.socket) return
+          if (Date.now() - started > 5000) reject(new Error("mpv did not start"))
+          else setTimeout(attempt, 20)
         })
       }
       attempt()
@@ -212,14 +231,23 @@ export class Player {
         this.events.onChange()
         return
       }
-      case "start-file":
+      case "start-file": {
+        const sentinel = this.sentinels.get(message.playlist_entry_id)
+        if (sentinel) {
+          // After the song's own end mpv just moves on: the daemon's end-of-track already did.
+          if (performance.now() - this.eofAt > 2000) this.events.onMessage?.([KEY_MESSAGE, sentinel])
+          return
+        }
         this.awaitingStart = false
         return
+      }
       case "client-message":
         if (Array.isArray(message.args)) this.events.onMessage?.(message.args.map(String))
         return
       case "end-file": {
         const reason = message.reason
+        if (this.sentinels.has(message.playlist_entry_id)) return
+        if (reason === "eof") this.eofAt = performance.now()
         if (this.awaitingStart) return
         if (reason === "eof" || reason === "error") {
           this.loading = false
@@ -278,6 +306,17 @@ export class Player {
     await this.send(["set_property", "force-media-title", title]).catch(() => undefined)
     await this.send(["loadfile", url, "replace"])
     await this.send(["set_property", "pause", false])
+    if (process.platform === "win32" && this.mediaKeys) await this.addSentinels()
+  }
+
+  /** Windows: the silent entries before and after the song that stand for previous and next. */
+  private async addSentinels(): Promise<void> {
+    this.sentinels.clear()
+    const id = (r: unknown) => (r as { playlist_entry_id?: number } | null)?.playlist_entry_id
+    const next = id(await this.send(["loadfile", SENTINEL, "append"]).catch(() => null))
+    const prev = id(await this.send(["loadfile", SENTINEL, "insert-at", 0]).catch(() => null))
+    if (next) this.sentinels.set(next, "next")
+    if (prev) this.sentinels.set(prev, "prev")
   }
 
   async stop(): Promise<void> {
@@ -325,6 +364,8 @@ export class Player {
     if (!this.socket) return
     for (const command of commands) await this.send(command).catch(() => undefined)
     if (process.platform !== "linux") await this.send(["set_property", "input-media-keys", takeKeys]).catch(() => undefined)
+    // Windows: mpv's own SMTC session (the media flyout and the keys) follows the setting too.
+    if (process.platform === "win32") await this.send(["set_property", "media-controls", takeKeys]).catch(() => undefined)
   }
 
   async setVolume(volume: number): Promise<void> {
@@ -357,6 +398,6 @@ export class Player {
     }
     this.socket?.destroy()
     this.socket = null
-    rmSync(this.socketPath, { force: true })
+    removeSocket(this.socketPath)
   }
 }

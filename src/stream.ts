@@ -117,7 +117,7 @@ export class Streams {
     if (this.cookies) args.push("--cookies", toolCookies(this.cookies, runtimeDir()))
     args.push(`https://music.youtube.com/watch?v=${id}`)
     return new Promise((resolve, reject) => {
-      execFile(ytdlp, args, { timeout: 30_000, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+      execFile(ytdlp, args, { timeout: 30_000, maxBuffer: 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
         const url = String(stdout).split("\n").find((line) => line.startsWith("http"))
         if (url) return resolve(url.trim())
         const reason = String(stderr).split("\n").find((line) => line.startsWith("ERROR:"))

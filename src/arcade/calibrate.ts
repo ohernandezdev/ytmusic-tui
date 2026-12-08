@@ -6,9 +6,8 @@
  */
 import { spawn } from "node:child_process"
 import { connect, type Socket } from "node:net"
-import { rmSync } from "node:fs"
 import { join } from "node:path"
-import { runtimeDir } from "../paths.ts"
+import { PIPE_DIR, removeSocket, runtimeDir } from "../paths.ts"
 import { toolPath } from "../deps.ts"
 import { offsetFromTaps } from "./game.ts"
 import { saveArcadeSettings } from "./store.ts"
@@ -38,10 +37,11 @@ export async function calibrate(io: CalibrateIo = { input: process.stdin, output
     out("mpv not found: ytm doctor says how to install it.\n")
     return 1
   }
-  const sock = join(runtimeDir(), `ytm-calibrate-${process.pid}.sock`)
-  rmSync(sock, { force: true })
+  // Windows: a named pipe (mpv's --input-ipc-server takes its name; nothing to remove).
+  const sock = process.platform === "win32" ? `${PIPE_DIR}ytm-calibrate-${process.pid}` : join(runtimeDir(), `ytm-calibrate-${process.pid}.sock`)
+  removeSocket(sock)
   const volume = io.volume ?? Number(process.env.YTM_CALIBRATE_VOLUME ?? 80)
-  const child = spawn(mpv, ["--no-config", "--no-video", "--no-terminal", "--idle=no", `--volume=${volume}`, `--input-ipc-server=${sock}`, `av://lavfi:${CLICK_GRAPH}`], { stdio: "ignore" })
+  const child = spawn(mpv, ["--no-config", "--no-video", "--no-terminal", "--idle=no", `--volume=${volume}`, `--input-ipc-server=${sock}`, `av://lavfi:${CLICK_GRAPH}`], { stdio: "ignore", windowsHide: true })
   const reap = () => child.kill("SIGKILL")
   process.once("exit", reap)
   let ended = false
@@ -129,7 +129,7 @@ export async function calibrate(io: CalibrateIo = { input: process.stdin, output
   io.input.pause?.()
   ipc.destroy()
   reap()
-  rmSync(sock, { force: true })
+  removeSocket(sock)
   out("\n")
   if (aborted) {
     out("Calibration stopped; nothing saved.\n")

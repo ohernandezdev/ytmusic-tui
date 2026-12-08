@@ -186,7 +186,7 @@ export class IconImages {
     writeFileSync(src, svg)
     try {
       const rgba = await new Promise<Buffer>((resolve, reject) => {
-        const child = spawn(this.ffmpeg!, ["-loglevel", "error", "-i", src, "-f", "rawvideo", "-pix_fmt", "rgba", "-"], { stdio: ["ignore", "pipe", "ignore"] })
+        const child = spawn(this.ffmpeg!, ["-loglevel", "error", "-i", src, "-f", "rawvideo", "-pix_fmt", "rgba", "-"], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true })
         const chunks: Buffer[] = []
         child.stdout!.on("data", (c: Buffer) => chunks.push(c))
         child.on("error", reject)

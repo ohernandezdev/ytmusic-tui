@@ -4,7 +4,7 @@ import { connect } from "node:net"
 import { basename, join } from "node:path"
 import { setFlagsFromString } from "node:v8"
 import { findExecutable } from "./doctor.ts"
-import { socketPath } from "./paths.ts"
+import { isPipe, socketPath } from "./paths.ts"
 
 /** V8 favors memory over speed in the TUI (not allowed in NODE_OPTIONS: a flag on the command line). */
 const TUI_SIZE_FLAG = "--optimize-for-size"
@@ -37,10 +37,10 @@ export function capTui(): void {
  */
 export const DAEMON_MALLOC = { MALLOC_MMAP_THRESHOLD_: "65536", MALLOC_ARENA_MAX: "2" }
 
-/** Whether something answers on the daemon's socket. */
+/** Whether something answers on the daemon's socket (a named pipe on Windows: nothing to stat). */
 export function daemonAlive(path = socketPath()): Promise<boolean> {
   return new Promise((resolve) => {
-    if (!existsSync(path)) return resolve(false)
+    if (!isPipe(path) && !existsSync(path)) return resolve(false)
     const socket = connect(path)
     socket.once("connect", () => {
       socket.destroy()

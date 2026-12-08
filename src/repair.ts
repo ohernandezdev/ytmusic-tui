@@ -10,8 +10,8 @@ import { connect } from "node:net"
 import { join, resolve } from "node:path"
 import { hasCookies, toolCookies } from "./config.ts"
 import { binDir, DepsError, systemHint, type Tool, ensureTools, forgetResolved, installDir, removeInstall, jsRuntimes, progressPrinter, resolveTool, TOOLS, toolPath, verifyManaged } from "./deps.ts"
-import { packageManager } from "./doctor.ts"
-import { ipcDir, pickRuntimeDir, runtimeCandidates, runtimeDir } from "./paths.ts"
+import { findExecutable, packageManager } from "./doctor.ts"
+import { ipcDir, isPipe, PIPE_DIR, pickRuntimeDir, removeSocket, runtimeCandidates, runtimeDir } from "./paths.ts"
 
 export interface Finding {
   id: "cookies" | "orphan" | "extra-daemon" | "foreign-daemon" | "deps" | "deps-system"
@@ -56,6 +56,18 @@ export function pidsWithArg(arg: string, platform = process.platform): number[] 
     }
     return out
   }
+  if (platform === "win32") {
+    // No ps: CIM's Win32_Process has every process's command line (this user's; others' are empty).
+    // A network logon (ssh) gets "Access denied" from WMI as a standard user: then nothing is found,
+    // and callers rely on the pipe itself (a listed pipe has its mpv behind it: stopMpv).
+    const script = "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }"
+    const ps = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8", windowsHide: true, timeout: 15_000 })
+    for (const line of String(ps.stdout ?? "").split(/\r?\n/)) {
+      const m = /^(\d+)\t(.*)$/.exec(line)
+      if (m && m[2]!.split(/\s+/).map((w) => w.replace(/^"|"$/g, "")).includes(arg)) out.push(Number(m[1]))
+    }
+    return out
+  }
   // platform-ok: BSD (macOS) and GNU ps both take -A -o pid=,command= (Linux reads /proc above).
   const ps = spawnSync("ps", ["-A", "-o", "pid=,command="], { encoding: "utf8" })
   for (const line of String(ps.stdout ?? "").split("\n")) {
@@ -74,8 +86,12 @@ export const mpvBehind = (socket: string) => pidsWithArg(`--input-ipc-server=${s
  * left; only then is the socket removed. True when an mpv was running.
  */
 export async function stopMpv(socket: string): Promise<boolean> {
-  const pids = mpvBehind(socket)
-  if (pids.length) {
+  // A named pipe (Windows) exists only while its mpv listens: one that's listed has an mpv to stop,
+  // found without asking WMI for command lines (slow, and denied to a standard user over ssh).
+  const pipe = isPipe(socket)
+  const pids = pipe ? [] : mpvBehind(socket)
+  const running = pids.length > 0 || pipe
+  if (running) {
     await new Promise<void>((done) => {
       const c = connect(socket)
       const end = () => {
@@ -91,8 +107,9 @@ export async function stopMpv(socket: string): Promise<boolean> {
       c.once("close", end)
       c.once("error", end)
     })
-    for (let i = 0; i < 20 && mpvBehind(socket).length; i++) await new Promise((r) => setTimeout(r, 50))
-    for (const pid of mpvBehind(socket)) {
+    const gone = () => (pipe ? !pipeListed(socket) : !mpvBehind(socket).length)
+    for (let i = 0; i < 20 && !gone(); i++) await new Promise((r) => setTimeout(r, 50))
+    for (const pid of pipe ? [] : mpvBehind(socket)) {
       try {
         process.kill(pid, "SIGTERM")
       } catch {
@@ -100,8 +117,17 @@ export async function stopMpv(socket: string): Promise<boolean> {
       }
     }
   }
-  rmSync(socket, { force: true })
-  return pids.length > 0
+  removeSocket(socket)
+  return running
+}
+
+/** Whether a named pipe is still listed (its server still runs). */
+function pipeListed(path: string): boolean {
+  try {
+    return readdirSync(PIPE_DIR).includes(path.slice(PIPE_DIR.length))
+  } catch {
+    return false
+  }
 }
 
 /** mpv IPC sockets (ytm-<pid>[-n].sock) in these dirs whose daemon is gone. */
@@ -139,8 +165,9 @@ export function orphans(dir = runtimeDir(), ipc = ipcDir("ytm-0.sock")): Finding
   if (existsSync(sock) && !alive(pid)) out.push({ id: "orphan", text: `a socket with no daemon behind it: ${sock}`, fix: "remove it", apply: () => rmSync(sock, { force: true }) })
   for (const path of straySockets([dir, ipc])) {
     // An mpv still behind it is still playing: stopped first, never cut off from its socket.
-    if (mpvBehind(path).length) out.push({ id: "orphan", text: `an mpv still playing whose daemon is gone (pid ${mpvBehind(path).join(", ")}): ${path}`, fix: "stop it", apply: async () => void (await stopMpv(path)) })
-    else out.push({ id: "orphan", text: `an mpv socket whose daemon is gone: ${path}`, fix: "remove it", apply: () => rmSync(path, { force: true }) })
+    const pids = isPipe(path) ? [] : mpvBehind(path)
+    if (pids.length || isPipe(path)) out.push({ id: "orphan", text: `an mpv still playing whose daemon is gone${pids.length ? ` (pid ${pids.join(", ")})` : ""}: ${path}`, fix: "stop it", apply: async () => void (await stopMpv(path)) })
+    else out.push({ id: "orphan", text: `an mpv socket whose daemon is gone: ${path}`, fix: "remove it", apply: () => removeSocket(path) })
   }
   return out
 }
@@ -227,7 +254,7 @@ export function streamStatus(cookies: string, id = "4D7u5KF7SP8"): Promise<numbe
   const ytdlp = toolPath("yt-dlp")
   if (!ytdlp) return Promise.resolve(0)
   return new Promise((done) => {
-    execFile(ytdlp, ["-f", "234/bestaudio[protocol^=m3u8]/bestaudio", "-g", "--js-runtimes", jsRuntimes(), "--no-warnings", "--cookies", toolCookies(cookies, runtimeDir()), `https://music.youtube.com/watch?v=${id}`], { timeout: 45_000 }, (error, stdout, stderr) => {
+    execFile(ytdlp, ["-f", "234/bestaudio[protocol^=m3u8]/bestaudio", "-g", "--js-runtimes", jsRuntimes(), "--no-warnings", "--cookies", toolCookies(cookies, runtimeDir()), `https://music.youtube.com/watch?v=${id}`], { timeout: 45_000, windowsHide: true }, (error, stdout, stderr) => {
       const url = String(stdout).split("\n").find((l) => l.startsWith("http"))
       if (!url) return done(/403|forbidden/i.test(String(stderr)) ? 403 : /401|sign in/i.test(String(stderr)) ? 401 : 0)
       fetch(url, { headers: { Range: "bytes=0-1023" } })
@@ -242,7 +269,9 @@ export function streamStatus(cookies: string, id = "4D7u5KF7SP8"): Promise<numbe
 }
 
 /** The system's install command for a tool, as `ytm doctor --fix` runs it (no second prompt). */
-export function systemInstall(tool: string, pm = packageManager()): string | null {
+export function systemInstall(tool: string, pm = packageManager(), hasScoop = () => findExecutable("scoop") !== null): string | null {
+  // Windows: scoop when the user has it (per user, no admin); its yt-dlp bundles yt-dlp-ejs.
+  if (pm === "scoop") return hasScoop() ? `scoop install ${tool}` : null
   if (tool === "yt-dlp") return pm === "brew" ? "brew install yt-dlp" : null
   const pkg = tool === "ffmpeg" && pm === "dnf" ? "ffmpeg-free" : tool
   if (pm === "apt") return `sudo apt-get install -y ${pkg}`

@@ -209,7 +209,7 @@ export class Art {
           "-frames:v", "1",
           "-f", "rawvideo", "-pix_fmt", "rgba", "-",
         ],
-        { stdio: ["ignore", "pipe", "ignore"], env: toolEnv("ffmpeg", this.ffmpeg) },
+        { stdio: ["ignore", "pipe", "ignore"], env: toolEnv("ffmpeg", this.ffmpeg), windowsHide: true },
       )
       const chunks: Buffer[] = []
       const timer = setTimeout(() => child.kill("SIGKILL"), 20_000)

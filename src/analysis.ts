@@ -130,6 +130,8 @@ export class Pcm {
     const child = spawn(this.ffmpeg, ["-loglevel", "error", ...http, ...seek, "-i", this.url, "-ac", "1", "-ar", String(RATE), "-f", "s16le", "-"], {
       stdio: ["ignore", "pipe", "pipe"],
       env: toolEnv("ffmpeg", this.ffmpeg),
+      // Windows: the daemon has no console, so a console tool would open a window of its own.
+      windowsHide: true,
     })
     this.process = child
     child.stdout!.on("data", (chunk: Buffer) => {

@@ -15,7 +15,7 @@ import { FeatureStore } from "./features.ts"
 import { callOf, KEY_MESSAGE, keyBindings, mediaKeysEnabled } from "./mediakeys.ts"
 import { dedupeKey, findMood, firstWithinCap, isMix, type Mood, MOOD_BUDGET_MS, MOODS, resolveMood, withinCap } from "./moods.ts"
 import type { MediaHost, MediaState, Mpris } from "./mpris.ts"
-import { pidPath, socketPath, stateDir } from "./paths.ts"
+import { isPipe, pidPath, removeSocket, socketPath, stateDir } from "./paths.ts"
 import { classify, decide, locksAgents } from "./policy.ts"
 import { Player } from "./player.ts"
 import { readLines, RpcError, send } from "./rpc.ts"
@@ -46,7 +46,7 @@ const POLICY_CODES: Record<string, number> = { "dj-off": -32001, "user-asked-req
 export async function runDaemon(): Promise<number> {
   const path = socketPath()
   if (await daemonAlive(path)) return 0
-  rmSync(path, { force: true })
+  removeSocket(path)
   // QA r3 first run H1: an mpv a killed daemon left playing stops before this one starts its own
   // (R in the player, `ytm stop`, any command that starts the daemon).
   const { stopStrayMpv } = await import("./repair.ts")
@@ -55,7 +55,9 @@ export async function runDaemon(): Promise<number> {
   await daemon.listen(path)
   writeFileSync(pidPath(), `${process.pid}\n`, { mode: 0o600 })
   daemon.ready()
-  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(signal, () => daemon.shutdown())
+  // Windows delivers no SIGTERM (`kill` there terminates): ytm stops it with the quit RPC; SIGBREAK
+  // is Ctrl+Break in a console that runs it in the foreground (`ytm daemon`).
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP", ...(process.platform === "win32" ? (["SIGBREAK"] as const) : [])] as const) process.once(signal, () => daemon.shutdown())
   process.on("uncaughtException", (error) => {
     log(`uncaught: ${error.stack ?? error}`)
   })
@@ -289,7 +291,8 @@ class Daemon {
     return new Promise((resolve, reject) => {
       this.server.once("error", reject)
       this.server.listen(path, () => {
-        chmodSync(path, 0o600)
+        // A named pipe has no mode: its default DACL lets only this user (and SYSTEM, admins) write.
+        if (!isPipe(path)) chmodSync(path, 0o600)
         resolve()
       })
     })
@@ -1543,7 +1546,7 @@ class Daemon {
     this.pcm.keep(new Set())
     for (const socket of this.clients) socket.destroy()
     this.server.close()
-    rmSync(socketPath(), { force: true })
+    removeSocket(socketPath())
     try {
       if (readFileSync(pidPath(), "utf8").trim() === String(process.pid)) rmSync(pidPath(), { force: true })
     } catch {

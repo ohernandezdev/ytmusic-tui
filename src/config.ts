@@ -1,10 +1,11 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { guardRoot } from "./paths.ts"
+import { appData, guardRoot } from "./paths.ts"
 
+/** `${XDG_CONFIG_HOME:-~/.config}/ytm`; Windows: `%APPDATA%\ytm` (roams with the account). */
 export function configDir(): string {
-  const base = process.env.XDG_CONFIG_HOME || join(homedir(), ".config")
+  const base = process.env.XDG_CONFIG_HOME || (process.platform === "win32" ? appData() : join(homedir(), ".config"))
   return guardRoot(join(base, "ytm"))
 }
 
