@@ -49,6 +49,9 @@ export function devLoginState(name: string): LoginState | null {
       return list(MANY, { query: "safari", searchFocused: true, lastKey: Date.now(), selected: 0 })
     case "list-windows":
       return list(WINDOWS, { windowBrowser: "Firefox" })
+    case "list-busy":
+      // Firefox open: its database locked, its sign-in can't be checked before the read.
+      return list(LINUX.map((x) => (x.browser === "firefox" ? { ...x, signedIn: null, busy: true } : x)))
     case "list-empty":
       return list([], { selected: 0 })
     case "confirm":
@@ -77,7 +80,7 @@ export function devLoginState(name: string): LoginState | null {
   return null
 }
 
-export const DEV_LOGIN_STATES = ["detecting", "list", "list-second", "list-file", "list-many", "list-search", "list-nomatch", "list-windows", "list-empty", "confirm", "confirm-mac", "confirm-keyring", "confirm-windows", "reading", "window", "window-waiting", "not-signed-in", "error", "file", "window-error"]
+export const DEV_LOGIN_STATES = ["detecting", "list", "list-second", "list-file", "list-many", "list-search", "list-nomatch", "list-windows", "list-busy", "list-empty", "confirm", "confirm-mac", "confirm-keyring", "confirm-windows", "reading", "window", "window-waiting", "not-signed-in", "error", "file", "window-error"]
 
 /**
  * `ytm dev login-cli <name>`: what `ytm login` prints for a made-up computer, the answers typed

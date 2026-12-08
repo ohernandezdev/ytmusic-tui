@@ -7,7 +7,7 @@
  * and X server it starts is closed.
  */
 import { execFileSync } from "node:child_process"
-import { mkdirSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { build, demoEnv, MAIN, ROOT } from "./demo-env.ts"
 import { ghosttyShot } from "./ghostty.ts"
@@ -39,6 +39,7 @@ const TUI: Shot[] = [
   ["list-search", "Search: \"work\""],
   ["list-nomatch", "Search: no matches"],
   ["list-windows", "Windows: Chrome and Edge locked"],
+  ["list-busy", "Firefox open: can't check now"],
   ["list-empty", "Nothing found"],
   ["confirm", "Confirm (Linux)"],
   ["confirm-mac", "Confirm (macOS): the Keychain line"],
@@ -55,6 +56,11 @@ const TUI: Shot[] = [
 TUI.push(
   ...["list", "list-windows", "confirm-mac", "window", "list-many"].map((state) => ({ name: `tui-${state}-es`, state, lang: "es" as const, cols: 160, rows: 48, caption: `${state} (ES)` })),
   { name: "tui-list-mobile-en", state: "list", lang: "en", cols: 56, rows: 28, caption: "Mobile 56×28: the whole screen" },
+  { name: "tui-list-busy-es", state: "list-busy", lang: "es", cols: 160, rows: 48, caption: "Firefox open (ES)" },
+  { name: "tui-list-busy-mobile-en", state: "list-busy", lang: "en", cols: 56, rows: 28, caption: "Firefox open, Mobile 56×28" },
+  { name: "tui-list-busy-mobile-es", state: "list-busy", lang: "es", cols: 56, rows: 28, caption: "Firefox open, Mobile 56×28 (ES)" },
+  { name: "tui-list-busy-ptyxis-en", state: "list-busy", lang: "en", cols: 160, rows: 48, terminal: "ptyxis", caption: "Firefox open, Ptyxis" },
+  { name: "tui-list-busy-ptyxis-es", state: "list-busy", lang: "es", cols: 160, rows: 48, terminal: "ptyxis", caption: "Firefox open, Ptyxis (ES)" },
   { name: "tui-confirm-mobile-es", state: "confirm", lang: "es", cols: 56, rows: 28, caption: "Mobile 56×28 (ES)" },
   { name: "tui-list-tablet-en", state: "list-many", lang: "en", cols: 81, rows: 22, caption: "Tablet 81×22: 10 profiles" },
   { name: "tui-list-ptyxis-en", state: "list", lang: "en", cols: 160, rows: 48, terminal: "ptyxis", caption: "Ptyxis (no images)" },
@@ -201,6 +207,8 @@ try {
   await cleanup()
   rmSync(tmp, { recursive: true, force: true })
 }
-contact(tuiDone, 3, join(out, "sheet-tui.png"))
-contact(cliDone, 2, join(out, "sheet-cli.png"))
+// Every shot on disk (a partial run, `login-sheet.ts <dir> <names…>`, keeps the whole sheet).
+const onDisk = (shots: Shot[]) => shots.filter((s) => existsSync(join(out, `${s.name}.png`))).map((s) => ({ file: join(out, `${s.name}.png`), caption: s.caption }))
+contact(onDisk(TUI), 3, join(out, "sheet-tui.png"))
+contact(onDisk(CLI), 2, join(out, "sheet-cli.png"))
 process.exit(0)
