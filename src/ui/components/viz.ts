@@ -269,7 +269,7 @@ export function terrainMesh(
   W: number,
   H: number,
   motion: TerrainMotion,
-  density: { colMin: number; rowMin: number; rows: number; flatDepth: boolean; top?: number; horizon?: number },
+  density: { colMin: number; rowMin: number; rows: number; flatDepth: boolean; top?: number; horizon?: number; sub?: number },
   seg: (x0: number, y0: number, x1: number, y1: number, level: number, sky: Float32Array) => void,
 ): Float32Array {
   const p = { motion }
@@ -354,8 +354,8 @@ export function terrainMesh(
   // most of the terrain's cost at 250×80).
   const nx = 2 * ncol + 1
   let prev: { z: number; px: Float64Array; py: Float64Array } | null = null
-  const fineX = new Float64Array(nx * 3 + 1)
-  const fineY = new Float64Array(nx * 3 + 1)
+  const fineX = new Float64Array(nx * Math.max(3, density.sub ?? 3) + 1)
+  const fineY = new Float64Array(nx * Math.max(3, density.sub ?? 3) + 1)
   for (const z of rowsZ) {
     const colGap = (f * dx) / z
     let cstride = 1
@@ -381,7 +381,8 @@ export function terrainMesh(
     const level = (z - Z0) / (ZF - Z0)
     // The cross line, fine-sampled between columns where the mountains curve.
     let len = 0
-    const per = z > ZM ? 3 : 1
+    // `sub` samples per column on the mountains (3; a still far bigger than the TUI's image wants more).
+    const per = z > ZM ? (density.sub ?? 3) : 1
     for (let i = 0; i < nx - 1; i++) {
       const x0 = (i - ncol) * dx
       for (let k = 0; k < per; k++) {

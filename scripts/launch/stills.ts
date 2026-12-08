@@ -3,15 +3,16 @@
  * - badge-{premium,free,signedout}: Desktop (160×48, font 20) where the sidebar's footer shows the
  *   account badge: the demo account as Premium and as Free, and signed out (no demo);
  * - images: Desktop at 160×48 with the terrain visualizer (covers, thumbnails, icons: kitty images);
- * - cover: Now Playing and the visualizer at 120×33 (the cover's source frames);
+ * - cover-np, cover-viz: Now Playing and the visualizer at 120×33 (the 1500×600 cover's frames);
+ * - cover-card: Now Playing at 120×33 with MEUTE - Reset (the 3000×1200 cover's card, at 1:1);
  * - term-{ghostty,ptyxis,xterm}: ytm at 120×36 in each terminal (the 2×2 grid; xterm.js is
  *   captured by xtermjs-shot.ts).
- * Every capture plays an NCS release at volume 0 (no audio here). compose.py makes the PNGs.
+ * Every capture plays an NCS release (cover-card: Reset) at volume 0 (no audio here). compose.py makes the PNGs.
  */
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 import { ghosttyShot } from "../ghostty.ts"
-import { build, MAIN, master, now, openStage, playNcs, sleep, type StageOptions } from "./stage.ts"
+import { build, MAIN, master, now, openStage, playNcs, playSong, sleep, type SongKey, type StageOptions } from "./stage.ts"
 
 const DIR = master("stills")
 mkdirSync(DIR, { recursive: true })
@@ -19,11 +20,12 @@ const only = process.argv.slice(2)
 const want = (n: string) => !only.length || only.some((o) => n.startsWith(o))
 const TRACK = "DY7XljLkjJ4" // Elektronomia - Sky High (NCS)
 
-async function shot(name: string, o: StageOptions, cols: number, rows: number, before: string[][] = [], screen: [number, number] = [2560, 1600], fontSize = 20, seek = 70, after: string[][] = []): Promise<void> {
+async function shot(name: string, o: StageOptions, cols: number, rows: number, before: string[][] = [], screen: [number, number] = [2560, 1600], fontSize = 20, seek = 70, after: string[][] = [], song?: SongKey): Promise<void> {
   const s = await openStage(`still-${name}`, { ...o, screen })
   try {
     s.ytm("daemon", "--detach")
-    await playNcs(s, TRACK, seek)
+    if (song) await playSong(s, song, seek)
+    else await playNcs(s, TRACK, seek)
     for (const b of before) s.ytm(...b)
     await s.ghostty([process.execPath, MAIN], { cols, rows, fontSize })
     await sleep(10_000)
@@ -43,6 +45,8 @@ if (want("badge-free")) await shot("badge-free", { demo: true, tier: "free" }, 1
 if (want("badge-signedout")) await shot("badge-signedout", {}, 160, 48, [], [3840, 2400], 30)
 if (want("images")) await shot("images", { demo: true, tier: "premium" }, 160, 48, [["viz", "terrain"]])
 if (want("cover-np")) await shot("cover-np", { demo: true, tier: "premium" }, 120, 33, [], [1920, 1080])
+// The 3000×1200 cover's card: MEUTE - Reset (the videos' song and art), at 1:1 on the cover (compose.py).
+if (want("cover-card")) await shot("cover-card", { demo: true, tier: "premium" }, 120, 33, [], [1920, 1080], 20, 70, [], "reset")
 if (want("cover-viz")) await shot("cover-viz", { demo: true, tier: "premium" }, 120, 33, [["viz", "terrain"]], [1920, 1080])
 // The README's row: Mobile (56×28) and two other themes at 120×33.
 if (want("readme-mobile")) await shot("readme-mobile", { demo: true, tier: "premium" }, 56, 28, [], [1920, 1080])

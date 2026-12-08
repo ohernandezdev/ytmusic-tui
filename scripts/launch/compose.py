@@ -1,9 +1,10 @@
 """The launch stills from the raw captures in ~/Videos/ytm-launch/masters/stills (stills.ts):
 
-  python3 scripts/launch/compose.py
+  python3 scripts/launch/compose.py           # all
+  python3 scripts/launch/compose.py cover     # only some (cover, badge, images, terminals, readme)
 
-01-cover.png (1500×600), 04-account-badge.png, 08-real-images.png and 09-terminals.png (1600×900),
-all on ytm's own background, nothing upscaled except where noted. Needs Pillow.
+01-cover.png (3000×1200), 04-account-badge.png, 08-real-images.png and 09-terminals.png (1600×900),
+all on ytm's own background, nothing upscaled except where noted. Needs Pillow; the cover needs cover-terrain.ts first.
 """
 
 from pathlib import Path
@@ -31,32 +32,38 @@ def fit(im: Image.Image, w: int, h: int) -> Image.Image:
 
 
 def cover() -> None:
-    """5:2: the terrain visualizer full screen as the backdrop, a large "ytm", the Now Playing card."""
-    W, H = 1500, 600
-    terrain = raw("hero-terrain")  # 1920×1080, the hero's full-screen terrain frame
-    # Inside the full-screen frame's border.
-    band = terrain.crop((20, 200, 1900, 952)).resize((W, H), Image.LANCZOS)
-    canvas = Image.blend(Image.new("RGB", (W, H), BG), band, 0.55)
-    # The Now Playing card: cover art, title, the mini visualizer and the transport (cover-np, 120×33).
-    np = raw("cover-np").crop((200, 112, 1114, 1010))
-    card = fit(np, 470, 462)
-    cx, cy = W - 150 - card.width, (H - card.height) // 2
+    """3000×1200 (5:2), every layer at that size, nothing scaled: ytm's terrain rendered at the cover's
+    size (cover-terrain.ts) as the backdrop, a large "ytm" set in the font at its size, the Now
+    Playing card (MEUTE - Reset) from a 120×33 Ghostty capture at 1:1. The old 1500×600 cover was the
+    terminal's ×5 upscale of a 377 px terrain image, scaled again: stair-stepped lines."""
+    W, H = 3000, 1200
+    terrain = raw("cover-terrain")
+    assert terrain.size == (W, H), terrain.size
+    canvas = Image.blend(Image.new("RGB", (W, H), BG), terrain, 0.55)
+    # The Now Playing card: cover art, title, the mini visualizer and the transport, pixel for pixel.
+    card = raw("cover-card").crop((200, 112, 1114, 1010))
+    cx, cy = W - 300 - card.width, (H - card.height) // 2
     shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(shadow).rounded_rectangle((cx - 6, cy - 6, cx + card.width + 6, cy + card.height + 6), 12, fill=(0, 0, 0, 200))
-    canvas = Image.alpha_composite(canvas.convert("RGBA"), shadow.filter(ImageFilter.GaussianBlur(14))).convert("RGB")
+    ImageDraw.Draw(shadow).rounded_rectangle((cx - 12, cy - 12, cx + card.width + 12, cy + card.height + 12), 24, fill=(0, 0, 0, 200))
+    canvas = Image.alpha_composite(canvas.convert("RGBA"), shadow.filter(ImageFilter.GaussianBlur(28))).convert("RGB")
     canvas.paste(card, (cx, cy))
     # "ytm", large, amber with a soft glow, in the left half of the central 80 %.
-    font = ImageFont.truetype(BOLD, 250)
+    font = ImageFont.truetype(BOLD, 500)
     text = "ytm"
     box = ImageDraw.Draw(canvas).textbbox((0, 0), text, font=font)
     tw, th = box[2] - box[0], box[3] - box[1]
-    tx = 150 + ((cx - 40 - 150) - tw) // 2 - box[0]
-    ty = (H - th) // 2 - box[1] - 10
+    tx = 300 + ((cx - 80 - 300) - tw) // 2 - box[0]
+    ty = (H - th) // 2 - box[1] - 20
     glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ImageDraw.Draw(glow).text((tx, ty), text, font=font, fill=AMBER + (200,))
-    canvas = Image.alpha_composite(canvas.convert("RGBA"), glow.filter(ImageFilter.GaussianBlur(22))).convert("RGB")
+    canvas = Image.alpha_composite(canvas.convert("RGBA"), glow.filter(ImageFilter.GaussianBlur(44))).convert("RGB")
     ImageDraw.Draw(canvas).text((tx, ty), text, font=font, fill=AMBER)
+    # The lossless master, then the deliverable (the same pixels; quantized only if over 5 MB).
+    (OUT / "masters").mkdir(parents=True, exist_ok=True)
+    canvas.save(OUT / "masters" / "01-cover-3000.png", optimize=True)
     canvas.save(OUT / "01-cover.png", optimize=True)
+    if (OUT / "01-cover.png").stat().st_size > 5e6:
+        canvas.quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).save(OUT / "01-cover.png", optimize=True)
 
 
 def badge() -> None:
@@ -123,12 +130,13 @@ def readme() -> None:
 
 
 if __name__ == "__main__":
+    import sys
+
     OUT.mkdir(parents=True, exist_ok=True)
-    cover()
-    badge()
-    images()
-    terminals()
-    readme()
+    steps = {"cover": cover, "badge": badge, "images": images, "terminals": terminals, "readme": readme}
+    for name, step in steps.items():
+        if len(sys.argv) < 2 or name in sys.argv[1:]:
+            step()
     for f in ("01-cover.png", "04-account-badge.png", "08-real-images.png", "09-terminals.png"):
         im = Image.open(OUT / f)
         print(f, im.size, f"{(OUT / f).stat().st_size / 1e6:.2f} MB")

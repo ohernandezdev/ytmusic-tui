@@ -15,7 +15,8 @@ Everything lands in `~/Videos/ytm-launch/` (deliverables) and `~/Videos/ytm-laun
 | `agent-dj.ts` | Asset 5: a real `claude` session (Sonnet) and ytm side by side; the project's CLAUDE.md names the user's songs per moment. Flower plays, DJ on, "run the tests" → Claude queues Reset; the real 10-minute wait between agent changes; "fix it" → green → Claude queues Otra Noche en Miami. |
 | `chat.ts` | Asset 6: "ponme Otra Noche en Miami de Bad Bunny desde el 1:22", then "baja a 35". |
 | `stills.ts` | Raw captures for assets 1, 4, 8 and 9 (badge states, Desktop close-up, Ghostty, Ptyxis, xterm, xterm.js). |
-| `compose.py` | Builds `01-cover.png`, `04-account-badge.png`, `08-real-images.png`, `09-terminals.png` from the raw stills. |
+| `cover-terrain.ts` | The cover's backdrop: ytm's terrain (its mesh, line art and glow) rendered offline at 3000 px wide, line widths and glow scaled from the TUI's 377 px image (which the terminal would upscale ×5). |
+| `compose.py` | Builds `01-cover.png` (3000×1200, no layer scaled: the terrain above, "ytm" set at its size, the Now Playing card at 1:1), `04-account-badge.png`, `08-real-images.png`, `09-terminals.png` from the raw stills. |
 | `edits.py` | Each video's edit: takes aligned to their songs (cross-correlation with the clean source), cuts on downbeats → `masters/<asset>-cut.json` (picture) and `masters/<name>-audio.json` (music). |
 | `audio.py` | Builds the music: segments from the takes' live audio or the clean sources, 400 ms fade-ins/outs and equal-power crossfades ending on the downbeat, each segment at the same loudness, then −14 LUFS / −1 dBTP (two-pass loudnorm, linear) → `~/Videos/ytm-launch/<name>.wav`. |
 | `encode.ts`, `deliver.ts` | Picture from the parts (speed-ups labeled on screen) + that WAV → H.264 High + AAC, yuv420p, faststart. |
@@ -29,7 +30,7 @@ uv pip install numpy scipy soundfile pyloudnorm matplotlib torch torchaudio demu
 node scripts/launch/sources.ts && python scripts/launch/analyze.py     # the songs: ~7 min + analysis
 node scripts/launch/hero.ts && node scripts/launch/arcade.ts && node scripts/launch/chat.ts
 node scripts/launch/agent-dj.ts            # ~25 min: warm-up, two prompts, the real 10-min wait
-node scripts/launch/stills.ts && python3 scripts/launch/compose.py
+node scripts/launch/stills.ts && node scripts/launch/cover-terrain.ts && python3 scripts/launch/compose.py
 python scripts/launch/edits.py && python scripts/launch/audio.py 02-hero-audio.json 05-agent-dj-audio.json 06-chat-control-audio.json 07-arcade-audio.json
 node scripts/launch/deliver.ts hero arcade chat agent-dj
 python scripts/launch/qa.py 02-hero 05-agent-dj 06-chat-control 07-arcade
@@ -46,7 +47,7 @@ the grid, Playwright's chrome-headless-shell for xterm.js, Pillow, and a logged-
   (Flower's chorus has none at its exits, so it plays from its drop). Where a visualizer or the
   Arcade reacts to the music, the music is the take's own; under sped-up footage (the agent DJ)
   it's the song on screen, laid from its clean source at normal speed. In the agent DJ take
-  Claude picks the songs itself from the project's CLAUDE.md. The stills still show NCS art.
+  Claude picks the songs itself from the project's CLAUDE.md. The cover's card plays Reset (its own art); the other stills still show NCS art.
 - **Cue timing**: the recorded audio runs ~175 ms behind mpv's position (output and capture
   latency) while a ui action shows within a frame, so cues go 95 ms after the song clock's
   downbeat (`LEAD_MS`). A machine under heavy load delays the Now Playing repaint by over a second:
