@@ -119,8 +119,10 @@ export class Streams {
     let copy: ReturnType<typeof runCookies> | null = null
     try {
       if (this.cookies) copy = runCookies(this.cookies, runtimeDir())
-    } catch {
-      // Signed out meanwhile (the file is gone): signed out it is.
+    } catch (error) {
+      // Signed out meanwhile (the file is gone): signed out it is. Anything else (Windows: the
+      // copy can't be made the user's alone) is said, never a silent run without the cookies (P1).
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return Promise.reject(error)
     }
     if (copy) args.push("--cookies", copy.path)
     args.push(`https://music.youtube.com/watch?v=${id}`)

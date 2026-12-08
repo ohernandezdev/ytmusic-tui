@@ -309,8 +309,12 @@ const KEEP_SQL = (col: string) => `(${col} IN ('youtube.com', '.youtube.com', 'g
  * never gets a real profile (red-team H3): ytm builds a new database in a private temp dir
  * (temp.ts) holding only the youtube.com and google.com rows, read from the profile's database
  * opened read-only (the -wal counts: a sign-in Firefox hasn't checkpointed reaches yt-dlp, which
- * its own copy misses). Other sites' cookies are never written anywhere, and partitioned rows
- * (CHIPS: their partition key names the site they were set under) are left out. Chromium gets a
+ * its own copy misses). Other sites' cookies aren't written to the copy yt-dlp gets, and
+ * partitioned rows (CHIPS: their partition key names the site they were set under) are left out.
+ * One exception, after the yes only: a database the browser holds (Firefox while it runs) is first
+ * copied whole, with its -wal and -shm, into `raw/` in the same private dir (0700, files 0600) to
+ * be read; `raw/` goes as soon as the filtered database is built (and with the dir at exit, on a
+ * signal, or at the next start's sweep after a SIGKILL). Chromium gets a
  * `Local State` with only its `os_crypt` (yt-dlp takes the Windows key from it; no profile names
  * or e-mail). Safari's file can't be cut down: it goes as it is (its confirmation says so).
  * `done()` removes the copy.
@@ -379,7 +383,8 @@ export async function ytdlpSource(c: Candidate): Promise<{ arg: string; done: ()
     } finally {
       out.close()
       src.close()
-      rmSync(join(root, "raw"), { recursive: true, force: true })
+      // The whole-database copy (a held database's) goes now, before yt-dlp even starts (C2).
+      rmSync(join(root, "raw"), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
     }
     chmodSync(copy, 0o600)
     if (!firefox) {

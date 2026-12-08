@@ -54,8 +54,8 @@ export function findCandidate(cs: Candidate[], spec: string): Candidate | undefi
   const mine = sortCandidates(cs.filter((c) => c.browser === browser))
   if (!profile) return mine.find(pickable) ?? mine[0]
   const p = profile.toLowerCase()
-  const byId = mine.filter((c) => profileId(c).toLowerCase() === p)
-  return mine.find((c) => c.profile.toLowerCase() === p || c.dir === profile) ?? (byId.length === 1 ? byId[0] : undefined) ?? mine.find((c) => c.name.toLowerCase() === p)
+  // The id first, exactly (it's one to one), then the directory, then the name.
+  return mine.find((c) => profileId(c) === profile) ?? mine.find((c) => c.profile.toLowerCase() === p || c.dir === profile) ?? mine.find((c) => c.name.toLowerCase() === p)
 }
 
 const rank = (c: Candidate) => (pickable(c) ? 0 : c.readable ? 1 : 2)
@@ -206,10 +206,11 @@ export function shellQuote(s: string, shell: Shell = process.platform === "win32
 }
 
 /**
- * A profile's id for `--browser`, safe in any shell as is (N3: no free-form profile name in a
- * printed command): its directory when that's [A-Za-z0-9._-] only, else the directory with every
- * other character as `_`. findCandidate takes it back.
+ * A profile directory as an id safe in any shell (N3: no free-form profile name in a printed
+ * command), one to one (C1: "Profile 2" and "Profile_2" stay apart): [A-Za-z0-9.-] as is, any
+ * other UTF-8 byte (`_` too) as `_` and two hex digits ("Profile 2" → "Profile_202").
  */
-export const profileId = (c: Candidate) => c.profile.replace(/[^A-Za-z0-9._-]/g, "_")
-/** `chrome:Default`, `chrome:Profile_2`: what `--browser` takes, safe unquoted. */
+export const encodeProfile = (dir: string) => [...Buffer.from(dir, "utf8")].map((b) => (/[A-Za-z0-9.-]/.test(String.fromCharCode(b)) && b < 0x80 ? String.fromCharCode(b) : `_${b.toString(16).padStart(2, "0")}`)).join("")
+export const profileId = (c: Candidate) => encodeProfile(c.profile)
+/** `chrome:Default`, `chrome:Profile_202`: what `--browser` takes, safe unquoted. */
 export const safeSpec = (c: Candidate) => (c.profile ? `${c.browser}:${profileId(c)}` : c.browser)

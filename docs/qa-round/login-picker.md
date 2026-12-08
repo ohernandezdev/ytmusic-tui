@@ -31,7 +31,10 @@ decides from that.
 so it never gets a real profile: ytm builds a new database in a private temp dir (0700, the file
 0600, removed at the end, at exit and on Ctrl-C/SIGTERM) holding only the youtube.com and
 google.com rows, read from the profile opened read-only (the -wal counts); other sites' cookies
-and partitioned (CHIPS) rows are never written anywhere. Chromium's copy gets a `Local State`
+and partitioned (CHIPS) rows aren't in it. One exception, after the yes only: a database the
+browser holds (Firefox while it runs) is first copied whole, with its -wal and -shm, into `raw/`
+in that private dir (0700, files 0600) to be read, and `raw/` is deleted as soon as the filtered
+database is built (before yt-dlp starts; a SIGKILL leaves it to the next start's sweep). Chromium's copy gets a `Local State`
 with only `os_crypt` (the Windows key; no profile names or e-mail). Every yt-dlp ytm runs gets
 `--ignore-config` from a private working dir (no yt-dlp.conf of a cloned repo's, the user's or
 the system's applies), mpv's ytdl hook too. Those are the only cookies yt-dlp reads and decrypts:

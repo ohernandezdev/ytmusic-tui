@@ -268,14 +268,20 @@ describe("what ytm tells the user to paste, and the Windows file permissions", (
     const evil = c("x.$(rm -rf ~); ‘a’")
     assert.match(safeSpec(evil), /^firefox:[A-Za-z0-9._-]+$/)
     assert.equal(findCandidate([evil, c("Default")], safeSpec(evil)), evil)
-    assert.equal(safeSpec(c("Profile 2")), "firefox:Profile_2")
+    assert.equal(safeSpec(c("Profile 2")), "firefox:Profile_202")
+    // One to one (C1): "Profile 2" and "Profile_2" stay apart, and each id finds its own.
+    const [sp, us] = [c("Profile 2"), c("Profile_2")]
+    assert.notEqual(safeSpec(sp), safeSpec(us))
+    assert.equal(findCandidate([sp, us], safeSpec(sp)), sp)
+    assert.equal(findCandidate([us, sp], safeSpec(sp)), sp)
+    assert.equal(findCandidate([sp, us], safeSpec(us)), us)
     const { cookieFinding } = await import("../src/repair.ts")
     const { saveCookieText, deleteCookies } = await import("../src/auth.ts")
     saveCookieText(".youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\tx\n", { kind: "file" })
     const f = await cookieFinding(() => Promise.reject(new Error("401")), () => Promise.resolve(200), "firefox:x.$(rm -rf ~)", async () => undefined)
     assert.equal(f!.fix, "sign in again: ytm login")
-    const g = await cookieFinding(() => Promise.reject(new Error("401")), () => Promise.resolve(200), "chrome:Profile_2", async () => undefined)
-    assert.equal(g!.fix, "sign in again: ytm login --browser chrome:Profile_2")
+    const g = await cookieFinding(() => Promise.reject(new Error("401")), () => Promise.resolve(200), "chrome:Profile_202", async () => undefined)
+    assert.equal(g!.fix, "sign in again: ytm login --browser chrome:Profile_202")
     deleteCookies()
   })
 

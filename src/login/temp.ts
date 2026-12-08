@@ -52,10 +52,11 @@ export function privateTemp(prefix: string): string {
   hook()
   const dir = mkdtempSync(join(tmpdir(), prefix))
   chmodSync(dir, 0o700)
+  // Whose it is, first (P4: a sweep during the ACL step leaves it alone): a SIGKILL skips every
+  // exit hook, so the next ytm sweeps it once its owner is gone.
+  claim(dir)
   // Windows' %TEMP% lets SYSTEM and Administrators in: what goes in here is the user's alone (N4).
   restrictDirToUser(dir)
-  // Whose it is: a SIGKILL skips every exit hook, so the next ytm sweeps it once its owner is gone.
-  claim(dir)
   live.add(dir)
   return dir
 }

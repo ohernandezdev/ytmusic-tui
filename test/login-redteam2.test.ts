@@ -47,9 +47,11 @@ describe("N2: a sign-out stays signed out", () => {
     const bin = mkdtempSync(join(tmpdir(), "ytm-fake-ytdlp-"))
     // yt-dlp's exit: its jar written back into the --cookies file (yt-dlp: open(file, "w")).
     const fake = join(bin, "yt-dlp")
+    const ranFile = join(bin, "ran.txt")
     writeFileSync(fake, `#!${process.execPath}
 const fs = require("fs")
 const at = process.argv.indexOf("--cookies")
+fs.appendFileSync(${JSON.stringify(ranFile)}, at > 0 ? fs.readFileSync(process.argv[at + 1], "utf8") : "no cookies")
 setTimeout(() => {
   if (at > 0) try { fs.writeFileSync(process.argv[at + 1], ".youtube.com\\tTRUE\\t/\\tTRUE\\t0\\tSAPISID\\t${FAKE}\\n") } catch {}
   console.log("https://example.invalid/audio")
@@ -71,6 +73,8 @@ setTimeout(() => {
       await streams.setCookies(null)
       await pending
       await sleep(1200)
+      const ranText = existsSync(ranFile) ? readFileSync(ranFile, "utf8") : "(did not run)"
+      assert.match(ranText, new RegExp(`SAPISID\\t${FAKE}`), `the fake yt-dlp ran, with the session: ${ranText}`)
       assert.deepEqual(holding(runtimeDir(), FAKE), [], "the session came back in the runtime dir")
       assert.equal(existsSync(cookiesPath()), false)
     } finally {
@@ -218,5 +222,61 @@ describe("N6: Firefox rows that name another site, and hosts with a hidden suffi
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe("third pass: what a SIGKILL or a broken copy leaves", () => {
+  test("C3: a SIGKILLed ytm's owner socket is swept at the next start; a living one stays", { skip: process.platform === "win32" ? "named pipes go with their process" : false }, async () => {
+    const owner = join(import.meta.dirname, "..", "src", "login", "owner.ts")
+    const child = spawn(process.execPath, ["--input-type=module", "-e", `import { ownerToken } from ${JSON.stringify(owner)}\nconsole.log(ownerToken())\nsetInterval(() => {}, 1000)`], { stdio: ["ignore", "pipe", "inherit"] })
+    const sock = await new Promise<string>((ok) => child.stdout!.once("data", (b) => ok(String(b).trim())))
+    const { ownerToken, sweepOwnerSockets } = await import("../src/login/owner.ts")
+    const mine = ownerToken()
+    await sweepOwnerSockets()
+    assert.equal(existsSync(sock), true, "a living ytm's socket was swept")
+    await new Promise<void>((ok) => {
+      child.once("exit", () => ok())
+      child.kill("SIGKILL")
+    })
+    assert.equal(existsSync(sock), true, "the socket file outlives a SIGKILL (the point of the sweep)")
+    await sweepOwnerSockets()
+    assert.equal(existsSync(sock), false)
+    assert.equal(existsSync(mine), true, "this process's own socket was swept")
+  })
+
+  test("P1: a cookie copy that can't be made private stops the run with its reason, never a run without cookies", { skip: process.platform === "win32" || process.getuid?.() === 0 ? "POSIX permissions" : false }, async () => {
+    const auth = await import("../src/auth.ts")
+    const { cookiesPath } = await import("../src/config.ts")
+    const { runtimeDir } = await import("../src/paths.ts")
+    const { Streams } = await import("../src/stream.ts")
+    auth.saveCookieText(`.youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\t${FAKE}\n`, { kind: "file" })
+    const ran = join(mkdtempSync(join(tmpdir(), "ytm-ran-")), "ran")
+    const bin = mkdtempSync(join(tmpdir(), "ytm-fake-ytdlp-"))
+    writeFileSync(join(bin, "yt-dlp"), `#!${process.execPath}\nrequire("fs").writeFileSync(${JSON.stringify(ran)}, "")\nconsole.log("https://example.invalid/a")\n`)
+    chmodSync(join(bin, "yt-dlp"), 0o755)
+    void runtimeDir
+    const streams = new Streams(cookiesPath())
+    ;(streams as unknown as { ytdlp: string }).ytdlp = join(bin, "yt-dlp")
+    // The copy can't be made (an unreadable file stands in for Windows' icacls failing).
+    chmodSync(cookiesPath(), 0o000)
+    try {
+      await assert.rejects(streams.url("abcdefghijk"), /EACCES|permission denied/i)
+      assert.equal(existsSync(ran), false, "yt-dlp ran without the cookies")
+    } finally {
+      chmodSync(cookiesPath(), 0o600)
+      auth.deleteCookies()
+      rmSync(bin, { recursive: true, force: true })
+    }
+  })
+
+  test("P3: ytm logout with no daemon running deletes every per-run cookie copy (an orphaned mpv's too)", async () => {
+    const { runtimeDir } = await import("../src/paths.ts")
+    const { ytm } = await import("./helpers.ts")
+    const copy = join(runtimeDir(), "ytdlp-orphan")
+    mkdirSync(copy, { recursive: true })
+    writeFileSync(join(copy, "cookies.txt"), `.youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\t${FAKE}\n`)
+    const r = ytm(["logout"])
+    assert.equal(r.code, 0, r.stderr)
+    assert.equal(existsSync(copy), false)
   })
 })

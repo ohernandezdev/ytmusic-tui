@@ -176,7 +176,8 @@ export function restrictToUser(path: string, platform = process.platform): void 
     execFileSync("icacls", userOnlyAcl(path, currentSid()), { stdio: "ignore", windowsHide: true })
   } catch (error) {
     rmSync(path, { force: true })
-    throw new Error(`couldn't make ${path} readable by you alone (icacls: ${(error as Error).message.split("\n")[0]})`)
+    // The same words as ytm doctor's (aclProblem).
+    throw new Error(`can't make files readable by you alone (icacls: ${(error as Error).message.split("\n")[0]})`)
   }
 }
 

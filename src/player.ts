@@ -90,8 +90,9 @@ export class Player {
     this.mpvCookies = null
     try {
       if (cookies && this.process) this.mpvCookies = runCookies(cookies, runtimeDir())
-    } catch {
-      // The file is gone: no cookies.
+    } catch (error) {
+      // The file is gone: no cookies. Anything else is said (P1).
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
     }
     if (this.process) await this.send(["set_property", "ytdl-raw-options", this.rawOptions().join(",")]).catch(() => undefined)
     old?.done()
@@ -122,8 +123,10 @@ export class Player {
       this.mpvCookies = null
       try {
         if (this.cookies) this.mpvCookies = runCookies(this.cookies, runtimeDir())
-      } catch {
-        // Signed out meanwhile.
+      } catch (error) {
+        // Signed out meanwhile (the file is gone). Anything else (Windows: the copy can't be made
+        // the user's alone) stops the start with its reason (P1).
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") return reject(error)
       }
       const raw = this.rawOptions()
       const args = [

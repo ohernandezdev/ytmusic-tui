@@ -334,6 +334,8 @@ async function main(): Promise<number> {
       await (await import("./login/window.ts")).sweepWindowProfiles()
       // …and the private temp dirs a killed sign-in left (a SIGKILL skips every exit hook).
       await (await import("./login/temp.ts")).sweepPrivateTemps()
+      // …and the owner sockets of ytm processes a SIGKILL ended (C3).
+      await (await import("./login/owner.ts")).sweepOwnerSockets()
     } catch {
       // Best effort.
     }
@@ -370,7 +372,12 @@ async function main(): Promise<number> {
         await c.call("auth.reload").catch(() => undefined)
         c.close()
       } catch {
-        // No daemon running: nothing holds the session.
+        // No daemon running. One a SIGKILL ended may have left its mpv playing (macOS, Windows:
+        // no parent-death signal there) with a cookie copy in the runtime dir: stopped, and every
+        // per-run copy deleted (red-team P3).
+        const { stopStrayMpv } = await import("./repair.ts")
+        await stopStrayMpv().catch(() => [])
+        ;(await import("./config.ts")).sweepRunCookies((await import("./paths.ts")).runtimeDir())
       }
       process.stdout.write("Signed out: the cookies ytm kept are deleted.\n")
       return 0

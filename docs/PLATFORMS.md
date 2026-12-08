@@ -381,3 +381,16 @@ turning the overlay's buttons and the keys into the same PLAYPAUSE/NEXT/PREV key
 above already handle them, and `force-media-title` names the song in the overlay. `mpv --register`
 makes the overlay say "mpv" with its icon instead of "Unknown app". mpv maps next and previous to
 its own playlist, so ytm puts a silent entry on each side of the song (§4 W7); tested in the VM.
+
+### Sign-in leftovers per system (red-team, 2026-12-08)
+
+- mpv and its yt-dlp get private per-run copies of the cookies in the runtime dir
+  (`ytdlp-*`, 0700/0600, only the user on Windows). On Linux mpv dies with the daemon
+  (setpriv's parent-death signal). On macOS and Windows an mpv can outlive a SIGKILLed daemon
+  with its copy: the next daemon start stops it (stray-mpv check) and deletes every copy, and
+  so does `ytm logout` when no daemon is running.
+- Owner tokens (login/owner.ts) are Unix sockets in the runtime dir (swept at the next start when
+  nobody answers) or named pipes on Windows. A named pipe's name is global on the machine: another
+  local user could create one with the same name first. The names are random (48 bits) and only
+  say "this ytm is alive"; a squatted name can only keep a leftover from being swept, never
+  expose a cookie.

@@ -63,3 +63,41 @@ export function ownerOf(dir: string): Promise<"mine" | "alive" | "gone" | "none"
     })
   })
 }
+
+/**
+ * The owner sockets SIGKILLed ytm processes left (their exit hook never ran): files in the runtime
+ * dir, which lasts on macOS (C3). One nobody answers on is gone: removed. Windows' pipes go with
+ * their process.
+ */
+export async function sweepOwnerSockets(): Promise<number> {
+  if (process.platform === "win32") return 0
+  const { readdirSync } = await import("node:fs")
+  let n = 0
+  for (const dir of [runtimeDir(), "/tmp"]) {
+    let entries: string[] = []
+    try {
+      entries = readdirSync(dir).filter((e) => /^ytm-own-\d+-[0-9a-f]+\.sock$/.test(e))
+    } catch {
+      continue
+    }
+    for (const e of entries) {
+      const path = join(dir, e)
+      if (path === mine) continue
+      const answered = await new Promise<boolean>((done) => {
+        const s = connect(path)
+        const timer = setTimeout(() => (s.destroy(), done(true)), 1000)
+        s.once("connect", () => (clearTimeout(timer), s.destroy(), done(true)))
+        s.once("error", () => (clearTimeout(timer), done(false)))
+      })
+      if (!answered) {
+        try {
+          rmSync(path, { force: true })
+          n++
+        } catch {
+          // Another user's (/tmp): not ours to remove.
+        }
+      }
+    }
+  }
+  return n
+}

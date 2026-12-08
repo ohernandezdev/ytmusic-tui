@@ -102,9 +102,10 @@ export async function newWindowProfile(w: WindowBrowser): Promise<string> {
   mkdirSync(parent, { recursive: true, mode: 0o700 })
   await sweepWindowProfiles()
   const dir = mkdtempSync(join(parent, "login-window-"))
-  restrictDirToUser(dir)
-  // Whose it is (owner.ts): a sweep from another ytm leaves it alone while this process lives.
+  // Whose it is (owner.ts), first: a sweep from another ytm leaves it alone while this process
+  // lives, even during the ACL step below (icacls takes a moment; red-team P4).
   claim(dir)
+  restrictDirToUser(dir)
   return dir
 }
 
