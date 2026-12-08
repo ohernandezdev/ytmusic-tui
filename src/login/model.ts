@@ -131,7 +131,10 @@ export function cookiesShown(of?: PathOf): string {
 export function confirmBullets(tui: boolean, of?: PathOf, browser?: BrowserId): string[] {
   // Safari's cookie file can't be cut down to two sites before yt-dlp reads it: said so.
   if (browser === "safari") return [t("login.readsSafari"), t("login.saves", { path: cookiesShown(of) }), t(tui ? "login.neverSafariTui" : "login.neverSafari")]
-  return [t("login.reads"), t("login.saves", { path: cookiesShown(of) }), t(tui ? "login.neverTui" : "login.never")]
+  // Chromium browsers encrypt their cookies: yt-dlp unlocks them with the browser's cookie key (the
+  // Keychain's or keyring's "Safe Storage", Local State on Windows), said so. Firefox keeps them plain.
+  const reads = browser && CHROMIUM_FAMILY.has(browser) ? t("login.readsKey") : t("login.reads")
+  return [reads, t("login.saves", { path: cookiesShown(of) }), t(tui ? "login.neverTui" : "login.never")]
 }
 
 /** What a number in the plain-terminal list picks. */
@@ -180,4 +183,14 @@ export function yesNo(answer: string, byDefault: boolean): boolean {
   const a = fold(answer.trim())
   if (!a) return byDefault
   return ["y", "yes", "s", "si"].includes(a)
+}
+
+/**
+ * A value as a shell takes it whole, never run (red-team: a profile named `$(…)` or `;…`):
+ * as is when it's plain, else POSIX single quotes, or PowerShell's on Windows (`''` for a quote).
+ */
+export function shellQuote(s: string, platform: string = process.platform): string {
+  if (/^[\w.:/@+,=-]+$/.test(s)) return s
+  if (platform === "win32") return `'${s.replace(/'/g, "''")}'`
+  return `'${s.replace(/'/g, `'\\''`)}'`
 }

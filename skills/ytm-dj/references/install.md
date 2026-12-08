@@ -86,16 +86,19 @@ lists their browser profiles with a YouTube sign-in, explains what it reads, and
 If you run it for them, two steps, and the second only after their yes:
 
 ```sh
-ytm login --json        # reads nothing: the profiles with a YouTube sign-in, as JSON (exit 2)
+ytm login --json        # no cookie is read: which browser profiles hold a YouTube sign-in (cookie names only), as JSON (exit 2)
 ```
 
 Show them the candidates (`label`, e.g. `Chrome · Personal`; `readable: false` means locked, as
 Chrome and Edge on Windows) and tell them, in your words, exactly this: ytm reads only the
-youtube.com and google.com cookies of that browser profile (through yt-dlp), keeps them in
-`~/.config/ytm/cookies.txt` (Windows: `%APPDATA%\ytm\cookies.txt`, mode 0600) and sends them only
-to YouTube; it never reads passwords, history or other sites; `ytm logout` deletes them. Their
-system may ask for access: macOS asks to allow "Chrome Safe Storage" (Choose Allow), a locked
-Linux keyring asks for its password, Safari needs Full Disk Access for the terminal. Then, after
+youtube.com and google.com cookies of that browser profile (through yt-dlp; for Chrome, Chromium,
+Brave, Edge, Vivaldi and Opera with the key the browser keeps for its cookies), keeps them in
+`~/.config/ytm/cookies.txt` (Windows: `%APPDATA%\ytm\cookies.txt`; only their user can read it)
+and sends them only to YouTube; it never opens their saved passwords, history or other sites'
+cookies; `ytm logout` deletes them. Safari is the exception: ytm reads Safari's whole cookie file
+and keeps only the youtube.com and google.com cookies. Their system may ask for access: macOS asks
+to allow "Chrome Safe Storage" (Choose Allow), a locked Linux keyring asks for its password,
+Safari needs Full Disk Access for the terminal. Then, after
 they said yes to that profile:
 
 ```sh

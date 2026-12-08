@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process"
 import { existsSync } from "node:fs"
 import { connect, type Socket } from "node:net"
 import { join } from "node:path"
-import { caFile, jsRuntimes, toolPath } from "./deps.ts"
+import { caFile, jsRuntimes, toolPath, ytdlpCwd } from "./deps.ts"
 import { findExecutable, toolHint } from "./doctor.ts"
 import { toolCookies } from "./config.ts"
 import { ipcDir, isPipe, removeSocket, runtimeDir } from "./paths.ts"
@@ -91,7 +91,8 @@ export class Player {
       if (!mpv) return reject(new Error(`mpv not found: ${toolHint("mpv")}`))
       removeSocket(this.socketPath)
       const ytdlp = toolPath("yt-dlp")
-      const raw = [`js-runtimes=${jsRuntimes()}`]
+      // ignore-config: the yt-dlp mpv runs reads no yt-dlp.conf either (red-team H1, deps.ts).
+      const raw = ["ignore-config=", `js-runtimes=${jsRuntimes()}`]
       // A copy: yt-dlp rewrites the file it's given (config.ts toolCookies).
       if (this.cookies) raw.unshift(`cookies=${toolCookies(this.cookies, runtimeDir())}`)
       const args = [
@@ -125,7 +126,8 @@ export class Player {
       // QA r3 first run H1: on Linux mpv dies with the daemon even when it's killed (SIGKILL, a
       // crash): util-linux's setpriv sets its parent-death signal, then runs mpv itself (same pid).
       const setpriv = process.platform === "linux" ? (findExecutable("setpriv") ?? ["/usr/bin/setpriv", "/bin/setpriv"].find((f) => existsSync(f)) ?? null) : null
-      const child = setpriv ? spawn(setpriv, ["--pdeathsig", "TERM", "--", mpv, ...args], { stdio: "ignore" }) : spawn(mpv, args, { stdio: "ignore", windowsHide: true })
+      // From a private dir: the yt-dlp mpv runs starts in it (no yt-dlp.conf of a project's).
+      const child = setpriv ? spawn(setpriv, ["--pdeathsig", "TERM", "--", mpv, ...args], { stdio: "ignore", cwd: ytdlpCwd() }) : spawn(mpv, args, { stdio: "ignore", windowsHide: true, cwd: ytdlpCwd() })
       this.process = child
       // mpv never outlives this process, even when it crashes.
       const reap = () => child.kill("SIGKILL")

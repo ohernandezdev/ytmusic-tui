@@ -594,6 +594,19 @@ export function renameRobust(from: string, to: string, o: { platform?: string; r
   }
 }
 
+/**
+ * How every yt-dlp ytm starts runs (red-team H1): `--ignore-config`, so no yt-dlp.conf it didn't
+ * write applies (one in the current directory, a cloned repo's, the user's or the system's could
+ * add `--proxy` or `--no-check-certificates` and send the signed-in cookies through it), and a
+ * private working directory of ytm's.
+ */
+export const YTDLP_ISOLATION = ["--ignore-config"]
+export function ytdlpCwd(): string {
+  const dir = join(cacheDir(), "yt-dlp-cwd")
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  return dir
+}
+
 /** Makes `<bin>` (and the data dir above it) private, or says why it can't be used. */
 export function prepareBin(root = binDir()): void {
   mkdirSync(root, { recursive: true, mode: 0o700 })

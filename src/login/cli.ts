@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs"
 import { createInterface } from "node:readline/promises"
 import { t } from "../i18n/index.ts"
-import { BROWSER_LABEL, browserSpec, type Candidate, cliConfirm, cliList, findCandidate, lastUsedOf, pickable, sortCandidates, sourceLabel, yesNo, type BrowserId, BROWSER_ORDER, osPromptLine, CHROMIUM_FAMILY } from "./model.ts"
+import { BROWSER_LABEL, browserSpec, type Candidate, cliConfirm, cliList, findCandidate, lastUsedOf, pickable, sortCandidates, sourceLabel, shellQuote, yesNo, type BrowserId, BROWSER_ORDER, osPromptLine, CHROMIUM_FAMILY } from "./model.ts"
 
 export interface Io {
   out: NodeJS.WritableStream
@@ -115,15 +115,15 @@ export async function runLogin(args: string[], io: Io = terminalIo()): Promise<n
       if (!yes && !ok(await io.ask(t("login.askWindowGo") + " "), true)) return 1
     }
     say(t("login.waiting"))
-    const { dropWindowProfile, newWindowProfile, openWindow, readWindowCookies } = await import("./window.ts")
+    const { closeBrowser, dropWindowProfile, newWindowProfile, openWindow, readWindowCookies } = await import("./window.ts")
+    const { onShutdown } = await import("./temp.ts")
     const profile = newWindowProfile(w)
     let child: import("node:child_process").ChildProcess | null = null
-    const stop = () => {
-      child?.kill()
+    // Ctrl-C: the browser closes first (it may still write the profile), then the profile goes (H5).
+    const off = onShutdown(async () => {
+      if (child) await closeBrowser(child)
       dropWindowProfile(profile)
-      process.exit(130)
-    }
-    process.once("SIGINT", stop)
+    })
     try {
       await openWindow(w, profile, { onSpawn: (c) => (child = c) })
       const text = await readWindowCookies(w.browser, profile)
@@ -132,7 +132,7 @@ export async function runLogin(args: string[], io: Io = terminalIo()): Promise<n
     } catch (error) {
       return fail((error as Error).message)
     } finally {
-      process.off("SIGINT", stop)
+      off()
       dropWindowProfile(profile)
     }
     return finish(t("login.fromWindow", { browser: label }), t("login.windowNoSignIn"))
@@ -173,16 +173,12 @@ export async function runLogin(args: string[], io: Io = terminalIo()): Promise<n
   const spec = flag("--browser")
   if (spec !== undefined) {
     if (!spec) return fail("--browser needs a browser (chrome, chrome:Default, firefox…)", 2)
-    let c = findCandidate(all, spec)
-    if (!c) {
-      // Not found here: a path or a browser yt-dlp knows, as the user wrote it.
-      const at = spec.indexOf(":")
-      const browser = (at < 0 ? spec : spec.slice(0, at)).toLowerCase() as BrowserId
-      if (!BROWSER_ORDER.includes(browser)) return fail(t("login.unknownBrowser", { browser: spec }), 2)
-      const profile = at < 0 ? "" : spec.slice(at + 1)
-      const { unreadable } = await import("./detect.ts")
-      c = { browser, profile, name: profile, dir: /[\\/]/.test(profile) ? profile : "", signedIn: null, readable: !unreadable(browser, process.platform), lastUsed: 0 }
-    }
+    const at = spec.indexOf(":")
+    const browser = (at < 0 ? spec : spec.slice(0, at)).toLowerCase() as BrowserId
+    if (!BROWSER_ORDER.includes(browser)) return fail(t("login.unknownBrowser", { browser: spec }), 2)
+    // Only a profile detection found (red-team H3): yt-dlp never gets a real profile to read whole.
+    const c = browser === "safari" && process.platform === "darwin" ? (findCandidate(all, spec) ?? { browser, profile: "", name: "", dir: "", signedIn: null, readable: true, lastUsed: 0 }) : findCandidate(all, spec)
+    if (!c) return fail(t("login.notFound", { spec }), 2)
     // Known to hold no YouTube sign-in: nothing to read.
     if (c.signedIn === false) return fail(t("login.signedOutOneCli", { source: sourceLabel(c) }))
     return readFrom(c)
@@ -196,7 +192,7 @@ export async function runLogin(args: string[], io: Io = terminalIo()): Promise<n
     io.out.write(
       JSON.stringify({
         candidates: sorted.map((c) => ({ browser: c.browser, profile: c.profile, name: c.name, label: sourceLabel(c), signedIn: c.signedIn, readable: c.readable, lastUsed: c === last })),
-        next: usable[0] ? `ytm login --json --browser ${quoted(browserSpec(usable[0]))} --yes` : "ytm login --window",
+        next: usable[0] ? `ytm login --json --browser ${shellQuote(browserSpec(usable[0]))} --yes` : "ytm login --window",
       }) + "\n",
     )
     return 2
@@ -234,5 +230,3 @@ export async function runLogin(args: string[], io: Io = terminalIo()): Promise<n
   }
 }
 
-/** A `--browser` value as a shell takes it (profile names have spaces). */
-const quoted = (s: string) => (/[\s"']/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s)

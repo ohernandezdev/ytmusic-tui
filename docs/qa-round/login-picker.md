@@ -20,10 +20,17 @@ A **candidate** is one browser profile on this computer:
 | last used | the newest of Chromium's `info_cache[dir].active_time` and the cookie DB's mtime; the one newest candidate overall gets the "Last used" tag |
 | readable | false for Chrome and Edge on Windows (app-bound encryption, yt-dlp#10927); true elsewhere |
 
+**Detection** opens each cookie database read-only where it is (`mode=ro`, `immutable=1` when
+locked): no copy, and only host, name and expiry are queried (a COUNT), never a value.
+
 **The read** (after the yes): yt-dlp reads and decrypts every cookie of the profile it's given,
-so ytm gives it a private copy of the profile's cookie database holding only the youtube.com and
-google.com rows (the others deleted unread, then VACUUM), with Chromium's `Local State` beside it
-(the Windows key) and the -wal folded in. Those are the only cookies yt-dlp reads and decrypts:
+so it never gets a real profile: ytm builds a new database in a private temp dir (0700, the file
+0600, removed at the end, at exit and on Ctrl-C/SIGTERM) holding only the youtube.com and
+google.com rows, read from the profile opened read-only (the -wal counts); other sites' cookies
+and partitioned (CHIPS) rows are never written anywhere. Chromium's copy gets a `Local State`
+with only `os_crypt` (the Windows key; no profile names or e-mail). Every yt-dlp ytm runs gets
+`--ignore-config` from a private working dir (no yt-dlp.conf of a cloned repo's, the user's or
+the system's applies), mpv's ytdl hook too. Those are the only cookies yt-dlp reads and decrypts:
 the copy's "It reads only the youtube.com and google.com cookies" is literal. Safari's file can't
 be cut down: its confirmation says "It reads Safari's cookie file … and keeps only …".
 
@@ -115,11 +122,12 @@ follow, the first one selected.
   Chrome · profile "Personal".
 
   • It reads only the youtube.com and google.com cookies from
-    that browser.
+    that browser, using the key the browser keeps for its
+    cookies.
   • It saves them in ~/.config/ytm/cookies.txt (only you can
     read it) and sends them only to YouTube.
-  • It never reads passwords, history or other sites. Sign out
-    deletes them.
+  • It never opens your saved passwords, history or other
+    sites' cookies. Sign out deletes them.
 
   ! macOS will ask to allow "Chrome Safe Storage": that is this
     step. Choose Allow.
@@ -193,9 +201,9 @@ Looking for YouTube sign-ins in your browsers…
 Which one? [1] 1
 
 ytm can reuse the YouTube Music sign-in you already have in Chrome · profile "Personal".
-• It reads only the youtube.com and google.com cookies from that browser.
+• It reads only the youtube.com and google.com cookies from that browser, using the key the browser keeps for its cookies.
 • It saves them in /home/you/.config/ytm/cookies.txt (only you can read it) and sends them only to YouTube.
-• It never reads passwords, history or other sites. `ytm logout` deletes them.
+• It never opens your saved passwords, history or other sites' cookies. `ytm logout` deletes them.
 
 Use this sign-in? [Y/n] y
 Reading cookies from Chrome · Personal…
@@ -273,8 +281,10 @@ Generated from src/i18n/en.ts and es.ts (the source of truth; this table is thei
 | login.doneToast | ✓ Signed in as {name} ({tier}) · from {source} | ✓ Sesión iniciada como {name} ({tier}) · desde {source} |
 | login.failed | Sign-in failed | No se pudo iniciar sesión |
 | login.readsSafari | It reads Safari's cookie file (Safari can't hand over only some) and keeps only the youtube.com and google.com cookies. | Lee el archivo de cookies de Safari (Safari no deja leer solo una parte) y se queda solo con las de youtube.com y google.com. |
-| login.neverSafari | It never reads passwords or history. `ytm logout` deletes them. | Nunca lee contraseñas ni historial. `ytm logout` las borra. |
-| login.neverSafariTui | It never reads passwords or history. Sign out deletes them. | Nunca lee contraseñas ni historial. Cerrar sesión las borra. |
+| login.neverSafari | It never opens your saved passwords or history. `ytm logout` deletes them. | Nunca abre tus contraseñas guardadas ni el historial. `ytm logout` las borra. |
+| login.neverSafariTui | It never opens your saved passwords or history. Sign out deletes them. | Nunca abre tus contraseñas guardadas ni el historial. Cerrar sesión las borra. |
+| login.notFound | No {spec} profile found here: run ytm login (or ytm login --json) to see the profiles ytm can read. | No se encontró el perfil {spec}: ejecuta ytm login (o ytm login --json) para ver los perfiles que ytm puede leer. |
+| login.readsKey | It reads only the youtube.com and google.com cookies from that browser, using the key the browser keeps for its cookies. | Solo lee las cookies de youtube.com y google.com de ese navegador, con la clave que el navegador guarda para sus cookies. |
 | login.empty | No browser here has a YouTube sign-in. | Ningún navegador de este equipo tiene una sesión de YouTube. |
 | login.emptyHelp | Sign in from a new window, or use a cookies.txt file. | Inicia sesión en una ventana nueva o usa un archivo cookies.txt. |
 | login.key.move | Move | Mover |
@@ -286,8 +296,8 @@ Generated from src/i18n/en.ts and es.ts (the source of truth; this table is thei
 | login.lead | ytm can reuse the YouTube Music sign-in you already have in {source}. | ytm puede reutilizar la sesión de YouTube Music que ya tienes en {source}. |
 | login.reads | It reads only the youtube.com and google.com cookies from that browser. | Solo lee las cookies de youtube.com y google.com de ese navegador. |
 | login.saves | It saves them in {path} (only you can read it) and sends them only to YouTube. | Las guarda en {path} (solo tú puedes leerlo) y solo las envía a YouTube. |
-| login.never | It never reads passwords, history or other sites. `ytm logout` deletes them. | Nunca lee contraseñas, historial ni otros sitios. `ytm logout` las borra. |
-| login.neverTui | It never reads passwords, history or other sites. Sign out deletes them. | Nunca lee contraseñas, historial ni otros sitios. Cerrar sesión las borra. |
+| login.never | It never opens your saved passwords, history or other sites' cookies. `ytm logout` deletes them. | Nunca abre tus contraseñas guardadas, el historial ni las cookies de otros sitios. `ytm logout` las borra. |
+| login.neverTui | It never opens your saved passwords, history or other sites' cookies. Sign out deletes them. | Nunca abre tus contraseñas guardadas, el historial ni las cookies de otros sitios. Cerrar sesión las borra. |
 | login.ask | Use this sign-in? [Y/n] | ¿Usar esta sesión? [S/n] |
 | login.use | Use this sign-in | Usar esta sesión |
 | login.back | Back | Atrás |
@@ -329,7 +339,7 @@ The CLI answers `y`, `s`, `yes`, `sí`, `si` (any case) as yes; Enter takes the 
 
 `ytm login --json --browser <browser>:<profile> --yes` is the only non-interactive path. The skill
 (skills/ytm-dj, references/install.md §4) tells agents to run it only when the user asked to sign
-in, after showing them the candidates from `ytm login --json` (which reads nothing) and what will
+in, after showing them the candidates from `ytm login --json` (which reads no cookie: only which profiles hold a YouTube sign-in, by cookie name) and what will
 be read. The MCP `ytm_login` tool stays the user's (agents are refused), as before.
 
 ## 7. Evidence (2026-12-08)
@@ -367,6 +377,18 @@ Images: this folder on the qa-assets branch (`<state>.png` at 1×, `<state>-4x.p
 - **Found in review and fixed**: "It reads only the youtube.com and google.com cookies" wasn't
   literal: yt-dlp read and decrypted every cookie of the profile (and wrote them to a temp
   cookies.txt) before ytm kept two sites. yt-dlp now gets a copy cut down to those two sites (§1).
+- **Red-team (2026-12-08), fixed, each with a test that fails on the code before**
+  (test/login-redteam.test.ts): H1 a yt-dlp.conf in the current directory or the user's config
+  dir could proxy the signed-in cookies (`--ignore-config`, a private cwd, mpv's hook too); H2
+  detection copied whole cookie databases to $TMPDIR (now read-only, names only; the read's temp
+  dirs are private and go on Ctrl-C); H3 `--browser` for a profile detection didn't find handed
+  yt-dlp the real profile (now an error; `exportCookies` refuses anything but ytm's cut-down copy);
+  H4 sign-out left `cookies.tools.txt` and window profiles (now deleted, swept at the next start,
+  the daemon told); H5 Ctrl-C deleted a window's profile while its browser still ran (now it
+  waits, then kills after 10 s). Also: "never opens your saved passwords" and the browser's
+  cookie key named (EN/ES), the cookie file's ACL on Windows keeps only the user (icacls), what
+  ytm tells the user to paste is shell-quoted, an agent may open the picker but nothing more,
+  partitioned cookies left out.
 - **Found by the real tests and fixed**: yt-dlp copies Firefox's cookies.sqlite without its WAL, so
   a sign-in Firefox hasn't checkpointed (Firefox open, a crash) never reached it: ytm hands yt-dlp a
   private copy with the WAL folded in (A/B: yt-dlp alone says "no such table: moz_cookies" on such

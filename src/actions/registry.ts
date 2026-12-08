@@ -1022,8 +1022,8 @@ export const ACTIONS: ActionDef[] = [
     run: async (ctx, a) => {
       if (ctx.source === "agent") throw Object.assign(new Error("only the user signs in: ask them to run ytm login"), { code: "user-only" })
       if (ctx.ui && (await ctx.ui.local("login", a))) return { ok: true }
-      const { signIn } = await import("../auth.ts")
-      return signIn(a.browser === undefined ? undefined : String(a.browser))
+      // Without the player: `ytm login`, which lists the profiles and asks first.
+      throw Object.assign(new Error("run ytm login in a terminal: it lists your browser profiles and asks before it reads one"), { code: "user-only" })
     },
     format: (r) => (r.name ? `Signed in as ${r.name}.` : "Not signed in"),
   },

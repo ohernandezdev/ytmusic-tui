@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process"
 import { toolCookies } from "./config.ts"
-import { jsRuntimes, toolPath } from "./deps.ts"
+import { jsRuntimes, toolPath, YTDLP_ISOLATION, ytdlpCwd } from "./deps.ts"
 import { runtimeDir } from "./paths.ts"
 
 const PREFETCH_PARALLEL = 2
@@ -112,12 +112,12 @@ export class Streams {
   private run(id: string, extra: string[]): Promise<string> {
     const ytdlp = this.ytdlp
     if (!ytdlp) return Promise.reject(new Error("yt-dlp not found"))
-    const args = ["-f", this.format(), "-g", "--js-runtimes", jsRuntimes(), "--no-warnings", "--no-playlist", ...extra]
+    const args = [...YTDLP_ISOLATION, "-f", this.format(), "-g", "--js-runtimes", jsRuntimes(), "--no-warnings", "--no-playlist", ...extra]
     // A copy: yt-dlp rewrites the file it's given (config.ts toolCookies).
     if (this.cookies) args.push("--cookies", toolCookies(this.cookies, runtimeDir()))
     args.push(`https://music.youtube.com/watch?v=${id}`)
     return new Promise((resolve, reject) => {
-      execFile(ytdlp, args, { timeout: 30_000, maxBuffer: 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+      execFile(ytdlp, args, { timeout: 30_000, maxBuffer: 1024 * 1024, windowsHide: true, cwd: ytdlpCwd() }, (error, stdout, stderr) => {
         const url = String(stdout).split("\n").find((line) => line.startsWith("http"))
         if (url) return resolve(url.trim())
         const reason = String(stderr).split("\n").find((line) => line.startsWith("ERROR:"))

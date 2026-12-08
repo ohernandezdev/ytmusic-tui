@@ -396,6 +396,12 @@ export function createYtm(options: YtmOptions = {}): Ytm {
         toast(hasString(String(data.id)) ? t(data.id as StringId) : errorText(data.message), "error")
         break
       case "ui":
+        // An agent may open the sign-in picker (nothing is read until the user picks and says yes
+        // with a keystroke of its own), never more: no reimport, no arguments (red-team).
+        if (data.source === "agent" && String(data.action) === "login") {
+          if (s.overlay?.kind !== "login") login()
+          break
+        }
         void local(String(data.action), (data.args ?? {}) as Record<string, unknown>)
         break
     }
@@ -2263,7 +2269,7 @@ export function createYtm(options: YtmOptions = {}): Ytm {
   }
   function logout(): void {
     import("../auth.ts")
-      .then(({ deleteCookies }) => deleteCookies())
+      .then(({ signOut }) => signOut())
       .then(() => call("auth.reload"))
       .then(() => {
         s.signedIn = false

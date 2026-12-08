@@ -114,17 +114,19 @@ describe("login: copy", () => {
     const path = displayPath(cookiesPath())
     assert.deepEqual(cliConfirm(LINUX[3]!, { color: false, osLine: "" }), [
       'ytm can reuse the YouTube Music sign-in you already have in Chrome · profile "Personal".',
-      "• It reads only the youtube.com and google.com cookies from that browser.",
+      "• It reads only the youtube.com and google.com cookies from that browser, using the key the browser keeps for its cookies.",
       `• It saves them in ${path} (only you can read it) and sends them only to YouTube.`,
-      "• It never reads passwords, history or other sites. `ytm logout` deletes them.",
+      "• It never opens your saved passwords, history or other sites' cookies. `ytm logout` deletes them.",
     ])
     assert.equal(t("login.ask"), "Use this sign-in? [Y/n]")
+    // Firefox keeps its cookies plain: no key to speak of.
+    assert.equal(cliConfirm(LINUX[0]!, { color: false, osLine: "" })[1], "• It reads only the youtube.com and google.com cookies from that browser.")
     setLang("es")
     assert.deepEqual(cliConfirm(LINUX[3]!, { color: false, osLine: "" }), [
       'ytm puede reutilizar la sesión de YouTube Music que ya tienes en Chrome · perfil "Personal".',
-      "• Solo lee las cookies de youtube.com y google.com de ese navegador.",
+      "• Solo lee las cookies de youtube.com y google.com de ese navegador, con la clave que el navegador guarda para sus cookies.",
       `• Las guarda en ${path} (solo tú puedes leerlo) y solo las envía a YouTube.`,
-      "• Nunca lee contraseñas, historial ni otros sitios. `ytm logout` las borra.",
+      "• Nunca abre tus contraseñas guardadas, el historial ni las cookies de otros sitios. `ytm logout` las borra.",
     ])
     assert.match(t("login.ask"), /sesión\? \[S\/n\]$/)
     assert.equal(t("login.lastUsed"), "Más reciente")
@@ -279,7 +281,7 @@ describe("login: the plain-terminal flow", () => {
     const out = JSON.parse(a.text().trim()) as { candidates: unknown[]; next: string }
     assert.ok(Array.isArray(out.candidates))
     const b = io([])
-    assert.equal(await runLogin(["--json", "--browser", "chrome:/nowhere/Default"], b.io), 2)
+    assert.equal(await runLogin(["--json", "--browser", "chrome:Default"], b.io), 2)
     assert.match(b.text(), /needs the user's OK/)
   })
 
@@ -294,7 +296,7 @@ describe("login: the plain-terminal flow", () => {
     setLang("en")
     const { runLogin } = await import("../src/login/cli.ts")
     const a = io(["n", "n"])
-    assert.equal(await runLogin(["--browser", "chrome:/nowhere/Default"], a.io), 1)
+    assert.equal(await runLogin(["--browser", "chrome:Default"], a.io), 1)
     assert.match(a.text(), /Use this sign-in\? \[Y\/n\] Not now\. Other ways: ytm login --window/)
     assert.match(a.text(), /Open a sign-in window instead\? \[y\/N\]/)
     const { hasCookies } = await import("../src/config.ts")

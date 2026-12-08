@@ -1,10 +1,9 @@
 import { execFile } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
-import { homedir, tmpdir } from "node:os"
+import { readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { configDir, cookiesPath, hasCookies, writePrivate } from "./config.ts"
-import { jsRuntimes, systemHint, toolPath } from "./deps.ts"
-import { localAppData } from "./paths.ts"
+import { runtimeDir } from "./paths.ts"
+import { jsRuntimes, systemHint, toolPath, YTDLP_ISOLATION, ytdlpCwd } from "./deps.ts"
 
 const KEEP = ["youtube.com", "google.com"]
 
@@ -48,40 +47,8 @@ export function cookieHeader(): string {
   return pairs.join("; ")
 }
 
-const CHROMIUM_DIRS: Record<string, string> =
-  process.platform === "darwin"
-    ? { chrome: "Google/Chrome", chromium: "Chromium", brave: "BraveSoftware/Brave-Browser", edge: "Microsoft Edge" }
-    : process.platform === "win32"
-      ? { chrome: "Google/Chrome/User Data", chromium: "Chromium/User Data", brave: "BraveSoftware/Brave-Browser/User Data", edge: "Microsoft/Edge/User Data" }
-      : { chrome: "google-chrome", chromium: "chromium", brave: "BraveSoftware/Brave-Browser", edge: "microsoft-edge" }
-
-/** Where the Chromium browsers keep their profiles: Application Support, %LOCALAPPDATA%, XDG. */
-function chromiumRoot(platform = process.platform): string {
-  if (platform === "darwin") return join(homedir(), "Library", "Application Support")
-  if (platform === "win32") return localAppData()
-  return process.env.XDG_CONFIG_HOME || join(homedir(), ".config")
-}
-
-/**
- * yt-dlp reads Chrome's `Default` profile unless told otherwise: a bare `chrome` means the profile
- * Chrome last used instead, which is the one the owner browses with.
- */
-export function resolveBrowser(browser: string): string {
-  if (browser.includes(":")) return browser
-  const dir = CHROMIUM_DIRS[browser]
-  if (!dir) return browser
-  try {
-    const base = join(chromiumRoot(), dir)
-    const local = JSON.parse(readFileSync(join(base, "Local State"), "utf8")) as { profile?: { last_used?: string } }
-    const last = local.profile?.last_used
-    if (last) return `${browser}:${last}`
-  } catch {
-    // No Local State: yt-dlp's default profile.
-  }
-  return browser
-}
-
-const CHROMIUM = new Set(Object.keys(CHROMIUM_DIRS))
+/** The Chromium browsers yt-dlp reads (their errors get a Keychain or Windows hint). */
+const CHROMIUM = new Set(["chrome", "chromium", "brave", "edge", "vivaldi", "opera"])
 
 /**
  * The browser `ytm login --browser` means without a profile: Chrome, but Firefox on Windows:
@@ -120,23 +87,28 @@ export function notSignedInHelp(browser: string, platform = process.platform): s
 
 /** Exports the browser's cookies with yt-dlp and saves the YouTube/Google ones. */
 export async function exportCookies(browser: string): Promise<void> {
-  browser = resolveBrowser(browser)
+  // Never a real profile (red-team H3): yt-dlp reads and decrypts every cookie of what it gets, so
+  // it gets the cut-down copy login/detect.ts ytdlpSource made (Safari, which can't be cut, aside).
+  const { dropTemp, inPrivateTemp, privateTemp } = await import("./login/temp.ts")
+  const at = browser.indexOf(":")
+  if (browser !== "safari" && (at < 0 || !inPrivateTemp(browser.slice(at + 1)))) throw new Error(`ytm reads only a copy of a profile cut down to youtube.com and google.com (ytm login): not ${browser}`)
   const ytdlp = toolPath("yt-dlp")
   if (!ytdlp) throw new Error(`yt-dlp not found: run ytm doctor (or install it: ${systemHint("yt-dlp")})`)
-  const dir = mkdtempSync(join(tmpdir(), "ytm-login-"))
+  const dir = privateTemp("ytm-login-")
   const tmp = join(dir, "cookies.txt")
   try {
     await new Promise<void>((resolve, reject) => {
       execFile(
         ytdlp,
         [
+          ...YTDLP_ISOLATION,
           "--cookies-from-browser", browser,
           "--cookies", tmp,
           "--skip-download", "--simulate", "--no-warnings",
           "--js-runtimes", jsRuntimes(),
           "https://music.youtube.com/",
         ],
-        { timeout: 120_000, windowsHide: true },
+        { timeout: 120_000, windowsHide: true, cwd: ytdlpCwd() },
         (error, _stdout, stderr) => {
           // The URL itself is "unsupported" (it's not a video): yt-dlp still saves the cookies then.
           // Any other error (no keyring, locked database) leaves a partial file: refuse it.
@@ -156,10 +128,8 @@ export async function exportCookies(browser: string): Promise<void> {
       )
     })
     writePrivate(cookiesPath(), filterCookies(readFileSync(tmp, "utf8")))
-    // `ytm doctor` signs in again with the same browser when the cookies stop working.
-    writePrivate(join(configDir(), "login-browser"), browser)
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    dropTemp(dir)
   }
 }
 
@@ -229,22 +199,23 @@ export async function account(): Promise<{ signedIn: boolean; name: string; tier
   }
 }
 
-/** Signs out: the cookies, where they came from and the browser doctor signs in again with. */
+/**
+ * Signs out: the cookies, where they came from, the browser doctor signs in again with, and the
+ * copies that hold the session too (red-team H4): the tools' copy in the runtime dir
+ * (cookies.tools.txt: it lasts on macOS and Windows) and any sign-in window's profile left
+ * behind. Retried where Windows holds a file. The daemon still has the session in memory: callers
+ * send it `auth.reload`.
+ */
 export function deleteCookies(): void {
-  rmSync(cookiesPath(), { force: true })
-  rmSync(sourceFile(), { force: true })
-  rmSync(join(configDir(), "login-browser"), { force: true })
+  const gone = (path: string) => rmSync(path, { force: true, maxRetries: 10, retryDelay: 100 })
+  gone(cookiesPath())
+  gone(sourceFile())
+  gone(join(configDir(), "login-browser"))
+  gone(join(runtimeDir(), "cookies.tools.txt"))
 }
 
-/** Reads the browser's cookies and checks them: the account's name, or "" when not signed in. */
-export async function signIn(browser = defaultBrowser()): Promise<{ name: string; signedIn: boolean }> {
-  await exportCookies(browser)
-  const cookie = cookieHeader()
-  if (!cookie.includes("SAPISID=") && !cookie.includes("__Secure-3PAPISID=")) return { name: "", signedIn: false }
-  const { YTMusic } = await import("./ytmusic.ts")
-  try {
-    return { name: await new YTMusic(cookie).accountName(), signedIn: true }
-  } catch {
-    return { name: "", signedIn: false }
-  }
+/** Sign out, all of it: deleteCookies and every sign-in window profile left (none is in use then). */
+export async function signOut(): Promise<void> {
+  deleteCookies()
+  ;(await import("./login/window.ts")).sweepWindowProfiles(true)
 }

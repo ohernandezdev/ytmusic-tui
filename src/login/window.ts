@@ -11,12 +11,12 @@
  */
 import { type ChildProcess, spawn } from "node:child_process"
 import { createDecipheriv, pbkdf2Sync } from "node:crypto"
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs"
-import { homedir, tmpdir } from "node:os"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
 import { basename, join } from "node:path"
 import { findExecutable } from "../doctor.ts"
 import { cacheDir } from "../paths.ts"
-import { sqlite } from "./detect.ts"
+import { openReadOnly } from "./detect.ts"
 import { BROWSER_LABEL, type BrowserId } from "./model.ts"
 
 export interface WindowBrowser {
@@ -98,12 +98,65 @@ export function windowArgs(w: WindowBrowser, profile: string, platform = process
 export function newWindowProfile(w: WindowBrowser): string {
   const parent = profileParent(w.exe)
   mkdirSync(parent, { recursive: true, mode: 0o700 })
+  sweepWindowProfiles()
+  const dir = mkdtempSync(join(parent, "login-window-"))
+  // Whose it is: a sweep from another ytm leaves it alone while this process lives.
+  writeFileSync(join(dir, OWNER), String(process.pid), { mode: 0o600 })
+  return dir
+}
+
+const OWNER = ".ytm-owner"
+
+/** Where window profiles may be: ytm's cache dir, and each snap's own dir. */
+function windowParents(): string[] {
+  const out = [cacheDir()]
+  const snap = join(homedir(), "snap")
   try {
-    for (const e of readdirSync(parent)) if (e.startsWith("login-window-")) dropWindowProfile(join(parent, e))
+    for (const e of readdirSync(snap)) out.push(join(snap, e, "common"))
   } catch {
-    // Nothing to clean.
+    // No snaps.
   }
-  return mkdtempSync(join(parent, "login-window-"))
+  return out
+}
+
+const alive = (pid: number) => {
+  if (!pid || pid === process.pid) return pid === process.pid
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Deletes the window profiles left behind (a crash, Windows holding the files): each holds a full
+ * Google session under a key ytm chose (red-team H4). One a living ytm still uses stays, unless
+ * `all` (sign out). Returns how many are left.
+ */
+export function sweepWindowProfiles(all = false): number {
+  let left = 0
+  for (const parent of windowParents()) {
+    let entries: string[] = []
+    try {
+      entries = readdirSync(parent).filter((e) => e.startsWith("login-window-"))
+    } catch {
+      continue
+    }
+    for (const e of entries) {
+      const dir = join(parent, e)
+      let owner = 0
+      try {
+        owner = Number(readFileSync(join(dir, OWNER), "utf8"))
+      } catch {
+        // No owner: a leftover.
+      }
+      if (!all && alive(owner)) continue
+      dropWindowProfile(dir)
+      if (existsSync(dir)) left++
+    }
+  }
+  return left
 }
 
 /**
@@ -118,6 +171,22 @@ export function dropWindowProfile(dir: string): void {
   } catch {
     // Held: the next newWindowProfile deletes it.
   }
+}
+
+/**
+ * Closes a window's browser and waits for it to exit (it may still be writing the profile): SIGTERM,
+ * then SIGKILL after `ms` (red-team H5). Only then may the profile be deleted.
+ */
+export function closeBrowser(child: ChildProcess, ms = 10_000): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve()
+  return new Promise((done) => {
+    const timer = setTimeout(() => child.kill("SIGKILL"), ms)
+    child.once("exit", () => {
+      clearTimeout(timer)
+      done()
+    })
+    child.kill("SIGTERM")
+  })
 }
 
 /** Opens the window and resolves when the user closes it (the browser exits). `extra`: more arguments (tests). */
@@ -154,23 +223,14 @@ const KEEP = /(^|\.)(youtube\.com|google\.com)$/i
 const line = (host: string, path: string, secure: boolean, httpOnly: boolean, expiry: number, name: string, value: string) =>
   `${httpOnly ? "#HttpOnly_" : ""}${host}\t${host.startsWith(".") ? "TRUE" : "FALSE"}\t${path}\t${secure ? "TRUE" : "FALSE"}\t${Math.max(0, Math.floor(expiry))}\t${name}\t${value}`
 
+/** Runs `read` on a cookie database opened read-only where it is (detect.ts: no copy). */
 async function openCopy<T>(db: string, read: (conn: import("node:sqlite").DatabaseSync) => T): Promise<T> {
-  const mod = await sqlite()
-  if (!mod) throw new Error("this Node has no node:sqlite (ytm needs Node 24)")
-  const { DatabaseSync } = mod
-  const dir = mkdtempSync(join(tmpdir(), "ytm-window-"))
+  const conn = await openReadOnly(db)
+  if (!conn) throw new Error("can't open the window's cookie database")
   try {
-    const copy = join(dir, "db.sqlite")
-    copyFileSync(db, copy)
-    for (const ext of ["-wal", "-journal"]) if (existsSync(db + ext)) copyFileSync(db + ext, copy + ext)
-    const conn = new DatabaseSync(copy)
-    try {
-      return read(conn)
-    } finally {
-      conn.close()
-    }
+    return read(conn)
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    conn.close()
   }
 }
 

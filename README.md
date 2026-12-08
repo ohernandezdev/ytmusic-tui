@@ -249,9 +249,9 @@ Looking for YouTube sign-ins in your browsers…
 Which one? [1] 1
 
 ytm can reuse the YouTube Music sign-in you already have in Chrome · profile "Personal".
-• It reads only the youtube.com and google.com cookies from that browser.
+• It reads only the youtube.com and google.com cookies from that browser, using the key the browser keeps for its cookies.
 • It saves them in ~/.config/ytm/cookies.txt (only you can read it) and sends them only to YouTube.
-• It never reads passwords, history or other sites. `ytm logout` deletes them.
+• It never opens your saved passwords, history or other sites' cookies. `ytm logout` deletes them.
 
 Use this sign-in? [Y/n] y
 Signed in as Your Name (Premium) · from Chrome · Personal.

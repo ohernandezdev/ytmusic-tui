@@ -87,6 +87,17 @@ docs/qa-round/login-picker.md §7 (Linux real flow, Windows VM, tests, what the 
 - npm test 579/579, audit:public 0, `npm run dogfood -- --local --scenario a` PASS (no credential
   access, browser profiles untouched). Not run: a red-team subagent (worker rules: no subagents).
 
+### Assets and red-team (2026-12-08, task_55c1286a7d90)
+
+- 04-account-badge.png recaptured (stills.ts badge-*, compose.py badge): the badge didn't change
+  with the login (only the live waveform differs); old kept as 04-account-badge.old.png, the raw
+  masters as masters/stills/badge-*.png (and .old.png). README desktop.png unchanged (Premium
+  badge, no Settings › Account); its 9 image URLs answer 200. FAQ answers rewritten for the picker.
+  Stale remote branch ohernandezdev/ytm-login deleted.
+- Red-team H1–H6 and the plausible items fixed, tests in test/login-redteam.test.ts (they fail on
+  main before the fix: A/B in a worktree). Windows 11: icacls by SID (WORKGROUP\user gave 1332),
+  the ACL shows only the user; the Firefox read keeps SAPISID/NID, drops other sites.
+
 ## Next step
 
 Omar: the real sign-in with his Google account: `ytm login` (pick the profile, `y`), then

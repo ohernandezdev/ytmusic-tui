@@ -327,6 +327,15 @@ async function main(): Promise<number> {
   const { childPath } = await import("./doctor.ts")
   const path = childPath()
   if (path !== undefined) process.env.PATH = path
+  // A sign-in window's profile a crash or Windows left behind holds a Google session: gone at the
+  // next start of the player, login or doctor (red-team H4; one in use stays).
+  if (command === undefined || command === "login" || command === "doctor") {
+    try {
+      ;(await import("./login/window.ts")).sweepWindowProfiles()
+    } catch {
+      // Best effort.
+    }
+  }
   switch (command) {
     case undefined: {
       ;(await import("./launch.ts")).capTui()
@@ -349,11 +358,21 @@ async function main(): Promise<number> {
     }
     case "login":
       return login(rest)
-    case "logout":
-      // The cookies, where they came from, and the browser doctor would sign in again from.
-      ;(await import("./auth.ts")).deleteCookies()
+    case "logout": {
+      // The cookies, where they came from, their copies, any sign-in window's profile (H4)…
+      await (await import("./auth.ts")).signOut()
+      // …and the running daemon forgets the session it holds in memory.
+      try {
+        const { Client } = await import("./client.ts")
+        const c = await Client.connect(false)
+        await c.call("auth.reload").catch(() => undefined)
+        c.close()
+      } catch {
+        // No daemon running: nothing holds the session.
+      }
       process.stdout.write("Signed out: the cookies ytm kept are deleted.\n")
       return 0
+    }
     case "doctor":
       return doctor(rest)
     case "deps":

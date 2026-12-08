@@ -313,10 +313,16 @@ export class LoginPicker {
     await this.finish(t("login.fromWindow", { browser: BROWSER_LABEL[w.browser] }), () => (this.state = { phase: "windowError", browser: BROWSER_LABEL[w.browser], message: t("login.windowNoSignIn") }))
   }
 
+  /** Cancel or close: the browser exits first, then its profile goes (red-team H5). */
   private stopWindow(): void {
-    this.child?.kill()
+    const child = this.child
     this.child = null
-    this.dropProfile()
+    const dir = this.profileDir
+    this.profileDir = ""
+    void import("./window.ts").then(async (w) => {
+      if (child) await w.closeBrowser(child)
+      w.dropWindowProfile(dir)
+    })
   }
 
   private dropProfile(): void {

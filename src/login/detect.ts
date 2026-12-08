@@ -5,9 +5,9 @@
  * to a temp dir first (the browser may hold a lock on it) and the copy opened read-only. Nothing
  * here reads a cookie's value, a password or a key.
  */
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
-import { homedir, tmpdir } from "node:os"
-import { join, posix, win32 } from "node:path"
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
+import { dirname, join, posix, win32 } from "node:path"
 import type { BrowserId, Candidate } from "./model.ts"
 
 export interface DetectEnv {
@@ -99,29 +99,40 @@ export async function sqlite(): Promise<typeof import("node:sqlite") | null> {
 }
 
 /**
- * Runs `query` on a copy of the database at `db` (with its -wal and -journal, so a running
- * browser's last writes count): the count it returns, or null when the file can't be copied or
- * read (Windows locks Chrome's while it runs).
+ * A browser's cookie database opened read-only where it is: no copy (red-team H2). `mode=ro` sees
+ * the -wal (a running browser's last writes); when the file is locked (Windows), `immutable=1`
+ * reads the main file alone. Null when neither opens.
  */
-async function countIn(db: string, query: string, params: (string | number)[]): Promise<number | null> {
+export async function openReadOnly(db: string): Promise<import("node:sqlite").DatabaseSync | null> {
   const mod = await sqlite()
   if (!mod) return null
-  const dir = mkdtempSync(join(tmpdir(), "ytm-detect-"))
-  try {
-    const copy = join(dir, "db.sqlite")
-    copyFileSync(db, copy)
-    for (const ext of ["-wal", "-journal"]) if (existsSync(db + ext)) copyFileSync(db + ext, copy + ext)
-    const conn = new mod.DatabaseSync(copy)
+  const { pathToFileURL } = await import("node:url")
+  for (const q of [{ mode: "ro" }, { mode: "ro", immutable: "1" }]) {
+    const url = pathToFileURL(db)
+    for (const [k, v] of Object.entries(q)) url.searchParams.set(k, v)
     try {
-      const row = conn.prepare(query).get(...params) as { n?: number } | undefined
-      return Number(row?.n ?? 0)
-    } finally {
-      conn.close()
+      const conn = new mod.DatabaseSync(url, { readOnly: true })
+      // Opening is lazy: a first read says whether it works.
+      conn.prepare("SELECT 1 FROM sqlite_master LIMIT 1").get()
+      return conn
+    } catch {
+      // Locked, or no -shm to share: the next way.
     }
+  }
+  return null
+}
+
+/** Runs a COUNT(*) query on a cookie database read-only (names and hosts only: no value column), or null. */
+async function countIn(db: string, query: string, params: (string | number)[]): Promise<number | null> {
+  const conn = await openReadOnly(db)
+  if (!conn) return null
+  try {
+    const row = conn.prepare(query).get(...params) as { n?: number } | undefined
+    return Number(row?.n ?? 0)
   } catch {
     return null
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    conn.close()
   }
 }
 
@@ -272,53 +283,81 @@ const KEEP_SQL = (col: string) => `(${col} IN ('youtube.com', '.youtube.com', 'g
 
 /**
  * What yt-dlp reads for a candidate (docs/qa-round/login-picker.md: "It reads only the youtube.com
- * and google.com cookies"). yt-dlp reads and decrypts every cookie of a profile; ytm hands it a
- * private copy of the profile's cookie database holding only the youtube.com and google.com rows
- * (the rest deleted unread, then VACUUM so nothing of them stays in the file), so those are the
- * only cookies it reads and decrypts. Chromium's `Local State` goes with it (yt-dlp takes the
- * Windows key from it). The copy also folds in the -wal file, which yt-dlp's own copy misses: a
- * sign-in Firefox hasn't checkpointed (Firefox open, a crash) reaches it (measured on Windows 11,
- * Firefox 146). Safari's file can't be filtered: it goes as it is (its copy says so). `done()`
- * removes the copy.
+ * and google.com cookies"). yt-dlp reads and decrypts every cookie of the profile it's given, so it
+ * never gets a real profile (red-team H3): ytm builds a new database in a private temp dir
+ * (temp.ts) holding only the youtube.com and google.com rows, read from the profile's database
+ * opened read-only (the -wal counts: a sign-in Firefox hasn't checkpointed reaches yt-dlp, which
+ * its own copy misses). Other sites' cookies are never written anywhere, and partitioned rows
+ * (CHIPS: their partition key names the site they were set under) are left out. Chromium gets a
+ * `Local State` with only its `os_crypt` (yt-dlp takes the Windows key from it; no profile names
+ * or e-mail). Safari's file can't be cut down: it goes as it is (its confirmation says so).
+ * `done()` removes the copy.
  */
-export async function ytdlpSource(c: Candidate, platform: string = process.platform): Promise<{ arg: string; done: () => void }> {
-  const { ytdlpArg } = await import("./model.ts")
-  if (!c.dir) return { arg: ytdlpArg(c), done: () => undefined }
-  const path = platform === "win32" ? win32 : posix
+export async function ytdlpSource(c: Candidate): Promise<{ arg: string; done: () => void }> {
+  const { dropTemp, privateTemp } = await import("./temp.ts")
+  if (c.browser === "safari") return { arg: "safari", done: () => undefined }
+  if (!c.dir) throw new Error(`no profile directory for ${c.browser}: ytm reads only a profile it found (ytm login lists them)`)
   const firefox = c.browser === "firefox"
+  const path = process.platform === "win32" ? win32 : posix
   const db = firefox ? path.join(c.dir, "cookies.sqlite") : chromiumCookieDb(c.dir, path)
   const mod = await sqlite()
   if (!mod || !db || !existsSync(db)) throw new Error(`no cookie database in ${c.dir}`)
-  const root = mkdtempSync(join(tmpdir(), "ytm-read-"))
-  const done = () => rmSync(root, { recursive: true, force: true })
+  const src = await openReadOnly(db)
+  if (!src) throw new Error(`can't open the cookie database in ${c.dir}`)
+  const root = privateTemp("ytm-read-")
+  const done = () => dropTemp(root)
   try {
     // Chromium: <root>/Local State and <root>/<profile>/Network/Cookies (yt-dlp: browser_dir = the
     // profile's parent; Opera keeps one profile in its root, so Local State goes beside it too).
-    const profile = path.join(root, firefox ? "profile" : path.basename(c.dir))
-    const copy = firefox ? path.join(profile, "cookies.sqlite") : path.join(profile, "Network", "Cookies")
-    mkdirSync(path.dirname(copy), { recursive: true })
-    copyFileSync(db, copy)
-    for (const ext of ["-wal", "-journal"]) if (existsSync(db + ext)) copyFileSync(db + ext, copy + ext)
+    const profile = join(root, firefox ? "profile" : path.basename(c.dir))
+    const copy = firefox ? join(profile, "cookies.sqlite") : join(profile, "Network", "Cookies")
+    mkdirSync(dirname(copy), { recursive: true, mode: 0o700 })
+    const table = firefox ? "moz_cookies" : "cookies"
+    const host = firefox ? "host" : "host_key"
+    const out = new mod.DatabaseSync(copy)
+    try {
+      const schema = src.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name IN ('meta', ?)").all(table) as { name: string; sql: string }[]
+      for (const t of schema) out.exec(t.sql)
+      out.exec(`PRAGMA user_version = ${Math.floor(Number((src.prepare("PRAGMA user_version").get() as { user_version?: number }).user_version ?? 0))}`)
+      // Big integers as they are (Chromium's µs-since-1601 times pass 2^53).
+      const all = (sql: string) => {
+        const st = src.prepare(sql)
+        st.setReadBigInts(true)
+        return st.all() as Record<string, never>[]
+      }
+      if (schema.some((t) => t.name === "meta")) for (const r of all("SELECT * FROM meta")) insert(out, "meta", r)
+      const cols = (src.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((r) => r.name)
+      // CHIPS: a partitioned cookie's key is the site it was set under.
+      const unpartitioned = firefox ? (cols.includes("originAttributes") ? ` AND originAttributes NOT LIKE '%partitionKey=%'` : "") : cols.includes("top_frame_site_key") ? ` AND (top_frame_site_key IS NULL OR top_frame_site_key = '')` : ""
+      for (const r of all(`SELECT * FROM ${table} WHERE ${KEEP_SQL(host)}${unpartitioned}`)) insert(out, table, r)
+    } finally {
+      out.close()
+      src.close()
+    }
+    chmodSync(copy, 0o600)
     if (!firefox) {
       for (const state of [path.join(path.dirname(c.dir), "Local State"), path.join(c.dir, "Local State")]) {
-        if (existsSync(state)) {
-          copyFileSync(state, path.join(root, "Local State"))
-          copyFileSync(state, path.join(profile, "Local State"))
-          break
+        if (!existsSync(state)) continue
+        let osCrypt: unknown = {}
+        try {
+          osCrypt = (JSON.parse(readFileSync(state, "utf8")) as { os_crypt?: unknown }).os_crypt ?? {}
+        } catch {
+          // Unreadable: yt-dlp goes without (Linux and macOS don't need it).
         }
+        const text = JSON.stringify({ os_crypt: osCrypt })
+        writeFileSync(join(root, "Local State"), text, { mode: 0o600 })
+        writeFileSync(join(profile, "Local State"), text, { mode: 0o600 })
+        break
       }
-    }
-    const conn = new mod.DatabaseSync(copy)
-    try {
-      conn.exec("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE;")
-      conn.exec(firefox ? `DELETE FROM moz_cookies WHERE NOT ${KEEP_SQL("host")}` : `DELETE FROM cookies WHERE NOT ${KEEP_SQL("host_key")}`)
-      conn.exec("VACUUM")
-    } finally {
-      conn.close()
     }
     return { arg: `${c.browser}:${profile}`, done }
   } catch (error) {
     done()
     throw error
   }
+}
+
+function insert(db: import("node:sqlite").DatabaseSync, table: string, row: Record<string, never>): void {
+  const cols = Object.keys(row)
+  db.prepare(`INSERT INTO ${table} (${cols.map((c) => `"${c}"`).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(...cols.map((c) => row[c]))
 }

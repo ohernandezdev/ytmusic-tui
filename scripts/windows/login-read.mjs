@@ -16,4 +16,7 @@ try {
 }
 console.log(`saved ${cookiesPath()} (${statSync(cookiesPath()).size} bytes):`)
 console.log(readFileSync(cookiesPath(), "utf8"))
+// Who can read it: only the user (no inherited SYSTEM or Administrators).
+const { execFileSync } = await import("node:child_process")
+console.log(execFileSync("icacls", [cookiesPath()], { encoding: "utf8" }))
 auth.deleteCookies()

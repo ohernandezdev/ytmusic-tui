@@ -1,4 +1,5 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join, posix, win32 } from "node:path"
 import { appData, guardRoot } from "./paths.ts"
@@ -117,6 +118,36 @@ export function writePrivate(path: string, contents: string): void {
   ensureConfigDir()
   writeFileSync(path, contents, { mode: 0o600 })
   chmodSync(path, 0o600)
+  restrictToUser(path)
+}
+
+/** icacls' arguments that leave only the user `sid` on a file (no inherited entries). */
+export function userOnlyAcl(path: string, sid: string): string[] {
+  return [path, "/inheritance:r", "/grant:r", `*${sid}:F`]
+}
+
+let userSid = ""
+/** The current user's SID (`whoami /user`): a name with WORKGROUP\ or a domain doesn't always map (icacls 1332). */
+export function currentSid(run: (cmd: string, args: string[]) => string = (c, a) => execFileSync(c, a, { encoding: "utf8", windowsHide: true })): string {
+  if (userSid) return userSid
+  const sid = /"(S-1-[\d-]+)"/.exec(run("whoami", ["/user", "/fo", "csv", "/nh"]))?.[1]
+  if (!sid) throw new Error("can't tell this user's SID (whoami /user)")
+  return (userSid = sid)
+}
+
+/**
+ * "Only you can read it", on Windows too (red-team): chmod is a no-op there, so the file's ACL
+ * drops what it inherits (SYSTEM, Administrators, anything on the folder) and grants the user
+ * alone. Fails closed: a file whose ACL couldn't be set is deleted, and the error says why.
+ */
+export function restrictToUser(path: string, platform = process.platform): void {
+  if (platform !== "win32") return
+  try {
+    execFileSync("icacls", userOnlyAcl(path, currentSid()), { stdio: "ignore", windowsHide: true })
+  } catch (error) {
+    rmSync(path, { force: true })
+    throw new Error(`couldn't make ${path} readable by you alone (icacls: ${(error as Error).message.split("\n")[0]})`)
+  }
 }
 
 export function hasCookies(): boolean {
@@ -136,6 +167,7 @@ export function toolCookies(src: string, dir: string): string {
   if (stamp !== toolCopyOf || !existsSync(dest)) {
     copyFileSync(src, dest)
     chmodSync(dest, 0o600)
+    restrictToUser(dest)
     toolCopyOf = stamp
   }
   return dest
