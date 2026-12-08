@@ -63,7 +63,9 @@ for (const terminal of ["ptyxis", "xterm"] as const) {
     await playNcs(s, TRACK, 70)
     const env = { ...s.env }
     delete env.DISPLAY
-    await ghosttyShot({ cmd: [process.execPath, MAIN], cols: 120, rows: 36, env, out: join(DIR, `term-${terminal}.png`), waitMs: 10_000, terminal, fontSize: terminal === "xterm" ? 13 : 12, termName: terminal === "xterm" ? "xterm-256color" : undefined })
+    // Ptyxis at 120×33 like Ghostty and the Windows console (09-terminals' grid), Monospace 16.
+    const [rows, fontSize] = terminal === "xterm" ? [36, 13] : [33, 16]
+    await ghosttyShot({ cmd: [process.execPath, MAIN], cols: 120, rows, env, out: join(DIR, `term-${terminal}.png`), waitMs: 10_000, terminal, fontSize, termName: terminal === "xterm" ? "xterm-256color" : undefined })
     console.log("captured", `term-${terminal}`)
   } finally {
     await s.close()

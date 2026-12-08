@@ -72,6 +72,7 @@ export async function ghosttyShot(o: GhosttyShot): Promise<void> {
         "gsettings set org.gnome.Ptyxis restore-session false",
         "gsettings set org.gnome.Ptyxis restore-window-size false",
         "gsettings set org.gnome.Ptyxis disable-padding true",
+        ...(o.fontSize ? ["gsettings set org.gnome.Ptyxis use-system-font false", `gsettings set org.gnome.Ptyxis font-name 'Monospace ${o.fontSize}'`] : []),
         'exec ptyxis --standalone -- "$@"',
       ].join("; "),
       "sh",

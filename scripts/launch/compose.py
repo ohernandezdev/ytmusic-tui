@@ -11,7 +11,7 @@ docs/media lives on the qa-assets branch (same path; the README links it there):
 import os
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 # YTM_LAUNCH_OUT: render into another directory (a refresh diffed against the delivered set).
 OUT = Path(os.environ.get("YTM_LAUNCH_OUT") or Path.home() / "Videos" / "ytm-launch")
@@ -91,40 +91,64 @@ def images() -> None:
     fit(crop, 1600, 900).save(OUT / "08-real-images.png", optimize=True)
 
 
-# Ptyxis' header bar at its default size (measured on term-ptyxis.png).
-HEADER = 52
+def content(im: Image.Image, pad: int) -> Image.Image:
+    """`im` cropped to what the app drew (its colored pixels: frames, text, art) plus `pad` px: no
+    terminal padding, window border or extra row in another black is left (09-terminals)."""
+    r, g, b = im.split()
+    hi = ImageChops.lighter(ImageChops.lighter(r, g), b)
+    lo = ImageChops.darker(ImageChops.darker(r, g), b)
+    x0, y0, x1, y1 = ImageChops.subtract(hi, lo).point(lambda v: 255 if v > 20 else 0).getbbox()
+    return im.crop((max(0, x0 - pad), max(0, y0 - pad), min(im.width, x1 + pad), min(im.height, y1 + pad)))
 
 
-def terminals() -> None:
-    """ytm (the demo account, Sky High) in four terminals it was tested in, 2×2, each labeled with the
-    terminal and the OS: Ghostty and Ptyxis (VTE) on Ubuntu 26.04, Windows Terminal 1.25 and the
-    Windows console (cmd, Consolas 18) on Windows 11 26H2. The Windows tiles are the win11-lab VM's
-    screen (1280×800, QMP screendump) cropped to the terminal's client area: term-wt125.png,
-    term-conhost.png in masters/stills (scripts/launch/README.md)."""
-    W, H = 1600, 900
+def ptyxis_body(im: Image.Image) -> Image.Image:
+    """Ptyxis without its header bar, whose title is the command's full path (a home directory), and
+    without the window's 6 px border (gray, then the accent's purple)."""
+    x = im.width // 2
+    y = next(y for y in range(8, im.height // 4) if im.getpixel((x, y)) == BG)
+    return im.crop((6, y, im.width - 6, im.height - 6))
+
+
+def terminals(scale: int = 1) -> None:
+    """ytm (the demo account, Sky High, 120×33) in four terminals it was tested in, 2×2 on one grid:
+    four equal tiles (a thin rounded outline), equal margins and gutters, each capture cropped to
+    what ytm drew, fitted to its tile (aspect kept, centered), its caption (terminal · OS) at the
+    same offset above. Ghostty and Ptyxis (VTE, Monospace 16) on Ubuntu 26.04; Windows Terminal 1.25
+    and the Windows console (cmd, Consolas 18) on Windows 11 26H2, from the win11-lab VM's screen
+    (1280×800, QMP screendump): term-wt125.png, term-conhost.png. scale 1: 09-terminals.png
+    (1600×900); scale 2: masters/stills/09-terminals-3200.png (3200×1800)."""
+    k = scale
+    W, H = 1600 * k, 900 * k
+    margin, gutter, cap, inset = 10 * k, 10 * k, 30 * k, 6 * k
+    tw, th = (W - 2 * margin - gutter) // 2, (H - 2 * margin - gutter) // 2 - cap
     canvas = Image.new("RGB", (W, H), BG)
     draw = ImageDraw.Draw(canvas)
-    label = ImageFont.truetype(BOLD, 24)
-    # Ghostty: the full-screen 120×33 capture (cover-np). Ptyxis: without its header bar, whose title
-    # is the command's full path (a home directory).
+    label = ImageFont.truetype(BOLD, 20 * k)
     cells = [
-        ("cover-np", "Ghostty · Ubuntu 26.04"),
-        ("term-ptyxis", "Ptyxis (VTE) · Ubuntu 26.04"),
-        ("term-wt125", "Windows Terminal 1.25 · Windows 11"),
-        ("term-conhost", "Windows console (cmd) · Windows 11"),
+        (content(raw("cover-np"), 4), "Ghostty · Ubuntu 26.04"),
+        (content(ptyxis_body(raw("term-ptyxis")), 4), "Ptyxis (VTE) · Ubuntu 26.04"),
+        (content(raw("term-wt125"), 2), "Windows Terminal 1.25 · Windows 11"),
+        (content(raw("term-conhost"), 4), "Windows console (cmd) · Windows 11"),
     ]
-    cw, ch, pad, lab = W // 2, H // 2, 14, 36
-    for i, (name, title) in enumerate(cells):
-        x0, y0 = (i % 2) * cw, (i // 2) * ch
-        im = raw(name)
-        if name == "term-ptyxis":
-            im = im.crop((4, HEADER, im.width - 4, im.height - 4))
-        shot = fit(im, cw - 2 * pad, ch - 2 * pad - lab)
-        sx = x0 + (cw - shot.width) // 2
-        sy = y0 + pad + lab + (ch - 2 * pad - lab - shot.height) // 2
-        canvas.paste(shot, (sx, sy))
-        draw.text((sx, y0 + pad - 2), title, font=label, fill=AMBER)
-    canvas.save(OUT / "09-terminals.png", optimize=True)
+    for i, (im, title) in enumerate(cells):
+        x0 = margin + (i % 2) * (tw + gutter)
+        y0 = margin + (i // 2) * (th + cap + gutter) + cap
+        draw.rounded_rectangle((x0, y0, x0 + tw - 1, y0 + th - 1), 8 * k, outline=(44, 48, 40), width=k)
+        fw, fh = tw - 2 * inset, th - 2 * inset
+        f = min(fw / im.width, fh / im.height)
+        shot = im.resize((round(im.width * f), round(im.height * f)), Image.LANCZOS)
+        canvas.paste(shot, (x0 + inset + (fw - shot.width) // 2, y0 + inset + (fh - shot.height) // 2))
+        draw.text((x0 + 2 * k, y0 - cap + 3 * k), title, font=label, fill=AMBER)
+    if scale == 1:
+        canvas.save(OUT / "09-terminals.png", optimize=True)
+    else:
+        (OUT / "masters" / "stills").mkdir(parents=True, exist_ok=True)
+        canvas.save(OUT / "masters" / "stills" / f"09-terminals-{W}.png", optimize=True)
+
+
+def terminals_both() -> None:
+    terminals(1)
+    terminals(2)
 
 
 MEDIA = OUT / "media" if os.environ.get("YTM_LAUNCH_OUT") else Path(__file__).resolve().parents[2] / "docs" / "media"
@@ -145,7 +169,7 @@ if __name__ == "__main__":
     import sys
 
     OUT.mkdir(parents=True, exist_ok=True)
-    steps = {"cover": cover, "badge": badge, "images": images, "terminals": terminals, "readme": readme}
+    steps = {"cover": cover, "badge": badge, "images": images, "terminals": terminals_both, "readme": readme}
     for name, step in steps.items():
         if len(sys.argv) < 2 or name in sys.argv[1:]:
             step()
