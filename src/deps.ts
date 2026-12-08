@@ -6,7 +6,7 @@
  */
 import { execFileSync, spawn } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
-import { chmodSync, closeSync, constants, existsSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs"
+import { chmodSync, closeSync, constants, cpSync, existsSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, isAbsolute, join, normalize, relative, sep } from "node:path"
 import { rootCertificates } from "node:tls"
@@ -557,6 +557,43 @@ function run(file: string, args: string[], cwd: string, timeoutMs: number, env?:
   })
 }
 
+/**
+ * `renameSync` that survives Windows holding a file it just saw: Defender and the search indexer
+ * open a freshly written or just-run executable for a moment, and a rename of it (or of the dir
+ * it's in) fails with EPERM, EACCES or EBUSY (the first `ytm doctor` on a fresh Windows 11:
+ * ffmpeg into %LOCALAPPDATA%\ytm\bin). Retries with backoff for up to ~6 s, then copies and
+ * removes the source. Elsewhere a rename failing is a real error: thrown at once.
+ */
+export function renameRobust(from: string, to: string, o: { platform?: string; rename?: (a: string, b: string) => void; copy?: (a: string, b: string) => void; waits?: number[] } = {}): void {
+  const rename = o.rename ?? renameSync
+  if ((o.platform ?? process.platform) !== "win32") return rename(from, to)
+  const waits = o.waits ?? [50, 100, 200, 400, 800, 1500, 3000]
+  let last: unknown
+  for (let i = 0; i <= waits.length; i++) {
+    try {
+      return rename(from, to)
+    } catch (error) {
+      last = error
+      if (!/^(EPERM|EACCES|EBUSY)$/.test((error as NodeJS.ErrnoException).code ?? "")) throw error
+      if (i < waits.length) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, waits[i]!)
+    }
+  }
+  // Still held: a copy needs only read access to the source; the source goes when it can.
+  const copy = o.copy ?? ((a: string, b: string) => cpSync(a, b, { recursive: true, errorOnExist: true, force: false }))
+  try {
+    copy(from, to)
+  } catch {
+    // Nothing half-copied stays in place.
+    rmSync(to, { recursive: true, force: true })
+    throw last
+  }
+  try {
+    rmSync(from, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  } catch {
+    // A leftover in a temp dir that's removed later anyway.
+  }
+}
+
 /** Makes `<bin>` (and the data dir above it) private, or says why it can't be used. */
 export function prepareBin(root = binDir()): void {
   mkdirSync(root, { recursive: true, mode: 0o700 })
@@ -579,7 +616,7 @@ export async function unpack(tool: Tool, asset: Asset, file: string, payload: st
   const exe = join(payload, asset.bin)
   switch (asset.unpack) {
     case "file":
-      renameSync(file, exe)
+      renameRobust(file, exe)
       break
     case "gz":
       writeFileSync(exe, gunzipSync(readFileSync(file)), { flag: "wx", mode: 0o755 })
@@ -600,7 +637,7 @@ export async function unpack(tool: Tool, asset: Asset, file: string, payload: st
     }
     case "appimage": {
       const image = join(tmp, "image.AppImage")
-      renameSync(file, image)
+      renameRobust(file, image)
       chmodSync(image, 0o700)
       // The AppImage's runtime unpacks itself: no FUSE needed, here or when mpv runs later.
       // A bare environment: the AppImage runtime obeys variables (TARGET_APPIMAGE, URUNTIME_*,
@@ -675,10 +712,10 @@ export async function installTool(tool: Tool, options: InstallOptions = {}): Pro
     const final = join(toolDir, `${toolVersion(tool, platform)}-${platform}`)
     if (existsSync(final)) {
       const old = join(root, `.old-${tool}-${randomBytes(4).toString("hex")}`)
-      renameSync(final, old)
+      renameRobust(final, old)
       rmSync(old, { recursive: true, force: true })
     }
-    renameSync(payload, final)
+    renameRobust(payload, final)
     forgetResolved()
     return join(final, asset.bin)
   } finally {

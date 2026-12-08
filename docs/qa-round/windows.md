@@ -73,6 +73,14 @@ missing-glyph box (test/fixtures/windows-census.json):
    over ssh: the listed pipe is the evidence instead. (Measured too: a terminated daemon takes its
    mpv with it, through libuv's job object, so a stray is unlikely on Windows.)
 
+9. The first `ytm doctor` after `npm i -g` once failed with `EPERM` renaming ffmpeg's unpacked dir
+   into `%LOCALAPPDATA%\ytm\bin` (a fresh file held by Defender or the indexer; the second run
+   worked). Not reproduced in 7 fresh restores (with or without `ytm doctor` in the install's own
+   command); provoked instead by holding a file in the dir the way Defender does (no
+   FILE_SHARE_DELETE, 1.5 s): Node's `renameSync` fails with EPERM at once, ytm's `renameRobust`
+   (retries with backoff, then copy and remove) renames after 3.1 s (scripts/windows/rename-hold.mjs).
+   The first doctor passed in 6 of 6 fresh restores with it.
+
 ## Round 2: glyph and font bugs (the owner's review)
 
 A screen-by-screen pass (home, help, settings, the windows menu, fullscreen visualizers, search) in

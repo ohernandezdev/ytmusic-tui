@@ -10,7 +10,10 @@
 #   4. the read through yt-dlp from that Firefox profile (the cookie lands in cookies.txt, mode
 #      private, only youtube.com/google.com), then `ytm login --json --browser … --yes` (YouTube
 #      says the made-up cookie signs nobody in: signedIn false, nothing kept);
-#   5. the picker in the player through the VM's screen (Windows Terminal): Ctrl+L, Enter, Enter.
+#   5. the picker in the player through the VM's screen (Windows Terminal): Ctrl+L, Enter, Enter;
+#      then New sign-in window… (Firefox on an empty profile), closed without a sign-in.
+# Also (scripts/windows/rename-hold.mjs): a tool dir renamed while a file in it is held the way
+# Defender holds one: Node's renameSync fails with EPERM, ytm's renameRobust waits it out.
 # Screenshots and outputs go to <out-dir>. The VM is stopped at the end.
 set -euo pipefail
 tgz=$1; out=$2; mkdir -p "$out"
@@ -25,10 +28,13 @@ trap 'incus stop -f win11-lab >/dev/null 2>&1 || true' EXIT
 
 echo "== restore node, install ytm"
 "$B/fresh" node
-scp -q -F "$SSHC" "$tgz" "$(dirname "$0")/login-seed.cjs" "$(dirname "$0")/login-read.mjs" win11-lab:
+scp -q -F "$SSHC" "$tgz" "$(dirname "$0")/login-seed.cjs" "$(dirname "$0")/login-read.mjs" "$(dirname "$0")/rename-hold.mjs" win11-lab:
 S "npm i -g --no-fund --no-audit %USERPROFILE%\\$(basename "$tgz") >nul 2>&1 & ytm --version"
 # ytm's own mpv, yt-dlp and ffmpeg (the first doctor can trip on a fresh file: a second one settles it).
 S "ytm doctor >nul 2>&1 & ytm doctor" > "$out/doctor.txt" || true
+
+echo "== a tool dir renamed while Windows holds a file in it (the first doctor's EPERM)"
+S "node %USERPROFILE%\\rename-hold.mjs" | tee "$out/rename-hold.txt" || true
 
 echo "== Firefox (signed by Mozilla) and Edge's profile"
 PSA '$ErrorActionPreference="Stop"; Invoke-WebRequest -UseBasicParsing "https://download.mozilla.org/?product=firefox-latest-ssl&os=win64&lang=en-US" -OutFile C:\ff.exe; $sig = Get-AuthenticodeSignature C:\ff.exe; if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "Mozilla Corporation") { throw "firefox signature: $($sig.Status) $($sig.SignerCertificate.Subject)" }; Start-Process C:\ff.exe -ArgumentList "/S" -Wait; "firefox installed"'

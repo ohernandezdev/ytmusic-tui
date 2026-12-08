@@ -3,13 +3,15 @@
  * only a real Windows proves (named pipes, mpv, the terminals) is `npm run test:windows`, in a VM.
  */
 import assert from "node:assert/strict"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { setLang } from "../src/i18n/index.ts"
 import { defaultBrowser, explainLoginError } from "../src/auth.ts"
 import { unreadable } from "../src/login/detect.ts"
 import { osPromptLine } from "../src/login/model.ts"
-import { dataRoot, toolVersion } from "../src/deps.ts"
+import { dataRoot, renameRobust, toolVersion } from "../src/deps.ts"
 import { MANIFEST } from "../src/deps-manifest.ts"
 import { candidates, installHint, nodeHint, powershellPolicy, ytdlpHint } from "../src/doctor.ts"
 import { daemonPipe, ipcDir, isPipe, PIPE_DIR, pickRuntimeDir, runtimeCandidates } from "../src/paths.ts"
@@ -73,4 +75,29 @@ test("login on Windows: Chrome and Edge's app-bound encryption said plainly; Fir
   assert.match(explainLoginError("edge", dpapi, "win32"), /app-bound.*--browser firefox.*--cookies/s)
   assert.match(explainLoginError("chrome", "Could not copy Chrome cookie database", "win32"), /Close Chrome completely/)
   assert.equal(explainLoginError("chrome", dpapi, "linux"), dpapi)
+})
+
+test("a rename Windows holds for a moment (Defender, the indexer) is retried, then copied; elsewhere it fails at once", () => {
+  const eperm = () => Object.assign(new Error("EPERM: operation not permitted, rename"), { code: "EPERM" })
+  // Held twice, then free: renamed, after two waits.
+  let tries = 0
+  const moved: string[] = []
+  renameRobust("a", "b", { platform: "win32", waits: [0, 0, 0], rename: (x, y) => (++tries < 3 ? (() => { throw eperm() })() : moved.push(`${x}->${y}`)) })
+  assert.equal(tries, 3)
+  assert.deepEqual(moved, ["a->b"])
+  // Held all along: copied (the source is removed when it can be).
+  const dir = mkdtempSync(join(tmpdir(), "ytm-rename-"))
+  try {
+    mkdirSync(join(dir, "payload"))
+    writeFileSync(join(dir, "payload", "ffmpeg.exe"), "x")
+    renameRobust(join(dir, "payload"), join(dir, "final"), { platform: "win32", waits: [0], rename: () => { throw eperm() } })
+    assert.equal(readFileSync(join(dir, "final", "ffmpeg.exe"), "utf8"), "x")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+  // Another error, or another system: thrown at once.
+  let calls = 0
+  assert.throws(() => renameRobust("a", "b", { platform: "win32", waits: [0, 0], rename: () => { calls++; throw Object.assign(new Error("ENOENT"), { code: "ENOENT" }) } }), /ENOENT/)
+  assert.equal(calls, 1)
+  assert.throws(() => renameRobust("a", "b", { platform: "linux", rename: () => { throw eperm() } }), /EPERM/)
 })
