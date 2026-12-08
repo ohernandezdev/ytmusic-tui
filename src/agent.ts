@@ -1,18 +1,29 @@
-import { execFileSync } from "node:child_process"
-import { lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync } from "node:fs"
+import { execFileSync, type ExecFileSyncOptions } from "node:child_process"
+import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmdirSync, rmSync, symlinkSync } from "node:fs"
 import { homedir } from "node:os"
-import { join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { findExecutable } from "./doctor.ts"
+import { isNode } from "./launch.ts"
 
 const repo = resolve(import.meta.dirname, "..")
 const skillSource = join(repo, "skills", "ytm-dj")
 const skillTarget = join(homedir(), ".claude", "skills", "ytm-dj")
 const ytmBin = join(repo, "bin", "ytm")
 
+/** Where a link points, resolved (a Windows junction reads back as `\\?\C:\…\`). */
+function linkTarget(path: string): string {
+  return resolve(join(path, ".."), readlinkSync(path).replace(/^\\\\\?\\/, ""))
+}
+
+/** The link at `path` is the one `ytm agent install` made. */
+function isOurLink(path: string): boolean {
+  return lstatSync(path).isSymbolicLink() && linkTarget(path).toLowerCase() === skillSource.toLowerCase()
+}
+
 /** The skill at `path` is ytm-dj (installed by `npx skills add` or an earlier `ytm agent install`). */
 function isOurSkill(path: string): boolean {
   try {
-    if (lstatSync(path).isSymbolicLink() && resolve(join(path, ".."), readlinkSync(path)) === skillSource) return true
+    if (isOurLink(path)) return true
     return /^name:\s*ytm-dj\s*$/m.test(readFileSync(join(path, "SKILL.md"), "utf8"))
   } catch {
     return false
@@ -39,6 +50,34 @@ function exists(path: string): boolean {
   }
 }
 
+/**
+ * Runs Claude Code's CLI. On Windows an npm install of it is `claude.cmd`, which Node runs only
+ * through a shell (CVE-2024-27980): the arguments are quoted for cmd.exe then.
+ */
+function runClaude(claude: string, args: string[], options: ExecFileSyncOptions): void {
+  if (process.platform === "win32" && /\.(cmd|bat)$/i.test(claude)) {
+    const quote = (a: string) => (/[\s"&|<>^()]/.test(a) ? `"${a.replace(/"/g, '""')}"` : a)
+    execFileSync([claude, ...args].map(quote).join(" "), { ...options, shell: true, windowsHide: true })
+    return
+  }
+  execFileSync(claude, args, options)
+}
+
+/**
+ * The MCP server's command line. Elsewhere the `ytm` on PATH (npm i -g), which outlives this copy
+ * when it runs from an npx cache. Windows: Node and the package's own bin/ytm, since agents spawn
+ * the command without a shell and `ytm.cmd` doesn't run that way.
+ */
+export function mcpCommand(platform = process.platform): string[] {
+  const onPath = findExecutable("ytm")
+  if (platform !== "win32") return [onPath ?? ytmBin, "mcp"]
+  // npm's ytm.cmd sits in the global prefix, the package under its node_modules.
+  const installed = onPath ? join(dirname(onPath), "node_modules", "@ohernandezdev", "ytm", "bin", "ytm") : null
+  const script = installed && existsSync(installed) ? installed : ytmBin
+  const node = isNode(process.execPath) ? process.execPath : (findExecutable("node") ?? "node")
+  return [node, script, "mcp"]
+}
+
 export async function agentCommand(args: string[]): Promise<number> {
   const action = args[0]
   const claude = findExecutable("claude")
@@ -53,25 +92,28 @@ export async function agentCommand(args: string[]): Promise<number> {
       process.stderr.write(`Error: ${skillTarget} exists and isn't the ytm-dj skill; remove it first.\n`)
       return 1
     }
-    // The ytm on PATH (npm i -g) outlives this copy when it runs from an npx cache.
-    const bin = findExecutable("ytm") ?? ytmBin
+    const command = mcpCommand()
     if (claude) {
       try {
-        execFileSync(claude, ["mcp", "remove", "--scope", "user", "ytm"], { stdio: "ignore" })
+        runClaude(claude, ["mcp", "remove", "--scope", "user", "ytm"], { stdio: "ignore" })
       } catch {
         // Not added yet.
       }
-      execFileSync(claude, ["mcp", "add", "--scope", "user", "ytm", "--", bin, "mcp"], { stdio: "inherit" })
-    } else process.stdout.write(`Claude Code not found: register the MCP server in your agent as: ${bin} mcp\n`)
+      runClaude(claude, ["mcp", "add", "--scope", "user", "ytm", "--", ...command], { stdio: "inherit" })
+    } else {
+      const shown = command.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ")
+      process.stdout.write(`Claude Code not found: register the MCP server in your agent as: ${shown}\n`)
+    }
     process.stdout.write(`\nFor other agents (AGENTS.md):\n\n${AGENTS_SNIPPET}`)
     return 0
   }
   if (action === "uninstall") {
     // Only the link this command made; a copy from `npx skills add` is removed with `npx skills remove`.
-    if (exists(skillTarget) && lstatSync(skillTarget).isSymbolicLink() && resolve(join(skillTarget, ".."), readlinkSync(skillTarget)) === skillSource) rmSync(skillTarget)
+    // A junction goes with rmdir (its target stays); a symlink with unlink.
+    if (exists(skillTarget) && isOurLink(skillTarget)) (process.platform === "win32" ? rmdirSync : rmSync)(skillTarget)
     if (claude) {
       try {
-        execFileSync(claude, ["mcp", "remove", "--scope", "user", "ytm"], { stdio: "inherit" })
+        runClaude(claude, ["mcp", "remove", "--scope", "user", "ytm"], { stdio: "inherit" })
       } catch {
         // Already gone.
       }

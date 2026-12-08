@@ -1,5 +1,6 @@
 import { en, type StringId } from "./i18n/en.ts"
 import { detectTerminal, fontTipOf } from "./ui/terminal.ts"
+import { spawnSync } from "node:child_process"
 import { accessSync, constants, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { delimiter, dirname, join } from "node:path"
@@ -22,11 +23,16 @@ export function extraBinDirs(env: NodeJS.ProcessEnv = process.env, platform = pr
   return dirs
 }
 
-/** Windows looks an executable up with its extensions (PATHEXT); elsewhere the name is the file. */
-function candidates(name: string): string[] {
-  if (process.platform !== "win32") return [name]
-  const exts = (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)
-  return [name, ...exts.map((e) => name + e.toLowerCase())]
+/**
+ * Windows looks an executable up with its extensions (PATHEXT); elsewhere the name is the file.
+ * A bare name isn't one on Windows: npm puts a shell script `ytm` beside `ytm.cmd`, and only the
+ * second runs there.
+ */
+export function candidates(name: string, platform = process.platform, pathext = process.env.PATHEXT): string[] {
+  if (platform !== "win32") return [name]
+  const exts = (pathext ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)
+  if (exts.some((e) => name.toLowerCase().endsWith(e.toLowerCase()))) return [name]
+  return exts.map((e) => name + e.toLowerCase())
 }
 
 /** The full path of an executable on PATH (or in extraBinDirs), or null. */
@@ -61,7 +67,7 @@ export function childPath(env: NodeJS.ProcessEnv = process.env, platform = proce
   return [...have, ...add].join(delimiter)
 }
 
-export type PackageManager = "apt" | "dnf" | "pacman" | "brew" | null
+export type PackageManager = "apt" | "dnf" | "pacman" | "brew" | "scoop" | null
 
 let detected: PackageManager | undefined
 
@@ -69,6 +75,9 @@ let detected: PackageManager | undefined
 export function packageManager(): PackageManager {
   if (detected !== undefined) return detected
   if (process.platform === "darwin") detected = "brew"
+  // Windows: scoop installs per user, no admin (winget's packages may ask for UAC, and a new
+  // account on Windows 11 doesn't have winget until the Store registers App Installer for it).
+  else if (process.platform === "win32") detected = "scoop"
   else if (findExecutable("apt-get")) detected = "apt"
   else if (findExecutable("dnf")) detected = "dnf"
   else if (findExecutable("pacman")) detected = "pacman"
@@ -81,6 +90,7 @@ const SYSTEM: Record<Exclude<PackageManager, null>, (pkgs: string) => string> = 
   dnf: (pkgs) => `sudo dnf install ${pkgs.replace("ffmpeg", "ffmpeg-free")}`,
   pacman: (pkgs) => `sudo pacman -S ${pkgs}`,
   brew: (pkgs) => `brew install ${pkgs}`,
+  scoop: (pkgs) => `scoop install ${pkgs}  (scoop: https://scoop.sh, no admin)`,
 }
 
 /** The install command for mpv/ffmpeg on this system's package manager (root on Linux: opt-in only). */
@@ -116,6 +126,8 @@ export function fixCommand(tool: Tool, ownCopy = hasOwnCopy(tool)): string {
  * uv, Homebrew installs uv first.
  */
 export function ytdlpHint(platform = process.platform, hasUv = platform === "darwin" ? findExecutable("uv") !== null : true): string {
+  // Windows: scoop's yt-dlp is the standalone .exe, which bundles yt-dlp-ejs.
+  if (platform === "win32") return SYSTEM.scoop("yt-dlp")
   const extras = platform === "linux" ? " --with secretstorage" : ""
   const uv = hasUv ? "" : "brew install uv && "
   return `${uv}uv tool install yt-dlp --with yt-dlp-ejs${extras}  (or: pipx install yt-dlp && pipx inject yt-dlp yt-dlp-ejs${extras ? " secretstorage" : ""})`
@@ -123,7 +135,9 @@ export function ytdlpHint(platform = process.platform, hasUv = platform === "dar
 
 /** Node.js 24 or later, the way this system installs it. */
 export function nodeHint(pm = packageManager()): string {
-  return pm === "brew" ? "Node.js 24 or later: brew install node (or: fnm install 24)" : "Node.js 24 or later: https://nodejs.org (or: fnm install 24)"
+  if (pm === "brew") return "Node.js 24 or later: brew install node (or: fnm install 24)"
+  if (pm === "scoop") return "Node.js 24 or later: https://nodejs.org (or: scoop install nodejs-lts)"
+  return "Node.js 24 or later: https://nodejs.org (or: fnm install 24)"
 }
 
 /**
@@ -139,6 +153,18 @@ export function optionAsAltHint(env: NodeJS.ProcessEnv = process.env): string | 
   if (program === "ghostty" || env.TERM === "xterm-ghostty") return "macos-option-as-alt = left in ~/.config/ghostty/config"
   if (env.TERM === "xterm-kitty") return "macos_option_as_alt left in ~/.config/kitty/kitty.conf"
   return "set your terminal's Option key to act as Alt (Meta)"
+}
+
+/**
+ * Windows PowerShell's execution policy, or null off Windows (or when it can't tell). Windows
+ * client's default, Restricted, runs no scripts: npm's `ytm.ps1` (and `npm.ps1`) don't load there,
+ * while `ytm.cmd` does. CurrentUser RemoteSigned needs no admin rights.
+ */
+export function powershellPolicy(platform = process.platform): string | null {
+  if (platform !== "win32") return null
+  const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Get-ExecutionPolicy"], { encoding: "utf8", timeout: 15_000, windowsHide: true })
+  const policy = String(r.stdout ?? "").trim()
+  return /^[A-Za-z]+$/.test(policy) ? policy : null
 }
 
 export interface Check {
@@ -182,6 +208,11 @@ export function checks(): Check[] {
       result.push(keyring ? check("secretstorage", true, "(only for ytm login with Chrome)") : check("secretstorage", false, "(only for ytm login with Chrome)", ytdlpHint(), true))
     }
   }
+  if (process.platform === "win32") {
+    const policy = powershellPolicy()
+    if (policy === "Restricted" || policy === "AllSigned")
+      result.push(check("powershell", false, `scripts are off (${policy}): ytm.ps1 won't run in PowerShell; ytm.cmd does`, "Set-ExecutionPolicy -Scope CurrentUser RemoteSigned (no admin)", true))
+  }
   if (process.platform === "darwin") {
     const keys = optionAsAltHint()
     if (keys) result.push(check("keys", false, "panels: Ctrl+W then V/E/B/H/G (Alt+V… needs Option to act as Alt)", keys, true))
@@ -193,6 +224,8 @@ export function checks(): Check[] {
     const term = detectTerminal(process.env)
     // QA r3 first run M9: doctor speaks English throughout (its text and --json), whatever the UI's language.
     result.push(process.stdout.isTTY ? check("terminal", true, `${term.name} · ${en[`font.${fontTipOf(term.id)}` as StringId]}`) : check("terminal", true, en["doctor.noTty"]))
+    // The Windows console draws Consolas' glyphs and no images (src/ui/glyphs.ts).
+    if (process.stdout.isTTY && term.id === "conhost") result.push(check("console", false, "the Windows console shows no images and only Consolas' symbols", "open ytm in Windows Terminal (1.22 or later shows covers and icons)", true))
   }
   return result
 }

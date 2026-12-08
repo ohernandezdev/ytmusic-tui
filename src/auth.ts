@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { configDir, cookiesPath, hasCookies, writePrivate } from "./config.ts"
 import { jsRuntimes, systemHint, toolPath } from "./deps.ts"
+import { localAppData } from "./paths.ts"
 
 const KEEP = ["youtube.com", "google.com"]
 
@@ -50,7 +51,16 @@ export function cookieHeader(): string {
 const CHROMIUM_DIRS: Record<string, string> =
   process.platform === "darwin"
     ? { chrome: "Google/Chrome", chromium: "Chromium", brave: "BraveSoftware/Brave-Browser", edge: "Microsoft Edge" }
-    : { chrome: "google-chrome", chromium: "chromium", brave: "BraveSoftware/Brave-Browser", edge: "microsoft-edge" }
+    : process.platform === "win32"
+      ? { chrome: "Google/Chrome/User Data", chromium: "Chromium/User Data", brave: "BraveSoftware/Brave-Browser/User Data", edge: "Microsoft/Edge/User Data" }
+      : { chrome: "google-chrome", chromium: "chromium", brave: "BraveSoftware/Brave-Browser", edge: "microsoft-edge" }
+
+/** Where the Chromium browsers keep their profiles: Application Support, %LOCALAPPDATA%, XDG. */
+function chromiumRoot(platform = process.platform): string {
+  if (platform === "darwin") return join(homedir(), "Library", "Application Support")
+  if (platform === "win32") return localAppData()
+  return process.env.XDG_CONFIG_HOME || join(homedir(), ".config")
+}
 
 /**
  * yt-dlp reads Chrome's `Default` profile unless told otherwise: a bare `chrome` means the profile
@@ -61,8 +71,7 @@ export function resolveBrowser(browser: string): string {
   const dir = CHROMIUM_DIRS[browser]
   if (!dir) return browser
   try {
-    const root = process.platform === "darwin" ? join(homedir(), "Library", "Application Support") : process.env.XDG_CONFIG_HOME || join(homedir(), ".config")
-    const base = join(root, dir)
+    const base = join(chromiumRoot(), dir)
     const local = JSON.parse(readFileSync(join(base, "Local State"), "utf8")) as { profile?: { last_used?: string } }
     const last = local.profile?.last_used
     if (last) return `${browser}:${last}`
@@ -73,6 +82,16 @@ export function resolveBrowser(browser: string): string {
 }
 
 const CHROMIUM = new Set(Object.keys(CHROMIUM_DIRS))
+/**
+ * Chrome (127+) and Edge on Windows bind their cookie key to the browser (yt-dlp#10927): measured
+ * on Windows 11 with Edge 158, "Failed to decrypt with DPAPI". Other Chromium browsers may follow.
+ */
+const APP_BOUND = new Set(["chrome", "edge"])
+
+/** The browser `ytm login` reads by default: Chrome, but Firefox on Windows (APP_BOUND). */
+export function defaultBrowser(platform = process.platform): string {
+  return platform === "win32" ? "firefox" : "chrome"
+}
 const browserName = (browser: string) => browser.split(":")[0]!.toLowerCase()
 const LABELS: Record<string, string> = { chrome: "Chrome", chromium: "Chromium", brave: "Brave", edge: "Microsoft Edge", safari: "Safari", firefox: "Firefox" }
 const labelOf = (name: string) => LABELS[name] ?? name
@@ -86,6 +105,8 @@ export function loginNotice(browser: string, platform = process.platform): strin
   const name = browserName(browser)
   if (platform === "darwin" && CHROMIUM.has(name)) return "macOS may ask for your login password so yt-dlp can read the browser's cookie key from the Keychain: choose Always Allow (or Allow).\n"
   if (platform === "darwin" && name === "safari") return "Safari's cookies need Full Disk Access for this terminal (System Settings › Privacy & Security › Full Disk Access).\n"
+  if (platform === "win32" && APP_BOUND.has(name)) return `${labelOf(name)} on Windows encrypts its cookies with app-bound encryption, which yt-dlp can't read (yt-dlp#10927): if this fails, sign in to music.youtube.com in Firefox and run ytm login --browser firefox, or export a cookies.txt and run ytm login --cookies <file>.\n`
+  if (platform === "win32" && CHROMIUM.has(name)) return `Close ${labelOf(name)} first (every window, and its background apps): Windows locks its cookie file while it runs.\n`
   return ""
 }
 
@@ -96,6 +117,11 @@ export function explainLoginError(browser: string, message: string, platform = p
     return `${message}\nGive your terminal app Full Disk Access (System Settings › Privacy & Security › Full Disk Access), quit and reopen it, then run ytm login --browser safari again.`
   if (platform === "darwin" && CHROMIUM.has(name) && /keychain|Safe Storage|encryption key/i.test(message))
     return `${message}\nRun ytm login again and choose Allow when macOS asks for the Keychain item "${labelOf(name)} Safe Storage".`
+  // yt-dlp#10927: Chrome's app-bound encryption (Windows, Chrome 127+) can't be read from outside it.
+  if (platform === "win32" && CHROMIUM.has(name) && /DPAPI|app.bound|10927|decrypt/i.test(message))
+    return `${message}\n${labelOf(name)} encrypts its cookies with app-bound encryption on Windows, which yt-dlp can't read. Sign in to music.youtube.com in Firefox and run ytm login --browser firefox, or export the site's cookies as cookies.txt (a browser extension) and run ytm login --cookies <file>.`
+  if (platform === "win32" && CHROMIUM.has(name) && /could not copy|permission denied|being used by another process|locked/i.test(message))
+    return `${message}\nClose ${labelOf(name)} completely (also in the tray: Settings › System › "Continue running background apps" off) and run ytm login again.`
   return message
 }
 
@@ -125,7 +151,7 @@ export async function exportCookies(browser: string): Promise<void> {
           "--js-runtimes", jsRuntimes(),
           "https://music.youtube.com/",
         ],
-        { timeout: 120_000 },
+        { timeout: 120_000, windowsHide: true },
         (error, _stdout, stderr) => {
           // The URL itself is "unsupported" (it's not a video): yt-dlp still saves the cookies then.
           // Any other error (no keyring, locked database) leaves a partial file: refuse it.
@@ -152,13 +178,25 @@ export async function exportCookies(browser: string): Promise<void> {
   }
 }
 
-/** The browser the last `ytm login` read (chrome when there was none). */
+/** The browser the last `ytm login` read (the default browser when there was none). */
 export function lastBrowser(): string {
   try {
-    return readFileSync(join(configDir(), "login-browser"), "utf8").trim() || "chrome"
+    return readFileSync(join(configDir(), "login-browser"), "utf8").trim() || defaultBrowser()
   } catch {
-    return "chrome"
+    return defaultBrowser()
   }
+}
+
+/**
+ * `ytm login --cookies <file>`: a Netscape cookies.txt exported from the browser (where yt-dlp
+ * can't read the browser itself: Chrome and Edge on Windows). Only the YouTube/Google cookies stay.
+ */
+export function importCookies(file: string): void {
+  const kept = filterCookies(readFileSync(file, "utf8"))
+  if (!/\t/.test(kept)) throw new Error(`${file} has no youtube.com or google.com cookies (a Netscape cookies.txt, exported while signed in to music.youtube.com)`)
+  writePrivate(cookiesPath(), kept)
+  // `ytm doctor` can't read a file again: it signs in with the default browser instead.
+  rmSync(join(configDir(), "login-browser"), { force: true })
 }
 
 export function deleteCookies(): void {
@@ -166,7 +204,7 @@ export function deleteCookies(): void {
 }
 
 /** Reads the browser's cookies and checks them: the account's name, or "" when not signed in. */
-export async function signIn(browser = "chrome"): Promise<{ name: string; signedIn: boolean }> {
+export async function signIn(browser = defaultBrowser()): Promise<{ name: string; signedIn: boolean }> {
   await exportCookies(browser)
   const cookie = cookieHeader()
   if (!cookie.includes("SAPISID=") && !cookie.includes("__Secure-3PAPISID=")) return { name: "", signedIn: false }

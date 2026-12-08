@@ -44,15 +44,21 @@ async function deps(args: string[]): Promise<number> {
 }
 
 async function login(args: string[]): Promise<number> {
-  const { cookieHeader, exportCookies, loginNotice, notSignedInHelp } = await import("./auth.ts")
+  const { cookieHeader, defaultBrowser, exportCookies, importCookies, loginNotice, notSignedInHelp } = await import("./auth.ts")
   const { detectTier } = await import("./tier.ts")
   const { YTMusic } = await import("./ytmusic.ts")
   const at = args.indexOf("--browser")
-  const browser = at >= 0 ? (args[at + 1] ?? "chrome") : "chrome"
-  await (await import("./deps.ts")).prepareTools(process.stdout, ["yt-dlp"])
-  process.stdout.write(`Reading your YouTube cookies from ${browser} (stays on this machine: ${cookiesPath()}, mode 0600)…\n${loginNotice(browser)}`)
+  const browser = at >= 0 ? (args[at + 1] ?? defaultBrowser()) : defaultBrowser()
+  const file = args.includes("--cookies") ? args[args.indexOf("--cookies") + 1] : undefined
   try {
-    await exportCookies(browser)
+    if (file) {
+      process.stdout.write(`Reading your YouTube cookies from ${file} (copied to ${cookiesPath()}, mode 0600)…\n`)
+      importCookies(file)
+    } else {
+      await (await import("./deps.ts")).prepareTools(process.stdout, ["yt-dlp"])
+      process.stdout.write(`Reading your YouTube cookies from ${browser} (stays on this machine: ${cookiesPath()}, mode 0600)…\n${loginNotice(browser)}`)
+      await exportCookies(browser)
+    }
   } catch (error) {
     process.stderr.write(`Error: ${(error as Error).message}\n`)
     return 1
@@ -233,10 +239,12 @@ const OWN_HELP: Record<string, string> = {
   --json      the checks and findings as JSON (asks nothing)
   --refresh   check the account's tier again instead of the 24 h cache
 `,
-  login: `Usage: ytm login [--browser chrome|chrome:"Profile 2"|firefox|safari|brave|edge]
+  login: `Usage: ytm login [--browser chrome|chrome:"Profile 2"|firefox|safari|brave|edge] | --cookies <cookies.txt>
 
   Signs in with the browser's YouTube session: its cookies stay on this machine (mode 0600).
-  The default browser is chrome; safari is macOS only.
+  The default browser is chrome (Windows: firefox); safari is macOS only. On Windows, Chrome and
+  Edge encrypt their cookies with app-bound encryption, which yt-dlp can't read: use Firefox, or
+  export music.youtube.com's cookies as cookies.txt (a browser extension) and pass --cookies.
 `,
   logout: `Usage: ytm logout
 
@@ -292,7 +300,7 @@ const OWN_HELP: Record<string, string> = {
 
 const USAGE = `Usage:
   ytm                         open the player
-  ytm login [--browser chrome|chrome:"Profile 2"|firefox|safari|brave|edge] | logout | doctor [--fix] [--json]
+  ytm login [--browser chrome|chrome:"Profile 2"|firefox|safari|brave|edge | --cookies <file>] | logout | doctor [--fix] [--json]
   ytm deps [update]           where mpv, yt-dlp and ffmpeg come from; update re-verifies ytm's copies
   ytm now | search "<q>" | play ["<q>"|--id <videoId>|--playlist <id|name>] [--next|--queue] | shuffle-play <id|name>
   ytm queue [list|add "<q>"|next "<q>"|rm <n>|mv <n> <to>|jump <n>|clear] | undo [--agent-change]

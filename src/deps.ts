@@ -57,6 +57,11 @@ export function assetFor(tool: Tool, platform = currentPlatform()): Asset | null
   return platform ? (MANIFEST[tool].assets[platform] ?? null) : null
 }
 
+/** The version ytm's copy of a tool has on this system: the build's own when it differs (Windows' ffmpeg). */
+export function toolVersion(tool: Tool, platform = currentPlatform()): string {
+  return (platform ? MANIFEST[tool].assets[platform]?.version : undefined) ?? MANIFEST[tool].version
+}
+
 /** Numeric dotted versions: 1 when a > b, -1 when a < b, 0 when equal. */
 export function compareVersions(a: string, b: string): number {
   const pa = a.split(".").map((n) => Number.parseInt(n, 10) || 0)
@@ -173,7 +178,7 @@ export function systemProblem(tool: Tool, found: { version: string | null; libra
 /** The install dir of ytm's own copy for this system. */
 export function installDir(tool: Tool, platform = currentPlatform(), root = binDir()): string | null {
   if (!platform) return null
-  return join(root, tool, `${MANIFEST[tool].version}-${platform}`)
+  return join(root, tool, `${toolVersion(tool, platform)}-${platform}`)
 }
 
 interface Marker {
@@ -257,7 +262,7 @@ export function managedCopy(tool: Tool, root = binDir()): { path: string | null;
   } catch {
     return { path: null, problem: `${dir} has no install record` }
   }
-  if (marker.sha256 !== asset.sha256 || marker.version !== MANIFEST[tool].version || marker.bin !== asset.bin) return { path: null, problem: `${dir} holds another build` }
+  if (marker.sha256 !== asset.sha256 || marker.version !== toolVersion(tool) || marker.bin !== asset.bin) return { path: null, problem: `${dir} holds another build` }
   const exe = join(dir, asset.bin)
   try {
     const st = lstatSync(exe)
@@ -290,7 +295,7 @@ export function resolveTool(tool: Tool): Resolved {
   }
   const managed = managedCopy(tool)
   const r: Resolved = managed.path
-    ? { tool, path: managed.path, source: "ytm", version: MANIFEST[tool].version, libraries: tool === "yt-dlp" ? "yt_dlp_ejs, secretstorage" : "", ...(skipped ? { skipped } : {}) }
+    ? { tool, path: managed.path, source: "ytm", version: toolVersion(tool), libraries: tool === "yt-dlp" ? "yt_dlp_ejs, secretstorage" : "", ...(skipped ? { skipped } : {}) }
     : { tool, path: null, source: null, version: null, libraries: "", ...(skipped ? { skipped } : {}), ...(managed.problem ? { managedProblem: managed.problem } : {}) }
   // A missing tool isn't remembered: a download (or another process's) may bring it.
   if (r.path) resolved.set(tool, r)
@@ -363,7 +368,7 @@ function host(url: string): string {
 
 /** The system's install command for a tool (the manual alternative). */
 export function systemHint(tool: Tool): string {
-  if (tool === "yt-dlp") return process.platform === "darwin" ? "brew install yt-dlp" : "pipx install yt-dlp && pipx inject yt-dlp yt-dlp-ejs"
+  if (tool === "yt-dlp") return process.platform === "darwin" ? "brew install yt-dlp" : process.platform === "win32" ? installHint("yt-dlp") : "pipx install yt-dlp && pipx inject yt-dlp yt-dlp-ejs"
   return installHint(tool)
 }
 
@@ -379,7 +384,7 @@ export interface DownloadOptions {
  * DepsError when the size or the SHA-256 differs; the caller deletes the file.
  */
 export async function download(tool: Tool, asset: Pick<Asset, "url" | "size" | "sha256">, file: string, options: DownloadOptions = {}): Promise<void> {
-  const label = `${tool} ${MANIFEST[tool]?.version ?? ""}`.trim()
+  const label = `${tool} ${MANIFEST[tool] ? toolVersion(tool) : ""}`.trim()
   let url = asset.url
   let response: Response | null = null
   const controller = new AbortController()
@@ -570,7 +575,7 @@ export function prepareBin(root = binDir()): void {
  * only after the file's SHA-256 matched: the AppImage runs itself to unpack.
  */
 export async function unpack(tool: Tool, asset: Asset, file: string, payload: string, tmp: string): Promise<void> {
-  const label = `${tool} ${MANIFEST[tool].version}`
+  const label = `${tool} ${toolVersion(tool)}`
   const exe = join(payload, asset.bin)
   switch (asset.unpack) {
     case "file":
@@ -635,7 +640,7 @@ export async function installTool(tool: Tool, options: InstallOptions = {}): Pro
   const root = options.root ?? binDir()
   const platform = currentPlatform()
   const asset = options.asset ?? assetFor(tool, platform)
-  const label = `${tool} ${MANIFEST[tool].version}`
+  const label = `${tool} ${toolVersion(tool)}`
   if (!asset || !platform) throw new DepsError(`ytm has no ${tool} build for this system (${process.platform}-${process.arch}): install: ${systemHint(tool)}`, tool, "unsupported")
   prepareBin(root)
   const toolDir = join(root, tool)
@@ -660,14 +665,14 @@ export async function installTool(tool: Tool, options: InstallOptions = {}): Pro
     if (process.platform !== "win32") tighten(payload)
     const probed = await run(exe, PROBES[tool].args, payload, 60_000)
     const version = probed.out.match(PROBES[tool].version)?.[1]
-    if (version !== MANIFEST[tool].version) {
+    if (version !== toolVersion(tool, platform)) {
       throw new DepsError(`ytm: ${label} doesn't run on this system (${version ? `it says ${version}` : (probed.out.trim().split("\n").pop()?.slice(0, 160) ?? `exit ${probed.code}`)}): install: ${systemHint(tool)}`, tool, "broken")
     }
     const st = lstatSync(exe)
-    const marker: Marker = { tool, version: MANIFEST[tool].version, platform, url: asset.url, sha256: asset.sha256, bin: asset.bin, exe: { size: st.size, mtimeMs: st.mtimeMs, ino: st.ino }, tree: treeHash(payload) }
+    const marker: Marker = { tool, version: toolVersion(tool, platform), platform, url: asset.url, sha256: asset.sha256, bin: asset.bin, exe: { size: st.size, mtimeMs: st.mtimeMs, ino: st.ino }, tree: treeHash(payload) }
     writeFileSync(join(payload, MARKER), JSON.stringify(marker, null, 2) + "\n", { mode: 0o644 })
     chmodSync(payload, 0o700)
-    const final = join(toolDir, `${MANIFEST[tool].version}-${platform}`)
+    const final = join(toolDir, `${toolVersion(tool, platform)}-${platform}`)
     if (existsSync(final)) {
       const old = join(root, `.old-${tool}-${randomBytes(4).toString("hex")}`)
       renameSync(final, old)
@@ -714,7 +719,7 @@ export function staleInstalls(root = binDir()): string[] {
     // Never through a symlink or a dir someone else can change: only ytm's own installs go.
     if (!existsSync(join(root, tool)) || chainProblem(root, tool)) continue
     for (const name of readdirSync(join(root, tool))) {
-      if (name === `${MANIFEST[tool].version}-${platform}` || !/^\d[\w.]*-(linux|darwin|win32)-[\w-]+$/.test(name)) continue
+      if (name === `${toolVersion(tool, platform)}-${platform}` || !/^\d[\w.]*-(linux|darwin|win32)-[\w-]+$/.test(name)) continue
       const path = join(root, tool, name)
       const st = lstatSync(path)
       if (st.isDirectory() && !st.isSymbolicLink() && existsSync(join(path, MARKER))) out.push(path)
@@ -831,7 +836,7 @@ export async function ensureTools(tools: Tool[] = TOOLS, options: EnsureOptions 
         const still = todo.filter((t) => !resolveTool(t).path)
         if (!still.length) return
         const total = still.reduce((n, t) => n + assetFor(t)!.size, 0)
-        const names = still.map((t) => `${t} ${MANIFEST[t].version}`).join(", ")
+        const names = still.map((t) => `${t} ${toolVersion(t)}`).join(", ")
         const got = new Map<Tool, number>()
         const started = Date.now()
         let last = 0
@@ -860,7 +865,7 @@ export async function ensureTools(tools: Tool[] = TOOLS, options: EnsureOptions 
           }),
         )
         const seconds = ((Date.now() - started) / 1000).toFixed(1)
-        if (result.installed.length) progress(`ytm: ${result.installed.map((t) => `${t} ${MANIFEST[t].version}`).join(", ")} ready (${MB(result.installed.reduce((n, t) => n + assetFor(t)!.size, 0))} in ${seconds} s)`, true)
+        if (result.installed.length) progress(`ytm: ${result.installed.map((t) => `${t} ${toolVersion(t)}`).join(", ")} ready (${MB(result.installed.reduce((n, t) => n + assetFor(t)!.size, 0))} in ${seconds} s)`, true)
         else progress("", true)
       },
     )
@@ -917,7 +922,7 @@ export async function updateTools(options: EnsureOptions = {}): Promise<{ lines:
     }
     const check = verifyManaged(tool, root)
     if (check.ok) {
-      lines.push(`ok  ${tool} ${MANIFEST[tool].version} (ytm's copy, verified)`)
+      lines.push(`ok  ${tool} ${toolVersion(tool)} (ytm's copy, verified)`)
       continue
     }
     if (check.problem !== "not installed") {
@@ -931,7 +936,7 @@ export async function updateTools(options: EnsureOptions = {}): Promise<{ lines:
     }
   }
   const result = await ensureTools(TOOLS, { ...options, root })
-  for (const tool of result.installed) lines.push(`ok  ${tool} ${MANIFEST[tool].version} (downloaded and verified)`)
+  for (const tool of result.installed) lines.push(`ok  ${tool} ${toolVersion(tool)} (downloaded and verified)`)
   for (const m of result.missing) {
     ok = false
     lines.push(`missing  ${m.message}`)

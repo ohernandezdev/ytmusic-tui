@@ -1014,7 +1014,7 @@ export const ACTIONS: ActionDef[] = [
     cls: "account",
     label: "action.login",
     group: "view",
-    args: [{ name: "browser", type: "string", optional: true, flags: { "--browser": "" }, description: "chrome (default), chrome:\"Profile 2\", firefox, safari…" }],
+    args: [{ name: "browser", type: "string", optional: true, flags: { "--browser": "" }, description: "chrome (default; firefox on Windows), chrome:\"Profile 2\", firefox, safari…" }],
     keys: [{ key: "C-l" }],
     mouse: "click the Sin cuenta badge",
     cli: ["login"],
@@ -1023,7 +1023,7 @@ export const ACTIONS: ActionDef[] = [
       if (ctx.source === "agent") throw Object.assign(new Error("only the user signs in: ask them to run ytm login"), { code: "user-only" })
       if (ctx.ui && (await ctx.ui.local("login", a))) return { ok: true }
       const { signIn } = await import("../auth.ts")
-      return signIn(String(a.browser ?? "chrome"))
+      return signIn(a.browser === undefined ? undefined : String(a.browser))
     },
     format: (r) => (r.name ? `Signed in as ${r.name}.` : "Not signed in"),
   },
